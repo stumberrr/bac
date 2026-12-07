@@ -1,0 +1,173 @@
+/* ==========================================================================
+   ui.js  |  EVERYTHING YOU SEE
+   Drawing the screen: portraits, call logo, shop, upgrades, tabs, Legacy tree,
+   Val's RNGdle card, hover tips, the Stats popup, backups, light/dark theme.
+   ========================================================================== */
+const touchy = matchMedia("(hover:none)").matches;       // true on phones and tablets
+let upKey = "", achN = -1, tcol = -1, selU = null, selN = null, botT = 0, statsTab = "stats", lastLogo = "", lastFit = "";
+
+/* ---------- Pop-ups, toasts, floating numbers ---------- */
+function toast(m){ const e=$("toast"); e.textContent=m; e.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove("show"),3200); }
+function say(t,e){ $("nt").textContent=t; const n=$("ne"), h=typeof Fx!=="undefined"?Fx.frame():""; if(h) n.innerHTML=h; else n.textContent=e||"🐢"; }
+function modal(e,h,p,b,cb){ $("mE").textContent=e; $("mH").textContent=h; $("mP").innerHTML=p; $("mB").textContent=b||"OK"; $("mB").style.display=b===""?"none":""; $("mB").onclick=()=>{ $("modal").classList.remove("show"); cb&&cb(); }; $("modal").classList.add("show"); }
+function fl(e,t,c){ const f=document.createElement("div"); f.className="fl"; f.textContent=t; if(c) f.style.color=c; f.style.left=(e.clientX-10)+"px"; f.style.top=(e.clientY-20)+"px"; document.body.appendChild(f); setTimeout(()=>f.remove(),800); }
+function botShow(){ $("botb").hidden=false; clearTimeout(botT); botT=setTimeout(()=>$("botb").hidden=true,3500); }
+
+/* ---------- Portraits (caller pictures with placeholder fallback) ----------
+   Tries img/callers/<name>.png, then .svg, then just the letters.            */
+function imgFb(i){ if(!i.dataset.t){ i.dataset.t=1; i.src=i.src.replace(/\.png(\?.*)?$/,".svg"); } else i.style.display="none"; }
+const pw = (i,sz) => `<span class="pw" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz*.4)}px;background:${CALLERS[i].color}"><i>${CALLERS[i].tag}</i><img src="img/callers/${CALLERS[i].img}.png" alt="" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)"></span>`;
+
+/* ---------- Call logo: size the text to fill the square like the real one ---------- */
+const _ctx = document.createElement("canvas").getContext("2d");
+function fitText(el,text){
+  const box = el.clientWidth || 100, key = text+"|"+box; if (key === lastFit && el.id==="av") return;
+  _ctx.font = '700 100px "Comic Sans MS","Comic Sans",cursive'; const w = _ctx.measureText(text).width || 100;
+  el.style.fontSize = Math.min(box*.62, 100*box*.84/w) + "px"; if (el.id==="av") lastFit = key;
+}
+function logoTheme(){                                       // gradient / text color change every 100 days
+  const k = Math.min(LOGO_COLORS.length-1, Math.floor(S.secs/DAY/100)); if (k === tcol) return; tcol = k;
+  const r = document.documentElement.style; r.setProperty("--g1",LOGO_COLORS[k][0]); r.setProperty("--g2",LOGO_COLORS[k][1]); r.setProperty("--gt",LOGO_COLORS[k][2]);
+}
+const effTheme = () => S.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+function applyTheme(){ if (S.theme) document.documentElement.dataset.theme = S.theme; $("theme").textContent = effTheme()==="dark" ? "🌙" : "☀️"; }
+
+/* ---------- Hover / tap tooltips (data-tip="key" -> text in TIPS) ---------- */
+const tipEl = document.createElement("div"); tipEl.id = "tip"; document.body.appendChild(tipEl);
+function showTip(t){ const text = TIPS[t.dataset.tip] || t.dataset.tip; tipEl.textContent = text; tipEl.style.display = "block";
+  const r = t.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  tipEl.style.left = Math.max(8, Math.min(innerWidth-w-8, r.left + r.width/2 - w/2)) + "px";
+  tipEl.style.top = (r.bottom + h + 12 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + "px"; }
+const hideTip = () => { tipEl.style.display = "none"; };
+document.addEventListener("mouseover", e => { if (touchy) return; const t = e.target.closest("[data-tip]"); t ? showTip(t) : hideTip(); });
+document.addEventListener("click", e => { const t = e.target.closest("[data-tip]"); if (t && touchy) { tipEl.style.display==="block" && tipEl.dataset.of===t.dataset.tip ? hideTip() : (tipEl.dataset.of=t.dataset.tip, showTip(t)); } else if (!t) hideTip(); }, true);
+
+/* ---------- Building the static parts of the page ---------- */
+function build(){
+  $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em></div></button>`).join("");
+  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small></div></div>`; });
+  $("ach").innerHTML = h;
+  document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
+  renderRng();
+}
+function tiles(){ $("tiles").innerHTML = CALLERS.map((c,i)=>S.own[i]?`<span class="tile" title="${c.name}">${pw(i,32)}<b>${S.own[i]}</b></span>`:"").join(""); }
+
+/* ---------- Val's RNGdle tab ---------- */
+const bigNum = n => n.toLocaleString();
+function renderRng(){
+  const R = S.rng, last = R.hist[0], done = R.lastDay === todayKey();
+  let h = `<div class="rcard"><div class="small">${done?"Today’s roll is done. Come back tomorrow!":"You haven’t rolled today."} Streak: <b>${R.streak}</b> day${R.streak===1?"":"s"} <span class="tip" data-tip="streak">ⓘ</span></div>
+    <button class="big" id="rollbtn" ${done?"disabled":""}>🎲 Roll today’s number</button></div>`;
+  if (last) h += `<div class="rcard rr${last.rar}"><div class="small">Latest roll</div><div class="rnum">${bigNum(last.n)}</div>
+    <div><b>Bottom ${Math.max(1,Math.round(last.pct))}%</b> · <b>${RARITIES[last.rar]}</b> <span class="tip" data-tip="rarity">ⓘ</span></div><div class="small">${RARITY_QUIPS[last.rar]}</div>
+    <div class="chips">${last.b.length?last.b.map(id=>`<span class="chip" data-tip="${RNG_BADGES.find(b=>b.id===id).desc}">${RNG_BADGES.find(b=>b.id===id).name}</span>`).join(""):'<span class="small">No badges this time.</span>'}</div></div>`;
+  h += `<h3 class="ah">Badges ${Object.keys(R.badges).length}/${RNG_BADGES.length}</h3><div class="bgrid">${RNG_BADGES.map(b=>{ const c=R.badges[b.id]; return `<div class="bd ${c?"on":""}" data-tip="${b.desc}"><b>${c?b.name:"???"}</b><small>${c?"x"+c:"locked"}</small></div>`; }).join("")}</div>`;
+  if (R.hist.length > 1) h += `<h3 class="ah">Recent rolls</h3>` + R.hist.slice(1,8).map(r=>`<div class="seg"><span>${bigNum(r.n)}</span><b>${RARITIES[r.rar]}${r.b.length?" · "+r.b.length+" badge"+(r.b.length>1?"s":""):""}</b></div>`).join("");
+  $("rngp").innerHTML = h;
+}
+
+/* ---------- The main screen refresh (runs every tick) ---------- */
+function ui(){
+  logoTheme(); const d = String(Math.floor(S.secs/DAY));
+  $("av").textContent = d; fitText($("av"), d); $("av").classList.toggle("d", stab<25 && !frozen()); $("av").classList.toggle("ice", frozen());
+  $("clock").textContent = dur(S.secs);
+  $("sub2").innerHTML = `<span data-tip="commit">Commitment</span> <b>${nf(S.commit)}</b> · <span data-tip="cps">+${nf(cps())}/s</span><br><span data-tip="click">Hey, look! +${nf(clickV())}</span> · <span data-tip="speed">speed ${(speed()/CALL_SPEED).toFixed(2)}x</span>`;
+  $("stab").style.width = Math.max(0,stab)+"%"; $("stab").style.backgroundPosition = (100-stab)+"% 0"; $("stabbar").classList.toggle("ice", frozen());
+  const afk = (Date.now()-lastAct)/1e3, gr = AFK_GRACE + fx("grace");
+  $("afk").textContent = frozen() ? "❄️ Winter is coming… the call is frozen." : afk<45 ? "" : afk<gr ? `Idle ${Math.floor(afk/60)}:${pad2(afk%60)} · the call holds for ${Math.ceil((gr-afk)/60)} more min` : "⚠ Connection draining! Do something to reconnect.";
+  document.querySelectorAll("[data-b]").forEach(b=>{ const i=+b.dataset.b, c=cost(i); b.disabled = S.commit<c; b.querySelector("em").textContent = `${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`; });
+  const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
+  if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
+  document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
+  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; }
+  $("legt").innerHTML = `New call now: <b>+${legGain()} Legacy</b> (each +1% income). Resets callers, upgrades and commitment; keeps story, achievements, Val’s badges and the tree. Legacy: <b>${S.leg}</b> (${legFree()} to spend).`;
+  $("pre").disabled = legGain() < 1;
+  if ($("tree").classList.contains("show")) $("tleg").textContent = legFree()+" Legacy to spend";
+  if ($("stats").classList.contains("show")) statsRender();
+}
+function upInfo(id){ const u = UPM[id]; if (u) $("upi").innerHTML = `<b>${u.name}</b> · ${nf(u.cost)} commitment${touchy?" · tap again to buy":""}<br>${u.d} <i>${u.f}</i>`; }
+
+/* ---------- Legacy tree ---------- */
+function treeRender(){
+  $("tleg").textContent = legFree()+" Legacy to spend";
+  $("tb").innerHTML = BRANCHES.map((B,b)=>`<div class="tr"><div class="tt">${B.icon} ${B.name}</div>${B.nodes.map((n,t)=>{ const id=b+"."+t, own=S.tree[id], can=!own&&treeOK(b,t); return `<button class="tn ${own?"own":can?"can":"lock"}${selN===id?" sel":""}" data-n="${id}" aria-label="${n[0]}"><b>${B.icon}</b><small>${TREE_COST[t]}</small></button>`; }).join("")}</div>`).join("");
+}
+function treeInfo(id){
+  const [b,t] = id.split(".").map(Number), n = BRANCHES[b].nodes[t], need = [];
+  if (t>0) need.push(BRANCHES[b].nodes[t-1][0]); if (t>=3) need.push(BRANCHES[(b+1)%BRANCHES.length].nodes[t-2][0]);
+  $("tinfo").innerHTML = `<b>${n[0]}</b> · ${TREE_COST[t]} Legacy${S.tree[id]?" · OWNED":""}<br>${FX_TEXT[n[1]](n[2])}<br><span class="small">Needs: ${need.join(" and ")||"nothing"}</span>`;
+}
+
+/* ---------- Real call strip (header) ---------- */
+function realText(){ const t = Math.floor(realMs()/1e3); return `${Math.floor(t/DAY)}d ${Math.floor(t%DAY/3600)}h ${Math.floor(t%3600/60)}m ${t%60}s`; }
+function realUi(){ const wr = WR_HOURS*36e5; $("rt").textContent = `Real call: ${realText()} · ${(realMs()/wr*100).toFixed(1)}% of the world record`; }
+
+/* ---------- STATS POPUP (Cookie Clicker style) ---------- */
+const Row = (l,v,tip) => `<div class="sr"><span${tip?` data-tip="${tip}"`:""}>${l}</span><b>${v}</b></div>`;
+const Head = t => `<h3 class="ah">${t}</h3>`;
+const Prog = (l,a,b,tip) => { const p = b ? Math.min(100,Math.floor(a/b*100)) : 0; return `<div class="pb"><div class="pbh"><span${tip?` data-tip="${tip}"`:""}>${l}</span><b>${nf(a)}/${nf(b)} · ${p}%</b></div><div class="bar"><i style="width:${p}%;background:var(--ok)"></i></div></div>`; };
+const dateStr = t => new Date(t).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
+function completion(){      // [label, have, total, tip] used by the Progress tab AND the overall percentage
+  return [["Callers maxed (100 each)",CALLERS.reduce((a,c,i)=>a+Math.min(100,S.own[i]),0),CALLERS.length*100,"callers"],
+    ["Upgrades",S.up.length,UP.length,"upgrades"],["Achievements",S.ach.length,ACH.length,"ach"],
+    ["Reels unlocked",Math.max(0,Math.min(SEG.length,S.st-1)),SEG.length,"reels"],["Videos finished",S.done.length,3,"reels"],
+    ["Legacy tree nodes",Object.keys(S.tree).length,BRANCHES.length*8,"tree"],["RNGdle badges",Object.keys(S.rng.badges).length,RNG_BADGES.length,"val"],
+    ["Story events",Object.keys(S.evDone).length,STORY_EVENTS.length,"events"],["Longest call (to the record)",Math.min(S.best/DAY,WR_HOURS/24),WR_HOURS/24,"real"]];
+}
+function statsHTML(){
+  const bonus = x => "+"+((x-1)*100).toFixed(1)+"%";
+  if (statsTab === "stats") return `${Head("General")}
+    ${Row("Commitment in the bank",nf(S.commit),"commit")}${Row("Earned this call",nf(S.tot))}${Row("Earned all time",nf(S.allTot))}
+    ${Row("Commitment per second",nf(cps()),"cps")}${Row("Commitment per Hey, look!",nf(clickV()),"click")}${Row("Call speed",(speed()/CALL_SPEED).toFixed(2)+"x","speed")}
+    ${Row("Current call",dur(S.secs))}${Row("Longest call ever",dur(S.best))}${Row("This call started",dateStr(S.runStart))}
+    ${Row("Time played (all time)",clock(S.play),"playtime")}${Row("Time played this call",clock(S.runPlay),"playtime")}${Row("Game started",dateStr(S.t0))}
+    ${Head("Counters")}${Row("Hey, looks clicked",nf(S.clicks))}${Row("Golden bagels clicked",S.gold,"gold")}${Row("Winters survived",S.winters,"winter")}${Row("Longest freeze",clock(S.wlong),"winter")}
+    ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",Object.keys(S.evDone).length+"/"+STORY_EVENTS.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
+    ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
+    ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+S.ach.length*(.01+fx("achb"))),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(.01+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+.02*S.bossW),"boss")}${Row("Story events",bonus(1+.01*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
+    ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}
+    ${Head("Val’s RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
+  if (statsTab === "progress") { const c = completion(), all = Math.floor(c.reduce((a,x)=>a+Math.min(1,x[1]/x[2]),0)/c.length*100);
+    return `<div class="bigp" data-tip="progress"><b>${all}%</b><span>overall completion</span></div>` + c.map(x=>Prog(x[0],x[1],x[2],x[3])).join("") + `<p class="small">Earning every achievement means you’ve maxed out the whole game.</p>`; }
+  if (statsTab === "real") { const wr = WR_HOURS*36e5, wd = new Date(REAL_START+wr).toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"}), d = realDays();
+    return `<div class="clock" style="text-align:center">${realText()}</div><div class="small" style="text-align:center">Started January 1, 2026 at midnight EST (assuming we’re still on it)</div>
+      <div class="bar"><i style="width:${Math.min(100,realMs()/wr*100)}%"></i></div>
+      <div class="small">${realMs()>=wr?`🏆 We beat the world record (35,640 hours) by ${((realMs()-wr)/864e5).toFixed(1)} days!`:`The record (35,640 hours, ended April 10, 2025) falls on ${wd}: ${Math.ceil((wr-realMs())/864e5)} days to go.`}</div>
+      ${Head("Real milestones")}<div class="ms">${REAL_MILESTONES.map(([n,l])=>`<div class="${d>=n?"on":""}"><span>${l}${d>=n?"":" · in "+Math.ceil(n-d)+" days"}</span></div>`).join("")}</div>`; }
+  return `${Head("Backup")}<p class="small" data-tip="backup">Save your progress to a file and load it later, or move it to another device. Backups from older versions of the game can’t be imported after a wipe.</p>
+    <div class="mrow"><button class="big" id="exp">⬇ Export backup</button><label class="lb">⬆ Import backup<input id="imp" type="file" accept=".json,application/json" hidden></label></div><div class="small" id="impmsg"></div>
+    ${Head("Danger zone")}<button id="rst">Reset all progress</button><p class="small">Erases everything on this device. Export a backup first if you might want it back.</p>`;
+}
+let lastStats = "";
+function statsRender(){ if (statsTab === "data" && $("sbody").dataset.t === "data") return; $("sbody").dataset.t = statsTab; const h = statsHTML(); if (h !== lastStats) { lastStats = h; $("sbody").innerHTML = h; } document.querySelectorAll("#stabs button").forEach(b=>b.classList.toggle("on",b.dataset.s===statsTab)); }
+$("stabs").onclick = e => { const b = e.target.closest("button"); if (b) { statsTab = b.dataset.s; $("sbody").dataset.t = ""; lastStats = ""; statsRender(); } };
+$("stats-open").onclick = () => { $("stats").classList.add("show"); $("sbody").dataset.t = ""; lastStats = ""; statsRender(); };
+$("sclose").onclick = () => $("stats").classList.remove("show");
+$("sbody").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "exp") { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([exportBackup()],{type:"application/json"})); a.download = `bac-backup-v${DATA_VERSION}.json`; a.click(); $("impmsg").textContent = "Backup downloaded."; }
+  if (b.id === "rst") { if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again to erase EVERYTHING"; setTimeout(()=>{ b.dataset.c = ""; b.textContent = "Reset all progress"; },4000); } else wipeEverything(); }
+};
+$("sbody").onchange = e => { if (e.target.id === "imp" && e.target.files[0]) { const r = new FileReader(); r.onload = () => { const m = importBackup(r.result); if (m) $("impmsg").textContent = "⚠ " + m; }; r.readAsText(e.target.files[0]); } };
+
+/* ---------- Clicks and taps ---------- */
+$("hey").onclick = heyClick;
+$("pre").onclick = () => { const b = $("pre"); if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again to confirm"; setTimeout(()=>{ b.dataset.c = ""; b.textContent = "New call at midnight"; },2500); return; } b.dataset.c = ""; b.textContent = "New call at midnight"; ascend(); };
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.b !== undefined) buyCaller(+d.b);
+  if (d.u) { if (touchy && selU !== d.u) { selU = d.u; upInfo(d.u); return; } selU = null; $("upi").textContent = "Hover or tap an upgrade to see what it does."; buyUpgrade(d.u); }
+  if (b.id === "rollbtn") rngRoll("daily");
+});
+$("upg").onmouseover = $("upg").onfocusin = e => { const b = e.target.closest("[data-u]"); if (b) upInfo(b.dataset.u); };
+$("tb").onclick = e => { const bt = e.target.closest("[data-n]"); if (!bt) return; const id = bt.dataset.n; if (selN === id) buyNode(id); selN = id; treeRender(); treeInfo(id); ui(); };
+$("tree-open").onclick = () => { selN = null; $("tree").classList.add("show"); treeRender(); };
+$("tclose").onclick = () => $("tree").classList.remove("show");
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); };
+$("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
+$("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br>Together, we are #BAC.</div>',"Back to the call");
+addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
+
+/* ---------- My music (picks music files from this device) ---------- */
+$("mymf").onchange = async e => { const r = await Aud.addFiles([...e.target.files]); e.target.value = "";
+  toast(r.got.length ? `🎵 Loaded ${r.got.length} track${r.got.length>1?"s":""}.` + (r.skip.length ? ` Couldn’t match: ${r.skip.join(", ")}` : "") : "No match. Name files like moon-men.mp3 (see music/README.txt)."); };

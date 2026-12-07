@@ -1,0 +1,24 @@
+name = "bac-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Must match DATA_VERSION in js/config.js. If you wipe everyone by bumping it, bump this too and redeploy.
+DATA_VERSION = "4"
+# Your GitHub Pages address, no trailing slash and no path. Example: https://yourname.github.io
+SITE_ORIGIN = "https://YOURNAME.github.io"
+# Where players land after logging in (the game's page). Example: https://yourname.github.io/bac-game/
+SITE_URL = "https://YOURNAME.github.io/bac-game/"
+# Discord application "Client ID" (public, safe to commit)
+DISCORD_CLIENT_ID = "PASTE_CLIENT_ID_HERE"
+# Your own Discord user id (to ban cheaters). Comma-separate several. Leave "" for none.
+ADMIN_IDS = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bac-db"
+database_id = "PASTE_DATABASE_ID_HERE"
+
+# Secrets (NOT stored in this file). Set them with:
+#   npx wrangler secret put DISCORD_CLIENT_SECRET
+#   npx wrangler secret put STATE_SECRET        (any long random string)
