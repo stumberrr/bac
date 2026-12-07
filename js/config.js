@@ -1,0 +1,230 @@
+/* ==========================================================================
+   BAC: KEEP THE CALL ALIVE  |  config.js
+   --------------------------------------------------------------------------
+   Almost everything you might want to EDIT lives in this file: numbers,
+   callers, upgrade names, story clips, mini story events, Legacy tree, text.
+   Open it in any text editor (Notepad works). Keep the punctuation exactly
+   as it is: quotes "like this", commas between items, brackets matched.
+
+   File load order (see index.html):  config.js > game.js > ui.js > audio.js
+                                      > story.js > account.js > main.js
+   ========================================================================== */
+
+/* ---------- 1. VERSION / WIPING SAVES ----------------------------------
+   To WIPE EVERYONE'S DATA after a balance change, add 1 to DATA_VERSION.
+   Old saves AND old backup files stop working automatically. */
+const DATA_VERSION = 4;
+const SAVE_KEY = "bac-save-v" + DATA_VERSION;
+
+/* ---------- 1b. ACCOUNTS, CLOUD SAVES, LEADERBOARDS (optional) ---------
+   Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
+   e.g. "https://bac-api.yourname.workers.dev". Leave it as "" to turn accounts off.
+   Remember: when you bump DATA_VERSION above, also bump DATA_VERSION in server/wrangler.toml. */
+const ACCOUNT_API = "";
+
+/* ---------- 2. BALANCE KNOBS ------------------------------------------- */
+const DAY = 86400;               // seconds in a day (don't change)
+const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
+const AFK_GRACE = 300;           // seconds you can do nothing before the connection starts draining
+const DRAIN_BASE = 0.4;          // stability lost per second once you're AFK past the grace period...
+const DRAIN_PER_DAY = 0.01;      // ...plus this much per day the call has lasted (late game drains faster)
+const ACTIVE_REGEN = 0.5;        // stability regained per second while you're active
+const CLICK_HEAL = 5;            // stability gained by each "Hey, look!"
+const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
+const PRESTIGE_DIVISOR = 2e8;    // Legacy points = cube root of (commitment this call / this number)
+const BOSS_BASE_HP = 40;         // clicks needed to beat Timrek the first time
+const BOSS_HP_PER_WIN = 8;       // extra clicks needed per previous win
+const BOSS_TIME = 22;            // seconds you get to beat him
+const BOSS_REPEAT_DAYS = 40;     // after the first fight he returns every this-many call days
+const WINTER_GAP = 1200;         // average seconds between "Winter is coming" bagels (20 min)
+const WINTER_THAW_CHANCE = 1/120;// chance per roll that the freeze ends (rolls every 5s => ~10 min average)
+const WINTER_ROLL_EVERY = 5;     // seconds between those hidden rolls
+const GOLD_SECONDS = 12;         // how long a golden bagel stays on screen
+
+/* ---------- 3. REAL CALL --------------------------------------------- */
+const REAL_START = Date.UTC(2026, 0, 1, 5);  // Jan 1 2026, midnight EST (05:00 UTC)
+const WR_HOURS = 35640;                       // the world record we're chasing (ended April 10, 2025)
+const REAL_MILESTONES = [[100,"100 days"],[200,"200 days"],[246,"246 days"],[365,"1 year"],[500,"500 days"],[730,"2 years"],[1000,"1000 days"],[1095,"3 years"],[1460,"4 years"],[1485,"Beat the world record"]];
+
+/* ---------- 4. CALL LOGO COLORS (by hundreds of days) ------------------
+   [gradient left, gradient right, text]. Day 399+ keeps the last row. */
+const LOGO_COLORS = [["#000000","#3533CD","#D9FFFF"],["#224AA8","#B56FDC","#A7D8FF"],["#6815BB","#F42400","#FFBD59"],["#60FFEC","#E077FF","#FAE46C"]];
+
+/* ---------- 5. CALLERS (the "buildings") ---------------------------------
+   To ADD a caller: add a line here, add a number to COSTS and CPS below, and
+   add placeholder art named  img/callers/<img>.png  (an .svg works too).
+   up = optional list of 5 upgrade [name, flavor text] pairs; if you leave it
+   out the game invents placeholder names.                                  */
+const CALLERS = [
+ {name:"Bagel",tag:"B",color:"#f0a04b",img:"bagel",desc:"Bagel cracker. That’s pretty awesome.",up:[["Extra Crunchy Crackers","Pretty awesome."],["Sesame Seed Surplus","Seeds everywhere."],["Everything Bagel Everywhere","Everything. Everywhere."],["Cream Cheese Overflow","Spread it on thick."],["The Bagel Cracker Guarantee","Guaranteed crunch."]]},
+ {name:"Jason",tag:"J",color:"#4aa3ff",img:"jason",desc:"Produces, edits and writes. Mostly edits.",up:[["Timeline Snap","Cuts land right on the beat."],["Color Correction Pass","Everything pops."],["Render Farm","Exports while he sleeps."],["All-Nighter Edit","Coffee for breakfast, lunch and dinner."],["Final Cut, Final Final","No, really, the last one."]]},
+ {name:"BrandonMP611",tag:"M",color:"#e86bd0",img:"brandon",desc:"Inspirational words and a Sonic cheeseburger.",up:[["Sonic Cheeseburger","Fuel for inspirational words."],["Inspirational Quote Wall","So many words."],["Moon-Growing Kit","You could grow a moon."],["Two Birds, One Stone","Efficient wisdom."],["MS Paint Masterpiece","Owner of Paint, after all."]]},
+ {name:"ValorVanquish",tag:"V",color:"#3ddc97",img:"val",desc:"Rolls RNG and collects badges.",up:[["Lucky Seven Charm","Rolls just a bit better."],["Horshad Badge","A badge nobody can pronounce."],["Quartet Streak","Four of a kind, every time."],["Liftoff Roll","The RNG ascends."],["Six Visions","The roll sees everything."]]},
+ {name:"Timer",tag:"T",color:"#ffc857",img:"timer",desc:"Directs the video. Watches the clock.",up:[["Stopwatch Upgrade","Tick, tick, tick."],["Director’s Chair","Wheels included."],["Megaphone","ACTION!"],["Slate Clapper","Scene one, take one."],["Time Is Relative","Especially on a call."]]},
+ {name:"Mortimer",tag:"🐢",color:"#6aa84f",img:"mortimer",desc:"Doing some self-recollection.",up:[["Self-Recollection","Doing some, lately."],["Morning Coffee Routine","Best news over breakfast."],["Monumental Milestone Speech","Every milestone is monumental."],["The Mortimer Guarantee","Right next to the BAC guarantee."],["Tortoise Wisdom","Slow, steady, committed."]]},
+ {name:"Peter from the Theatre",tag:"P",color:"#b07cff",img:"peter",desc:"Directed 100 days, dramatically.",up:[["Dramatic Pause","…"],["Standing Ovation","For a Discord call."],["Velvet Curtain","Opens on cue."],["Spotlight Solo","All eyes on the call."],["Opening Night","Every night is opening night."]]},
+ {name:"Allan",tag:"A",color:"#4ad6c9",img:"allan",desc:"Writes scripts, mostly in capital letters.",up:[["ALL CAPS Draft","LOUD AND CLEAR."],["Plot Twist","Nobody saw it coming."],["Second Draft Panic","Rewrite everything."],["Script Binder","Neatly color-coded."],["The Final Rewrite","This time for real."]]},
+ {name:"Finley",tag:"F",color:"#ff8a5c",img:"finley",desc:"Specially thanked.",up:[["Special Thanks","Thanks!"],["Thanks Again","Seriously, thanks."],["Credits Roll","Everybody gets a line."],["Name in Lights","Specially thanked in lights."],["Specially, Specially Thanked","Very specially."]]},
+ {name:"Samuel Seabury",tag:"S",color:"#8ab4ff",img:"samuel",desc:"Joined the call and refused to leave.",up:[["Refuses to Leave","Not going anywhere."],["Brought Snacks","Everyone stays longer."],["Brought a Chair","Settling in."],["Moved In","Nobody noticed."],["Honorary Host","Mortimer approves."]]},
+ {name:"Jakob",tag:"J",color:"#d98cff",img:"jakob",desc:"Half of a package deal.",up:[["Tech Support","Have you tried restarting?"],["Hot Takes","Spicy."],["Spreadsheet Wizard","Pivot tables for days."],["Debug Mode","Found the bug."],["Source Code","It was in the comments."]]},
+ {name:"Intell",tag:"I",color:"#b07cd8",img:"intell",desc:"The other half of a package deal.",up:[["Inside Voice","Still audible."],["Big Brain Time","Galaxy-brained."],["Footnotes","Citations needed."],["Peer Review","Passed with notes."],["Intel Inside","Powered by thinking."]]},
+ {name:"NameWhere",tag:"N",color:"#7be08a",img:"namewhere",desc:"Is anyone anywhere? NameWhere.",up:[["Is That Anyone?","Someone, probably."],["Somewhere-ish","Near enough."],["Anywhere Else","Also here."],["Name Here","Fill in the name."],["Everywhere at Once","Truly NameWhere."]]},
+ /* ---- new callers: placeholder descriptions, edit freely ---- */
+ {name:"EthanChannel",tag:"EC",color:"#ff6b6b",img:"ethanchannel",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"Danchorno",tag:"Dn",color:"#5bc0eb",img:"danchorno",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"BaconBrother",tag:"BB",color:"#e07a5f",img:"baconbrother",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"BryceTheKing",tag:"BK",color:"#f2cc8f",img:"brycetheking",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"AdeptaHeretica",tag:"AH",color:"#9d4edd",img:"adeptaheretica",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"M3tronette",tag:"M3",color:"#00b4d8",img:"m3tronette",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"Jaxosaurus",tag:"Jx",color:"#70e000",img:"jaxosaurus",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"Horsey2800",tag:"H2",color:"#b08968",img:"horsey2800",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"DidoDidoDido",tag:"D3",color:"#ff70a6",img:"didodidodido",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"e3ky2i",tag:"e3",color:"#8338ec",img:"e3ky2i",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"Beaglez",tag:"Bz",color:"#ffb703",img:"beaglez",desc:"Placeholder description. Edit me in js/config.js!"}
+];
+/* Base cost and commitment-per-second for each caller, IN THE SAME ORDER as CALLERS.
+   The first 20 follow Cookie Clicker's curve; any extra are generated (x14.5 cost, x8 output). */
+const COSTS = [15,100,1100,12e3,13e4,14e5,2e7,33e7,51e8,75e9,1e12,14e12,17e13,21e14,26e15,31e16,71e18,12e21,19e23,54e25];
+const CPS   = [.1,1,8,47,260,1400,7800,44e3,26e4,16e5,1e7,65e6,43e7,29e8,21e9,15e10,11e11,83e11,64e12,51e13];
+while (COSTS.length < CALLERS.length) { COSTS.push(COSTS[COSTS.length-1]*14.5); CPS.push(CPS[CPS.length-1]*8); }
+
+/* ---------- 6. UPGRADES --------------------------------------------------
+   Every caller gets 5 "x2" upgrades. They appear when you own this many of that caller: */
+const UPGRADE_NEED = [1,5,25,50,100];
+const UPGRADE_COST_MULT = [10,50,500,5e3,5e4];           // x the caller's base cost
+const CLICK_UPGRADES = [["Cracked Headset",0],["Gaming Headset",50],["Studio Mic",200],["Noise-Cancelling Cans",1e3],["Hey, Look Megaphone",5e3],["The Golden Headset",2e4]]; // [name, clicks needed to unlock] doubles Hey, look!
+const TIME_UPGRADES  = [["Faster Clock",1],["Overclocked Timer",10],["Fast-Forward Button",40],["Time Warp Drive",100],["Hourglass Heist",250]];  // [name, best call days needed] +20% call speed each
+const AUTO_UP_NAMES  = ["Rookie","Regular","Veteran","Master","Legend"];  // used for callers without their own "up" list
+
+/* ---------- 7. RANDOM EVENTS (the banners that pop up) ---------------- */
+const EVENTS = [
+ {id:"crash",bad:1,t:"💻 Val’s PC crashed!",d:"Restart it before the call drops.",b:"Restart PC"},
+ {id:"tim",bad:1,t:"🎩 Timrek the Terrible is reading the terms of service",d:"He wants to host. Distract him with a business card.",b:"Hand over a business card"},
+ {id:"spoon",t:"🥄 Sponsor: Utensils Minus",d:"The handleless spoon! Not for soup. Batteries sold separately.",b:"Buy a handleless spoon"},
+ {id:"octo",t:"🐙 BrandonMP611’s aquatic fact",d:"Octopi start with zero hearts and grow all three.",b:"Learn something"},
+ {id:"rng",t:"🎲 Val’s RNGdle roll",d:"A bonus roll is ready!",b:"Roll the dice"},
+ {id:"inc",t:"📣 Rate this on a scale from one to incredible",d:"There is no too incredible.",b:"Incredible!"}
+];
+const QUIPS = ["I’ve been doing some self-recollection lately.","That’s the BAC guarantee and the Mortimer guarantee.","Hey, look. Hey, look. Hey, look.","Wabadable approved.","Never too incredible. Only incredible.","Enjoy the show.","Timrek the Terrible is definitely not reading the terms of service."];
+const BOT_LINES = ["🤖 Timer: those clicks are on a perfect beat. Even Mortimer isn’t that consistent.","🤖 Timrek the Terrible reported you for botting. Commitment confiscated.","🤖 Back And Committed means BY HAND. Commitment removed.","🤖 BrandonMP611 says your clicking has the rhythm of a metronome with no soul.","🤖 Val rolled to check for an autoclicker and got a critical hit.","🤖 Jason reviewed the footage: the cursor hasn’t budged in 20 clicks. Suspicious.","🤖 Mortimer: I’ve been doing some self-recollection, and I don’t recall humans clicking this evenly.","🤖 Autoclickers aren’t committed. They’re just clicking."];
+
+/* ---------- 8. STORY CLIPS ----------------------------------------------
+   [video number, start second, end second, title]. They cover the whole of all
+   three videos, in order. Each unlocks as your call gets longer. */
+const SEG = [
+[1,0,8,"Bagel Cracker"],[1,8,17,"Hey, Look"],[1,17,29,"We Did It"],[1,29,41,"Run It Back"],[1,41,59,"Welcome In, Mortimer"],[1,59,72,"Self-Reflection"],[1,72,85,"46 Days"],[1,85,100,"Four Million Seconds"],[1,100,114,"A Joint Effort"],[1,114,124,"Enjoy the Show"],[1,124,138,"Music I"],[1,138,168,"Music II"],[1,168,184,"Alexa"],[1,184,204,"BrandonMP611"],[1,204,226,"Two Birds"],[1,226,242,"The Countdown"],[1,242,266,"Music III"],[1,266,289,"Fade Out"],
+[2,0,9,"Opening Music"],[2,9,40,"Do You Ever Feel"],[2,40,54,"100 Days"],[2,54,65,"Too Incredible"],[2,65,84,"You’ll Never Understand"],[2,84,119,"Take It Away"],[2,119,139,"Morning Coffee"],[2,139,164,"Aka Aka Aka"],[2,164,187,"The BAC Guarantee"],[2,187,211,"Utensils Minus"],[2,211,236,"The Handleless Spoon"],[2,236,259,"Fruit Loops"],[2,259,291,"Do Not Use If Glowing"],[2,291,311,"Happy New Year"],[2,311,342,"Heat"],[2,342,358,"Is Everyone Stupid"],[2,358,376,"The Biggest Fan"],[2,376,383,"So Funny"],
+[3,0,19,"Fiddlesticks"],[3,19,50,"Sad News"],[3,50,77,"New Year’s Call"],[3,77,92,"World Record Chase"],[3,92,114,"Previously on BAC"],[3,114,130,"Timrek Arrives"],[3,130,154,"Lollipops and Rainbows"],[3,154,170,"So Funny"],[3,170,189,"No Friends"],[3,189,204,"The Terrible"],[3,204,222,"Terms of Service"],[3,222,231,"Probably Nothing"],[3,231,254,"The Call Has Ended"],[3,254,284,"A Beautiful Day"],[3,284,307,"Timrek Waits"],[3,307,353,"246 Days"],[3,353,379,"Mortimer, Are You There"],[3,379,422,"Timrek the Terrible"],[3,422,450,"Enjoy the Show"],[3,450,514,"Best Day of My Life"],[3,514,527,"It’s Going to Be Okay"],[3,527,555,"Goober"],[3,555,576,"Collage"],[3,576,617,"Octopus Hearts"],[3,617,684,"Thank You, Val"],[3,684,700,"I’m Back"],[3,700,725,"RNG Roll"],[3,725,754,"Always Watching"]];
+const VIDEO_NAMES = {1:"BAC 1: The 4 Million Second Discord Call",2:"BAC 2: We Survived 100 Days in a Discord Call",3:"BAC 3: 200 Days in a Discord Call Makes You Go Insane"};
+const BOSS_REEL = "Timrek the Terrible";   // finishing this reel the first time starts the first boss fight
+const PROLOGUE = "The old group, WAC, got way too toxic. So we dipped, regrouped, and came back as Back And Committed. The mission: one Discord call that lasts a very, very, very long time. Don’t let it end.";
+// Clips that play in the corner when a random event appears: [video, start, end]
+const EVENT_CLIPS = {crash:[3,684,700],tim:[3,114,130],spoon:[2,187,236],octo:[3,576,617],rng:[3,700,725],inc:[2,54,65]};
+// Short sound effects played at random: [video, start, end]
+const SFX_CLIPS = [[2,56,62],[1,0,3],[1,3,8],[3,154,160],[3,684,688],[1,41,46],[2,40,46],[3,527,533],[3,560,566]];
+
+/* ---------- 9. MINI STORY EVENTS -----------------------------------------
+   Small challenges that trigger the first time you finish a reel.
+   after   = the reel title that triggers it (must match SEG exactly)
+   type    = "pick" (multiple choice) | "mash" (click Hey, look! fast) | "catch" (click targets)
+   Finishing one permanently adds +1% income.                                   */
+const STORY_EVENTS = [
+ {id:"smudge",after:"Terms of Service",type:"pick",icon:"📜",title:"The Smudged Words",text:"The terms of service have a smudged line. What could you make out?",options:[["“10,000 and Mortimer”",1],["“Free bagels forever”",0],["“Timrek is host”",0]]},
+ {id:"hours",after:"The Call Has Ended",type:"pick",icon:"📵",title:"How Long Did It Last?",text:"The old call finally ended. How long did it run?",options:[["143 days, or 3,440 hours",1],["About two hours",0],["Just a long time, man",0]]},
+ {id:"waiting",after:"Timrek Waits",type:"catch",icon:"⏳",title:"The Waiting Game",text:"Timrek is waiting around. Catch the passing seconds!",emoji:"⏳",count:6,time:15},
+ {id:"around",after:"246 Days",type:"pick",icon:"🧮",title:"Somewhere Around There",text:"How long did the call take to hit 246 days?",options:[["Somewhere around there",1],["Exactly 246.000 days",0],["Nobody was counting",0]]},
+ {id:"spoonqa",after:"Utensils Minus",type:"mash",icon:"🥄",title:"Handleless Spoon Stress Test",text:"Mash Hey, look! to test the spoon!",goal:30,time:12},
+ {id:"goober",after:"Goober",type:"catch",icon:"🤪",title:"Goober Whack",text:"Everyone is a goober. Click every goober!",emoji:"🤪",count:10,time:15},
+ {id:"hearts",after:"Octopus Hearts",type:"catch",icon:"🐙",title:"Grow Three Hearts",text:"Octopi start with zero hearts. Catch them all!",emoji:"❤️",count:3,time:12},
+ {id:"badgequiz",after:"RNG Roll",type:"pick",icon:"🎲",title:"Val’s Badge Quiz",text:"What does the Horshad badge mean?",options:[["Divisible by its own digit sum",1],["Contains a horse",0],["Ends in 800",0]]}
+];
+
+/* ---------- 10. VAL’S RNGdle -------------------------------------------
+   Each roll is a random 10-digit number (like the real thing). Its size sets the
+   rarity and its digits can earn badges. test(d, n): d = the 10 digits as text,
+   n = the number. Return true to award the badge. Add your own badge any time! */
+const RARITIES = ["Common","Uncommon","Rare","Epic","Legendary"];
+const RARITY_CUTOFFS = [50,78,93,99];   // percent: below 50 = Common, below 78 = Uncommon, ...
+const RARITY_QUIPS = ["It was a common. It was always going to be a common.","Not bad. Not good. Uncommon.","A rare roll! Val nods approvingly.","EPIC! Val rolls his eyes and admits it’s epic.","LEGENDARY. Val has been waiting his whole life."];
+const digitSum = d => [...d].reduce((a,c)=>a+ +c,0);
+const count = (d,c) => d.split(c).length-1;
+const isPrime = n => { if(n<2)return false; for(let i=2;i*i<=n;i++) if(n%i===0) return false; return true; };
+const RNG_BADGES = [
+ {id:"horshad",name:"Horshad",desc:"Divisible by the sum of its own digits (a Harshad number).",test:(d,n)=>n>0&&n%digitSum(d)===0},
+ {id:"clean",name:"Clean",desc:"Ends in a zero. Sparkling.",test:(d,n)=>n%10===0},
+ {id:"twopair",name:"Two Pair",desc:"Two separate pairs of matching neighbors, like 44 and 00.",test:d=>(d.match(/(\d)\1/g)||[]).length>=2},
+ {id:"quartet",name:"Quartet",desc:"One digit appears four or more times.",test:d=>[..."0123456789"].some(c=>count(d,c)>=4)},
+ {id:"nitrogen",name:"Nitrogen",desc:"Digit sum is a multiple of 7 (nitrogen is element 7).",test:d=>digitSum(d)%7===0},
+ {id:"boron",name:"Boron",desc:"Exactly one 5 (boron is element 5).",test:d=>count(d,"5")===1},
+ {id:"lucky7",name:"Lucky Seven",desc:"At least two 7s.",test:d=>count(d,"7")>=2},
+ {id:"liftoff",name:"Liftoff",desc:"Three digits climbing in a row, like 3-4-5.",test:d=>/(?:012|123|234|345|456|567|678|789)/.test(d)},
+ {id:"evenn",name:"Even Neighbors",desc:"Four even digits in a row.",test:d=>/[02468]{4}/.test(d)},
+ {id:"six",name:"Six Visions",desc:"At least two 6s.",test:d=>count(d,"6")>=2},
+ {id:"mirror",name:"Mirror Mirror",desc:"Reads the same backwards. Absurdly rare.",test:d=>d===[...d].reverse().join("")},
+ {id:"unique",name:"Perfectly Unique",desc:"All ten digits are different.",test:d=>new Set(d).size===10},
+ {id:"bagel",name:"Bagel Holes",desc:"Five or more zeros.",test:d=>count(d,"0")>=5},
+ {id:"nice",name:"Nice",desc:"Contains 69.",test:d=>d.includes("69")},
+ {id:"day246",name:"Day 246",desc:"Contains 246.",test:d=>d.includes("246")},
+ {id:"prime",name:"Prime Time",desc:"The whole number is prime.",test:(d,n)=>isPrime(n)},
+ {id:"square",name:"Square Deal",desc:"A perfect square.",test:(d,n)=>Number.isInteger(Math.sqrt(n))},
+ {id:"rock",name:"Rock Bottom",desc:"Under one million.",test:(d,n)=>n<1e6},
+ {id:"billion",name:"Almost Ten Billion",desc:"Over 9.9 billion.",test:(d,n)=>n>=9.9e9},
+ {id:"triplet",name:"Triplet",desc:"Three of the same digit in a row.",test:d=>/(\d)\1\1/.test(d)}
+];
+
+/* ---------- 11. LEGACY TREE ----------------------------------------------
+   9 branches x 8 tiers. Each node is [name, effect key, amount].
+   The effect keys are explained in FX_TEXT; game.js reads them with fx("key"). */
+const TREE_COST = [1,2,4,8,16,32,64,128];   // Legacy points per tier
+const FX_TEXT = {
+ spd:v=>`Call time passes ${Math.round(v*100)}% faster`, grace:v=>`+${v}s of AFK grace before the connection starts draining`,
+ drain:v=>`Connection drains ${Math.round(-v*100)}% slower`, heal:v=>`Hey, look! restores ${v} extra stability`,
+ revive:()=>`Once per call, a dropped connection revives at 50% instead of ending the call`,
+ cps:v=>`+${Math.round(v*100)}% commitment from all callers`, click:v=>`Hey, look! is ${Math.round(v*100)}% stronger`,
+ gbf:v=>`Golden bagels appear ${Math.round(v*100)}% more often`, gbd:v=>`Golden bagels stay ${v}s longer`,
+ frz:v=>`Frenzy multiplier +${v}x`, wrath:v=>`${Math.round(-v*100)}% fewer counterfeit bagels`, lucky:v=>`Lucky bagels pay ${v+1}x`,
+ cost:v=>`Callers cost ${Math.round(-v*100)}% less`, start:v=>`Every new call starts with ${v>=1e3?v.toLocaleString():v} commitment`,
+ rep:v=>`Each reel replay after a new call pays ${v} minutes of income`,
+ bhp:v=>`Timrek has ${Math.round(-v*100)}% less health`, bt:v=>`+${v}s to beat Timrek`, brw:v=>`Boss rewards ${v+1}x`,
+ luck:v=>`Val’s rolls skew ${Math.round(v*100)}% luckier`, rwd:v=>`Val’s roll rewards ${v+1}x`,
+ gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(1)}% more income`
+};
+const BRANCHES = [
+ {name:"Time",icon:"⏳",nodes:[["Faster Dial-Up","spd",.1],["Fiber Optic","spd",.1],["Overclocked Router","spd",.15],["Time Dilation Field","spd",.15],["Chrono Cables","spd",.2],["Temporal Headset","spd",.25],["Hourglass Heart","spd",.3],["Eternal Midnight","spd",.5]]},
+ {name:"Stability",icon:"📶",nodes:[["Long Leash","grace",90],["Sturdy Cables","drain",-.1],["Backup Router","grace",120],["Mortimer’s Patience","drain",-.1],["Bagel Break","heal",3],["Fiber Backbone","grace",180],["Call Insurance","drain",-.15],["The Unending Call","revive",1]]},
+ {name:"Income",icon:"💰",nodes:[["Bagel Budget","cps",.1],["Cream Cheese Fund","cps",.1],["Sponsorship Deal","cps",.15],["Utensils Minus Contract","cps",.15],["Merch Table","cps",.2],["World Tour","cps",.25],["Streaming Rights","cps",.3],["Commit-onomy","cps",.5]]},
+ {name:"Clicking",icon:"👆",nodes:[["Warm-Up Fingers","click",.5],["Ergonomic Mouse","click",.5],["Hey, Look Reflexes","click",1],["Drumroll","click",1],["Double-Click Dojo","click",2],["Carpal Tunnel Cure","click",3],["Mouse of Legend","click",5],["The Look","click",10]]},
+ {name:"Luck",icon:"🍀",nodes:[["Bagel Radar","gbf",.2],["Slow-Motion Bagels","gbd",4],["Frenzy Fuel","frz",3],["Counterfeit Detector","wrath",-.3],["Bagel Bonanza","gbf",.3],["Sticky Bagels","gbd",6],["Mega Frenzy","frz",5],["Golden Era","lucky",2]]},
+ {name:"Callers",icon:"📞",nodes:[["Group Discount","cost",-.05],["Bulk Invites","cost",-.05],["Head Start","start",5e4],["Friend of a Friend","cost",-.1],["Cheap Headsets","cost",-.1],["Free Trial","start",5e6],["Loyalty Program","cost",-.1],["Everyone’s Invited","cost",-.1]]},
+ {name:"Reels",icon:"🎞️",nodes:[["Rewatch Rewards","rep",5],["Director’s Commentary","rep",10],["Deleted Scenes","rep",20],["Bonus Features","rep",40],["Collector’s Edition","rep",80],["Blu-ray Box Set","rep",160],["Festival Screening","rep",320],["Premiere Night","rep",640]]},
+ {name:"Timrek and Val",icon:"🎩",nodes:[["Timrek Repellent","bhp",-.1],["Extra Time","bt",4],["Spoils of War","brw",1],["Val’s Lucky Dice","luck",.1],["Timrek’s Weakness","bhp",-.15],["Victory Parade","brw",2],["Roll Jackpot","rwd",2],["Legendary Luck","luck",.2]]},
+ {name:"Mastery",icon:"⭐",nodes:[["Veteran","gl",.05],["Collector","gl",.05],["Completionist","achb",.005],["Old Reliable","gl",.1],["Legacy Echo","legb",.01],["Overachiever","achb",.005],["Grand Master","gl",.25],["Back And Committed","gl",.5]]}
+];
+
+/* ---------- 12. HOVER / TAP EXPLANATIONS ----------------------------------
+   Put data-tip="key" on any HTML element and the matching text shows up on hover (or tap on phones). */
+const TIPS = {
+ commit:"Commitment is the money of this game. Callers and clicking earn it. You spend it on callers and upgrades.",
+ cps:"Commitment per second, from all your callers combined, with every bonus included.",
+ click:"How much commitment one Hey, look! gives. Click upgrades and Legacy make it stronger. Autoclickers are detected and punished!",
+ stab:"Connection stability. Stay active and it refills. If you go idle past the grace period it drains, and at zero the call ends. Callers do NOT keep it up for you.",
+ speed:"How fast call time passes. The day counter drives reels, milestones and difficulty. Time upgrades and Legacy speed it up.",
+ callers:"Callers make commitment every second. Each one you buy costs 15% more than the last. Upgrades appear as you own more of them.",
+ upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets double Hey, look!. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
+ legacy:"Legacy is prestige. Starting a NEW CALL resets your callers, upgrades and commitment, but pays out Legacy points based on what you earned. Each point is +1% income forever, and you spend points in the Legacy tree.",
+ tree:"The Legacy tree. Each node needs the one before it in its row, and from the fourth tier on it also needs a node from the next row. Tap once to read, tap again to buy.",
+ val:"Val’s RNGdle! You get one roll a day, plus bonus rolls from Val’s random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",
+ rarity:"Rarity depends on how big your number is out of 10 billion: bottom 50% is Common, up to 78% Uncommon, 93% Rare, 99% Epic, and the top 1% is Legendary.",
+ streak:"Roll on consecutive real days to build a streak.",
+ ach:"Achievements. Each one adds +1% to all income. Getting every single one means you have maxed out the whole game.",
+ reels:"Clips from the three BAC videos. They unlock as your call gets longer. Finish all the reels of a video to unlock the full video.",
+ boss:"Timrek the Terrible tries to take the host chair. Mash Hey, look! before time runs out. He comes back every 40 call days, and tougher each time.",
+ winter:"Winter is coming… A rare icy bagel freezes your connection. How long it lasts is up to luck.",
+ gold:"Golden bagels float across the screen. Click them quickly for frenzies, luck and more. Counterfeit red ones are Timrek’s and hurt you.",
+ real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
+ playtime:"Time this page has been open and active.",
+ progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
+ backup:"Download your save as a file. You can import it later. If a game update wipes everyone’s data, old backups stop working.",
+ events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever.",
+ afk:"AFK means away from keyboard. You have a grace period of doing nothing before the connection starts to drain."
+};

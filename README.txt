@@ -1,0 +1,32 @@
+BAC: Keep the Call Alive
+========================
+PUTTING IT ONLINE (free hosting, Discord login, leaderboards): read SETUP.md
+
+PLAYING
+1) Put BAC1.mp4, BAC2.mp4, BAC3.mp4 in the media folder.
+2) Music: click "My music" in the game and pick your song files (stored on your device only), or put them in the music folder when playing locally (see music/README.txt).
+3) Optional: replace the placeholder art in the img folder (see img/README.txt).
+4) Open index.html in Chrome, Edge or Firefox. Share the whole folder as a zip.
+
+EDITING THE GAME (no coding experience needed for most things)
+  js/config.js   <- START HERE. Callers, costs, upgrade names, story clips, mini story events,
+                    the Legacy tree, RNGdle badges, text, and balance numbers. Heavily commented.
+  js/game.js     the rules: saving, bonuses, achievements, autoclicker detection, events, the main loop
+  js/ui.js       everything on screen: shop, tabs, stats popup, backups, tooltips, themes
+  js/story.js    videos, cutscenes, the trailer, Timrek boss fights, mini story events
+  js/audio.js    the soundtrack and which song plays when
+  js/account.js  Discord login, cloud sync, leaderboards (off until ACCOUNT_API is set in config.js)
+  server/        the Cloudflare Worker + database schema behind accounts (see SETUP.md)
+  js/main.js     start-up
+  css/style.css  colors, sizes and layout
+
+COMMON EDITS
+  * Change a caller's description:   config.js, find the caller in CALLERS, edit desc:"..."
+  * Add a caller:                    add a line to CALLERS, add numbers to COSTS and CPS, add img/callers/<img>.png
+  * Make progress faster or slower:  config.js section 2 (CALL_SPEED, COST_GROWTH, AFK_GRACE ...)
+  * Add an RNGdle badge:             config.js, RNG_BADGES (copy a line and change the test)
+  * Add a story mini event:          config.js, STORY_EVENTS
+  * WIPE EVERYONE'S SAVES:           add 1 to DATA_VERSION at the top of config.js. Old saves and old
+                                     backup files then stop working automatically.
+Tip: after editing, refresh the page (Ctrl+F5). If something breaks, press F12 and look at the Console
+for a red error message; it names the file and line.

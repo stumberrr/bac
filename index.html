@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BAC: Keep the Call Alive</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<div class="wrap">
+<header class="top">
+ <div class="brand"><div class="logo" id="logo">BAC</div><div><h1>Keep the Call Alive</h1><div class="sub" id="rt"></div></div></div>
+ <div class="tools">
+  <div><div class="vol"><button id="mute" aria-label="Mute music">🔊</button><input id="vol" type="range" min="0" max="100" aria-label="Music volume"></div><div class="mst" id="mst"></div></div>
+  <label class="lb" id="mym" title="Pick your own music files (stored only on this device)" style="padding:6px 10px;font-size:13px">🎵 My music<input id="mymf" type="file" accept="audio/*,.mp3,.ogg,.m4a,.wav,.flac" multiple hidden></label><button id="acct-open" aria-label="Account and leaderboards">👤 Account</button><button id="stats-open" aria-label="Stats">📊 Stats</button><button id="theme" aria-label="Toggle dark or light mode">🌙</button><button id="trb">Trailer</button><button id="crd">Credits</button>
+ </div>
+</header>
+<div class="ev" id="ev" hidden></div>
+<main class="grid">
+ <aside class="card callcol">
+  <div class="av" id="av">0</div>
+  <div class="clock" id="clock">0d 0h 0m 0s</div>
+  <div class="small" id="sub2"></div>
+  <div id="stabbar"><div class="bar"><i id="stab"></i></div></div><div class="small"><span data-tip="stab">Connection stability ⓘ</span></div><div class="afk" id="afk"></div>
+  <button class="hey" id="hey">Hey, look!</button>
+  <div class="botb" id="botb" hidden>🤖 Autoclicker detected: clicks now cost commitment</div>
+  <div class="tiles" id="tiles"></div>
+  <div class="nar"><div class="e" id="ne">🐢</div><p id="nt">Welcome in, everyone, for the first time ever. Let’s have a chat.</p></div>
+ </aside>
+ <section class="right">
+  <div class="card"><div class="ug" id="upg"></div><div class="small" id="upi" data-tip="upgrades">Hover or tap an upgrade to see what it does.</div></div>
+  <div class="card">
+   <nav class="tabs" id="tabs">
+    <button class="on" data-t="shop" data-tip="callers">Callers</button><button data-t="leg" data-tip="legacy">Legacy</button><button data-t="val" data-tip="val">Val’s RNGdle</button><button data-t="ach" data-tip="ach">Achievements <span id="achc"></span></button><button data-t="reels" data-tip="reels">Reels</button>
+   </nav>
+   <div class="pane" id="p-shop"><div id="shop"></div></div>
+   <div class="pane" id="p-leg" hidden><p class="small" id="legt"></p><button class="big" id="tree-open" data-tip="tree">Open Legacy tree</button> <button id="pre">New call at midnight</button></div>
+   <div class="pane" id="p-val" hidden><div id="rngp"></div></div>
+   <div class="pane" id="p-ach" hidden><div class="small">Each one you earn adds +1% to all income.</div><div class="ach" id="ach"></div></div>
+   <div class="pane" id="p-reels" hidden><div id="stl" class="small"></div></div>
+  </div>
+ </section>
+</main>
+<footer>Disclaimer: misinformation may be spread in this game.</footer>
+</div>
+<div class="tree" id="tree"><div class="th"><h2>Legacy tree</h2><span id="tleg"></span><button id="tclose">✕ Close</button></div><div class="tb" id="tb"></div><div id="tinfo">Tap a node to see what it does. Tap it again to buy it.</div></div>
+<div class="tree" id="stats"><div class="th"><h2>Stats</h2><nav class="tabs" id="stabs" style="margin:0"><button class="on" data-s="stats">Stats</button><button data-s="progress">Progress</button><button data-s="real">Real call</button><button data-s="data">Backup</button></nav><button id="sclose">✕ Close</button></div><div class="tb" id="sbody"></div></div>
+<div class="tree" id="acct"><div class="th"><h2>Account</h2><nav class="tabs" id="atabs" style="margin:0"><button class="on" data-a="acct">Account</button><button data-a="lb">Leaderboards</button></nav><button id="aclose">✕ Close</button></div><div class="tb" id="abody"></div></div>
+<div class="modal" id="amodal"><div class="box" id="abox" style="max-width:440px"></div></div>
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal"><div class="box"><div style="font-size:54px" id="mE"></div><h2 id="mH"></h2><p id="mP"></p><button class="big" id="mB">OK</button></div></div>
+<script src="js/config.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/story.js"></script>
+<script src="js/account.js"></script>
+<script src="js/main.js"></script>
+</body></html>
