@@ -1,0 +1,136 @@
+# BAC: putting it online for free (GitHub Pages + Cloudflare)
+
+**The pick:** GitHub Pages hosts the game (static files). A free Cloudflare Worker + D1 database
+handles Discord login, cloud saves, leaderboards and profiles. Neither needs a credit card.
+
+Limits checked December 2026 (they can change; re-check if something breaks):
+- GitHub Pages: published site up to 1 GB, soft bandwidth limit 100 GB/month, deploys time out after 10 min.
+- Cloudflare Workers free: 100,000 requests/day, 10 ms CPU per request.
+- D1 free: 5 million rows read/day, 100,000 rows written/day, 5 GB storage. Since 1 Sep 2026 queries
+  fail (not bill) once you pass the daily limits, and they reset at 00:00 UTC.
+- This backend writes ONE database row per cloud save and saves every 5 minutes per open tab, so the
+  free tier covers roughly a hundred or more people playing at once. A big spike just makes sync
+  fail until midnight UTC; the game itself keeps working offline.
+
+## About the music (please read)
+
+The soundtrack files are NOT part of what gets uploaded, and I can't help host copyrighted songs.
+No free host promises to allow them: GitHub, Cloudflare and Discord all take them down on a
+copyright complaint, and publishing them is what creates that risk. Instead:
+
+- `.gitignore` keeps `music/*` out of the repo.
+- The **🎵 My music** button (top bar) lets each player pick their own copies of the songs from their
+  device. Files are matched by name (`moon-men`, `mr-blue-sky`, ...; see `music/README.txt`), stored in
+  that browser only (IndexedDB), and never uploaded. You do this once per browser.
+- Without the files the game plays silently and the top bar lists what's missing.
+
+---
+
+## Part 1: Compress the media
+
+Install ffmpeg: Windows `winget install Gyan.FFmpeg` (then reopen the terminal), Mac `brew install ffmpeg`,
+Linux `sudo apt install ffmpeg`. Put your original `BAC1.mp4`, `BAC2.mp4`, `BAC3.mp4` in a folder, open a
+terminal there, and run:
+
+```
+mkdir small
+ffmpeg -i BAC1.mp4 -vf "scale=-2:'min(720,ih)'" -c:v libx264 -preset slow -crf 28 -maxrate 700k -bufsize 1400k -pix_fmt yuv420p -profile:v high -movflags +faststart -c:a aac -b:a 96k -ac 2 small/BAC1.mp4
+ffmpeg -i BAC2.mp4 -vf "scale=-2:'min(720,ih)'" -c:v libx264 -preset slow -crf 28 -maxrate 700k -bufsize 1400k -pix_fmt yuv420p -profile:v high -movflags +faststart -c:a aac -b:a 96k -ac 2 small/BAC2.mp4
+ffmpeg -i BAC3.mp4 -vf "scale=-2:'min(720,ih)'" -c:v libx264 -preset slow -crf 28 -maxrate 700k -bufsize 1400k -pix_fmt yuv420p -profile:v high -movflags +faststart -c:a aac -b:a 96k -ac 2 small/BAC3.mp4
+```
+
+What the settings mean: 720p max, H.264 + AAC (plays everywhere), `-maxrate 700k` caps the video
+bitrate so the size is predictable, `+faststart` lets playback begin before the file finishes downloading.
+
+Worst-case sizes at ~800 kbps total (video + audio): BAC1 (4:49) about 29 MB, BAC2 (6:23) about 38 MB,
+BAC3 (12:34) about 75 MB, roughly 142 MB for all three. GitHub blocks any single file over 100 MB and
+warns above 50 MB, so BAC3 is fine but close to the warning. If you want smaller, change to
+`scale=-2:'min(480,ih)'` and `-maxrate 400k -bufsize 800k` (BAC3 drops to about 47 MB).
+Copy the results into `media/` (same names).
+
+**Images** (only if you replace the placeholder art): square PNGs, 256x256 is plenty:
+`ffmpeg -i in.png -vf "scale=256:256:force_original_aspect_ratio=decrease" out.png`
+or drop them into https://squoosh.app (OxiPNG). Aim for under 100 KB each. Keep the file names from
+`img/README.txt`; the game tries PNG first, then the SVG placeholder.
+
+## Part 2: GitHub Pages
+
+1. Make a free account at github.com, then create a **public** repository named `bac-game`
+   (Pages on a free account needs a public repo).
+2. Install Git (git-scm.com). In the unzipped game folder:
+   ```
+   git init
+   git add .
+   git commit -m "BAC game"
+   git branch -M main
+   git remote add origin https://github.com/YOURNAME/bac-game.git
+   git push -u origin main
+   ```
+   Use Git, not the website's upload button: the web uploader refuses files over 25 MB.
+   Check `git status` first: `music/*.mp3` must NOT be listed (the `.gitignore` handles that).
+3. Repo **Settings > Pages > Build and deployment**: Source "Deploy from a branch", Branch `main`, folder `/ (root)`, Save.
+4. After about a minute the game is at `https://YOURNAME.github.io/bac-game/`.
+5. To update later: edit, then `git add . && git commit -m "update" && git push`.
+
+## Part 3: Accounts, sync and leaderboards (optional)
+
+Skip this and the Account button simply stays hidden (`ACCOUNT_API` is empty by default).
+
+1. **Cloudflare account:** sign up at dash.cloudflare.com (free). Install Node.js LTS (nodejs.org).
+2. In the `server` folder:
+   ```
+   npm install -g wrangler
+   wrangler login
+   wrangler d1 create bac-db
+   ```
+   Copy the `database_id` it prints into `server/wrangler.toml`.
+3. Edit `server/wrangler.toml`:
+   - `SITE_ORIGIN` = `https://YOURNAME.github.io`
+   - `SITE_URL` = `https://YOURNAME.github.io/bac-game/`
+   - `DATA_VERSION` must equal `DATA_VERSION` in `js/config.js` (currently 4).
+4. Create the tables: `wrangler d1 execute bac-db --remote --file=schema.sql`
+5. First deploy: `wrangler deploy`. It prints your Worker address, like
+   `https://bac-api.SOMETHING.workers.dev`. Keep it.
+6. **Discord app:** discord.com/developers/applications > New Application > **OAuth2**.
+   - Copy the **Client ID** into `DISCORD_CLIENT_ID` in `wrangler.toml`.
+   - Click Reset Secret and copy the **Client Secret** (shown once).
+   - Under **Redirects** add exactly `https://bac-api.SOMETHING.workers.dev/auth/callback` and save.
+7. Store the secrets (they are never put in a file or in git):
+   ```
+   wrangler secret put DISCORD_CLIENT_SECRET     (paste the Client Secret)
+   wrangler secret put STATE_SECRET              (paste any long random text)
+   ```
+8. Deploy again so the new settings apply: `wrangler deploy`
+9. In `js/config.js` set `const ACCOUNT_API = "https://bac-api.SOMETHING.workers.dev";` then push to GitHub.
+10. Open the game > **👤 Account** > Log in with Discord.
+
+### How it behaves
+- Login uses Discord's `identify` scope only (public profile). No email, no servers.
+- Your save uploads every 5 minutes while the page is open, when you switch away from the tab/app,
+  and when you close it. On another device, log in and the game offers the cloud save.
+- If two devices both changed, it shows both side by side and **you choose**. Nothing is overwritten silently.
+- A brand-new device (nothing played) takes the cloud save automatically.
+- Leaderboards: total commitment, longest call, Legacy, achievements, Timrek defeats, time played.
+  Tap a name for their profile. Players can hide themselves or delete their account in the Account tab.
+- The login token lives in its own browser key, not in the save, so it never ends up in backup files.
+
+### Cheating, honestly
+This is an idle game that runs in the player's browser, so a determined person can edit their own save.
+The server rejects broken or impossible saves (wrong version, negative numbers, play time longer than
+the time since the game started, uploads faster than every 10 s) and reads the leaderboard numbers out of
+the save itself, but it can't prove a huge score was earned. To remove someone, get their Discord ID
+(shown at the bottom of their profile when you're logged in as an admin) and run:
+```
+curl -X POST -H "Authorization: Bearer YOUR_TOKEN" -d "{\"id\":\"THEIR_ID\",\"banned\":1}" https://bac-api.SOMETHING.workers.dev/admin/ban
+```
+`YOUR_TOKEN` is the `bac-token` entry in your browser's localStorage (DevTools > Application), and your own
+Discord ID must be listed in `ADMIN_IDS` in `wrangler.toml` (Discord > Settings > Advanced > Developer
+Mode, then right-click yourself > Copy User ID).
+
+### Wiping everyone later
+Add 1 to `DATA_VERSION` in `js/config.js` **and** in `server/wrangler.toml`, run `wrangler deploy`, push the
+site. To also clear the old rows: `wrangler d1 execute bac-db --remote --command "DELETE FROM saves"`.
+
+### Test it locally first (optional)
+`wrangler dev` runs the Worker on your computer; the game's allowed origins already include
+`http://localhost:8000` (run `python -m http.server 8000` in the game folder).

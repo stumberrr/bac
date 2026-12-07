@@ -1,0 +1,7 @@
+# Secrets and local files. Never commit these.
+server/.dev.vars
+server/.wrangler/
+node_modules/
+# Copyrighted music is NOT hosted with the site. Players load their own files with the "My music" button.
+music/*
+!music/README.txt
