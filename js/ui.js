@@ -75,7 +75,7 @@ function ui(){
   $("stab").style.width = Math.max(0,stab)+"%"; $("stab").style.backgroundPosition = (100-stab)+"% 0"; $("stabbar").classList.toggle("ice", frozen());
   const afk = (Date.now()-lastAct)/1e3, gr = AFK_GRACE + fx("grace");
   $("afk").textContent = frozen() ? "❄️ Winter is coming… the call is frozen." : afk<45 ? "" : afk<gr ? `Idle ${Math.floor(afk/60)}:${pad2(afk%60)} · the call holds for ${Math.ceil((gr-afk)/60)} more min` : "⚠ Connection draining! Do something to reconnect.";
-  document.querySelectorAll("[data-b]").forEach(b=>{ const i=+b.dataset.b, c=cost(i); b.disabled = S.commit<c; b.querySelector("em").textContent = `${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`; });
+  document.querySelectorAll("#shop [data-b]").forEach(b=>{ const i=+b.dataset.b, c=cost(i); b.disabled = S.commit<c; b.querySelector("em").textContent = `${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`; });
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
@@ -147,7 +147,7 @@ $("hey").onclick = heyClick;
 $("pre").onclick = () => { const b = $("pre"); if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again to confirm"; setTimeout(()=>{ b.dataset.c = ""; b.textContent = "New call at midnight"; },2500); return; } b.dataset.c = ""; b.textContent = "New call at midnight"; ascend(); };
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.b !== undefined) buyCaller(+d.b);
+  if (d.b !== undefined && b.closest("#shop")) buyCaller(+d.b);
   if (d.u) { if (touchy && selU !== d.u) { selU = d.u; upInfo(d.u); return; } selU = null; $("upi").textContent = "Hover or tap an upgrade to see what it does."; buyUpgrade(d.u); }
   if (b.id === "rollbtn") rngRoll("daily");
 });

@@ -132,7 +132,7 @@ function accountHTML() {
     <p class="small">This removes your cloud save, profile and leaderboard entry. Your progress on this device stays.</p>`;
 }
 function lbHTML() {
-  const tabs = `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-b="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-board="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
   if (!rows) return tabs + `<p class="small">Loading…</p>`;
   const you = !user || !rank ? "" : rank.hidden ? `<p class="small lbyou">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small lbyou">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
   const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a></span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
@@ -166,7 +166,7 @@ $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note ==
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {
   const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); view = "prof"; prof = "loading"; render(); const r = await api("/profile/" + p.dataset.p); prof = r.ok ? r.j : { error: r.j.error || "Couldn’t load that profile." }; render(); return; }
-  const bb = e.target.closest("[data-b]"); if (bb) { board = bb.dataset.b; loadBoard(); return; }
+  const bb = e.target.closest("[data-board]"); if (bb) { board = bb.dataset.board; loadBoard(); return; }
   if (e.target.closest('[data-a="back"]')) { view = "lb"; render(); }
 };
 $("abody").onclick = async e => {

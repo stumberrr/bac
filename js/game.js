@@ -38,7 +38,9 @@ function newSave(){ return {
   theme:"", vol:8, mute:0, cvol:60 }; }
 function loadSave(){
   try { const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (raw && raw.ver === DATA_VERSION) { const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) return s; }
+    if (raw && raw.ver === DATA_VERSION) { const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
+      const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
+      s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); return s; } }
   } catch(e){}
   return newSave();
 }
@@ -150,8 +152,8 @@ function heyClick(e){
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ const c = cost(i); if (S.commit < c) return; S.commit -= c; S.own[i]++; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
-function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || S.commit < u.cost) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const c = cost(i); if (!(S.commit >= c)) return; S.commit -= c; S.own[i]++; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
 function buyNode(id){ const [b,t] = id.split(".").map(Number); if (S.tree[id] || !treeOK(b,t) || legFree() < TREE_COST[t]) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 
 /* ---------- 8. RANDOM EVENTS ---------- */
