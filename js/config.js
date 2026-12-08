@@ -31,7 +31,10 @@ const DRAIN_PER_DAY = 0.01;      // ...plus this much per day the call has laste
 const ACTIVE_REGEN = 0.5;        // stability regained per second while you're active
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!"
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
-const PRESTIGE_DIVISOR = 2e8;    // Legacy points = cube root of (commitment this call / this number)
+const PRESTIGE_DIVISOR = 1e13;   // Legacy points in total = cube root of (ALL commitment you have ever earned / this number)
+const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
+const BOSS_HP_MAX = 120;         // Timrek never needs more clicks than this, so late fights stay beatable by hand
+const BLESSED_CHANCE = 0.07;     // chance that a counterfeit (red) bagel is secretly BLESSED: looks identical, hugely good
 const BOSS_BASE_HP = 40;         // clicks needed to beat Timrek the first time
 const BOSS_HP_PER_WIN = 8;       // extra clicks needed per previous win
 const BOSS_TIME = 22;            // seconds you get to beat him
@@ -220,7 +223,7 @@ const TIPS = {
  reels:"Clips from the three BAC videos. They unlock as your call gets longer. Finish all the reels of a video to unlock the full video.",
  boss:"Timrek the Terrible tries to take the host chair. Mash Hey, look! before time runs out. He comes back every 40 call days, and tougher each time.",
  winter:"Winter is coming… A rare icy bagel freezes your connection. How long it lasts is up to luck.",
- gold:"Golden bagels float across the screen. Click them quickly for frenzies, luck and more. Counterfeit red ones are Timrek’s and hurt you.",
+ gold:"Golden bagels float across the screen. Click them quickly for frenzies, luck and more. Counterfeit red ones are Timrek’s and usually hurt you… usually.",
  real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
  playtime:"Time this page has been open and active.",
  progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",

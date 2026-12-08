@@ -30,3 +30,14 @@ COMMON EDITS
                                      backup files then stop working automatically.
 Tip: after editing, refresh the page (Ctrl+F5). If something breaks, press F12 and look at the Console
 for a red error message; it names the file and line.
+
+
+BALANCE CHANGES (December 2026)
+- Legacy points are now based on ALL commitment ever earned (PRESTIGE_DIVISOR in js/config.js, now 1e13).
+  Before, each new call paid out from that call alone, so restarting again and again compounded without limit
+  (tens of millions of Legacy within hours in testing). Points you already have are kept.
+- New knobs in js/config.js: CLICK_SHARE (income share per click), BOSS_HP_MAX (Timrek never needs more than
+  120 clicks), BLESSED_CHANCE (see below).
+- Rare blessed bagel: about 7% of red counterfeit bagels are secretly blessed. They look identical. Clicking one
+  restores the connection, adds a call day, gives a 90s income frenzy, a 30s click frenzy and a big commitment payout.
+  The rest are still counterfeit. There is a new achievement for finding one.

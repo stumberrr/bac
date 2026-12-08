@@ -94,7 +94,7 @@ function showBoss(){ $("ev").innerHTML = `<div class="evb bad"><div><b>${boss.ic
 function winBoss(){ const o = boss; boss = null; $("ev").hidden = true; Fx.hide(); o.onWin(); }
 function loseBoss(){ const o = boss; boss = null; $("ev").hidden = true; Fx.hide(); o.onLose(); }
 function startTimrek(){                                  // the recurring Timrek the Terrible fight
-  const hp = Math.round((BOSS_BASE_HP + BOSS_HP_PER_WIN*S.bossW) * Math.max(.3, 1+fx("bhp")));
+  const hp = Math.min(BOSS_HP_MAX, Math.round((BOSS_BASE_HP + BOSS_HP_PER_WIN*S.bossW) * Math.max(.3, 1+fx("bhp"))));
   startBoss({name:"Timrek the Terrible is taking the host chair!",icon:"🎩",hp,time:BOSS_TIME+fx("bt"),main:1,clip:[3,379,422],
     onWin(){ S.bossW++; S.nbd = S.best/DAY + BOSS_REPEAT_DAYS; const g = cps()*1800*(1+fx("brw")); pay(g); say("The chair is safe! Income +2% permanently, +"+nf(g)+" commitment.","🐢"); toast("Timrek the Terrible defeated!"); Aud.bonus("cheer",15); save(); },
     onLose(){ bossCd = 45; addStab(-35); S.commit *= .85; S.nbd = S.best/DAY + 3; say("Timrek slid into the host chair… for now. He’ll be back.","🎩"); } });

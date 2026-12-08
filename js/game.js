@@ -32,6 +32,7 @@ function newSave(){ return {
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
+  blessed:0,                               // secretly blessed counterfeit bagels clicked
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
   theme:"", vol:8, mute:0, cvol:60 }; }
@@ -63,7 +64,7 @@ const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
 const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + .02*S.bossW) * (1 + .01*S.evW) * (1 + S.leg*(.01+fx("legb")))
   * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
-const clickV = () => (1 + cps()*.03) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
+const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
 const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
@@ -73,7 +74,7 @@ const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // giv
 const calm = () => !boss && !catchC && !ev && !pickOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
 const legSpent = () => { let s=0; BRANCHES.forEach((B,b)=>B.nodes.forEach((n,t)=>{ if (S.tree[b+"."+t]) s += TREE_COST[t]; })); return s; };
 const legFree = () => S.leg - legSpent();
-const legGain = () => Math.floor(Math.cbrt(S.tot / PRESTIGE_DIVISOR));
+const legGain = () => Math.max(0, Math.floor(Math.cbrt(S.allTot / PRESTIGE_DIVISOR)) - S.leg);   // lifetime-based: waiting longer pays more, restarting early does not
 const treeOK = (b,t) => (t===0 || S.tree[b+"."+(t-1)]) && (t<3 || S.tree[((b+1)%BRANCHES.length)+"."+(t-2)]);
 const realMs = () => Date.now() - REAL_START;
 const realDays = () => realMs() / 864e5;
@@ -106,6 +107,7 @@ CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+"
 [1,4,STORY_EVENTS.length].forEach(n=>A("Story","ev"+n,n+" story events",`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`,()=>Object.keys(S.evDone).length>=n));
 [1,3,7,15].forEach(n=>A("Bosses","w"+n,"Timrek defeated ×"+n,`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`,()=>S.bossW>=n));
 [1,7,27,77,277].forEach(n=>A("Bagels","g"+n,n+" golden bagels",`Click ${n} golden bagel${n>1?"s":""}.`,()=>S.gold>=n));
+A("Bagels","bl1","Blessed Counterfeit","Click a counterfeit bagel that turns out to be secretly blessed.",()=>S.blessed>=1);
 A("Bagels","w1","Winter Is Coming","Get frozen by a winter bagel.",()=>S.winters>=1);
 A("Bagels","w5","Winter Regular","Be frozen by winter 5 times.",()=>S.winters>=5);
 A("Bagels","wl20","Long Winter","Stay frozen for 20 minutes in a row.",()=>S.wlong>=1200);
@@ -166,19 +168,25 @@ function resolveEv(ok){
 }
 
 /* ---------- 9. GOLDEN, COUNTERFEIT AND WINTER BAGELS ---------- */
-function spawnGold(kind){      // kind: "gold" | "wrath" | "ice"
+function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". blessed: a wrath bagel that is secretly the good kind
+  if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE;
   const g = document.createElement("button"), file = {gold:"golden",wrath:"wrath",ice:"winter"}[kind];
   g.className = "gold " + kind; g.setAttribute("aria-label", kind==="ice"?"Winter bagel":"Golden bagel");
   g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="img/${file}-bagel.png" alt="" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">`;
   g.style.cssText = `left:${10+Math.random()*75}%;top:${20+Math.random()*55}%`;
-  g.onclick = () => { g.remove(); act(); bagelEffect(kind); ui(); };
+  g.onclick = () => { g.remove(); act(); bagelEffect(kind, blessed); ui(); };
   document.body.appendChild(g); setTimeout(()=>g.remove(), (GOLD_SECONDS + fx("gbd"))*1000);
 }
-function bagelEffect(kind){
+function bagelEffect(kind, blessed){
   const n = Date.now(), r = Math.random();
   if (kind === "ice") { S.frost = 1; S.frostT = 0; S.winters++; frostAcc = 0; toast("❄️ Winter is coming…"); return; }
   S.gold++;
-  if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); }
+  if (kind === "wrath" && blessed) {                       // looks exactly like a counterfeit bagel, but it is the best one in the game
+    S.blessed++; addStab(100); buffs.fr = n+9e4; buffs.cl = n+3e4; S.secs += DAY; S.best = Math.max(S.best, S.secs);
+    const x = (Math.min(cps()*3600, S.commit*.5)+1e3)*(1+fx("lucky")); pay(x);
+    toast(`🌟 It was BLESSED! Full connection, +1 call day, Income x${7+fx("frz")} for 90s, Hey, look! x777 for 30s, +${nf(x)} commitment`);
+  }
+  else if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); }
   else if (r < .3) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); }
   else if (r < .5) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); }
   else if (r < .7) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); }

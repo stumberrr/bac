@@ -134,3 +134,23 @@ site. To also clear the old rows: `wrangler d1 execute bac-db --remote --command
 ### Test it locally first (optional)
 `wrangler dev` runs the Worker on your computer; the game's allowed origins already include
 `http://localhost:8000` (run `python -m http.server 8000` in the game folder).
+
+---
+
+## Troubleshooting (Windows)
+
+- **"running scripts is disabled on this system"** when you run `npm` or `wrangler` in PowerShell: run
+  `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`, answer Y, then close and reopen PowerShell.
+  (Or use `npm.cmd` instead of `npm`, or use Command Prompt.)
+- **Commands run together:** paste one command per line. Two commands pasted onto one line (for example
+  `wrangler d1 create bac-dbnpm install ...`) fail with "Unknown arguments".
+- **"register a workers.dev subdomain" prompt:** type only the name (for example `stumberrr`), not the whole address.
+- **`git push` says "Repository not found":** the remote still points at the guide's placeholder. Check it with
+  `git remote -v`, then set the real one: `git remote set-url origin https://github.com/YOURNAME/YOURREPO.git`.
+  Use your real repo name everywhere the guide says `bac-game` (including `SITE_URL` in `server/wrangler.toml`).
+- **`git push` says 403 / "account is flagged":** GitHub has restricted the account. Only GitHub Support can lift that
+  (support.github.com/contact). Nothing in this project can fix it.
+- **A `.git` folder inside `media/`:** delete it (`Remove-Item -Recurse -Force media\.git`). Only the top-level game
+  folder should be a Git repository.
+- **Discord login:** the Redirect in the Discord developer portal must match
+  `https://YOUR-WORKER.workers.dev/auth/callback` exactly. The Discord account you log in with must not be restricted.
