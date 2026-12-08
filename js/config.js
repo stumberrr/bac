@@ -20,7 +20,7 @@ const SAVE_KEY = "bac-save-v" + DATA_VERSION;
    Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
    e.g. "https://bac-api.yourname.workers.dev". Leave it as "" to turn accounts off.
    Remember: when you bump DATA_VERSION above, also bump DATA_VERSION in server/wrangler.toml. */
-const ACCOUNT_API = "";
+const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
