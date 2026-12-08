@@ -223,6 +223,11 @@ export default {
         return c ? json(req, env, { data: c.data, cloud: meta(c) }) : fail(req, env, 404, "No cloud save yet.");
       }
       if (path === "/save" && m === "PUT") return putSave(req, env, user);
+      if (path === "/save" && m === "DELETE") {          // "Reset all progress": drop the save so the leaderboards forget the old numbers
+        await env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id).run();
+        ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b)))));
+        return json(req, env, { ok: true });
+      }
       if (path === "/rank" && m === "GET") return myRank(req, env, url, user);
       if (path === "/settings" && m === "POST") {
         const b = await req.json().catch(() => ({}));

@@ -19,10 +19,7 @@ No free host promises to allow them: GitHub, Cloudflare and Discord all take the
 copyright complaint, and publishing them is what creates that risk. Instead:
 
 - `.gitignore` keeps `music/*` out of the repo.
-- The **🎵 My music** button (top bar) lets each player pick their own copies of the songs from their
-  device. Files are matched by name (`moon-men`, `mr-blue-sky`, ...; see `music/README.txt`), stored in
-  that browser only (IndexedDB), and never uploaded. You do this once per browser.
-- Without the files the game plays silently and the top bar lists what's missing.
+- Without the files the game just plays silently.
 
 ---
 
@@ -112,7 +109,7 @@ Skip this and the Account button simply stays hidden (`ACCOUNT_API` is empty by 
 - A brand-new device (nothing played) takes the cloud save automatically.
 - Leaderboards: total commitment, longest call, Legacy, achievements, Timrek defeats, time played.
   Tap a name for their profile. Players can hide themselves or delete their account in the Account tab.
-- The login token lives in its own browser key, not in the save, so it never ends up in backup files.
+- The login token lives in its own browser key, not in the save, so it never ends up in the save.
 
 ### Cheating, honestly
 This is an idle game that runs in the player's browser, so a determined person can edit their own save.

@@ -3,12 +3,12 @@
    Talks to the Cloudflare Worker in /server. Turned OFF while ACCOUNT_API in
    config.js is empty (the Account button hides and nothing here runs).
    The login token is kept in its own localStorage key, NEVER inside the save,
-   so it can't leak into backup files.
+   so it can't end up in the save.
    ========================================================================== */
 (() => {
 const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, "");
-const btn = $("acct-open");
-if (!API) { btn.hidden = true; return; }
+const btn = $("acct-open"), lbBtn = $("lb-open");
+if (!API) { btn.hidden = true; lbBtn.hidden = true; return; }
 
 const TK = "bac-token", NK = "bac-nonce", UK = "bac-uid", RV = "bac-rev-" + DATA_VERSION;
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
@@ -17,7 +17,7 @@ const BOARDS = { tot: ["Total commitment", nf], best: ["Longest call", dur], leg
 const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login check failed. Try again.", expired: "That login took too long. Try again.", discord_token: "Discord didn’t accept the login. Try again.", discord_user: "Couldn’t read your Discord profile. Try again.", banned: "This account can’t be used here." };
 
 let user = null, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
-let view = "acct", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
+let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 
 /* ---------- 1. Did we just come back from Discord? ---------- */
 (function readLoginResult(){
@@ -72,7 +72,7 @@ async function push(keep) {
   else if (r.status === 422) syncNote = "The cloud refused this save: " + (r.j.error || "invalid") + (r.j.code === "version" ? " (the game was updated; reload the page)" : "");
   else if (r.status === 429) syncNote = "Syncing too fast; will retry.";
   else if (r.status === 0) syncNote = "Offline; will retry.";
-  if (view === "acct") render();
+  render();
   return r;
 }
 async function loadCloud() {
@@ -100,7 +100,7 @@ $("abox").onclick = async e => {
   if (b.dataset.x === "cloud") { loadCloud(); return; }
   if (b.dataset.x === "local") { rev = cloud.rev; blocked = false; await push(true); toast("Cloud save replaced by this device."); return; }
   syncNote = "Sync paused until you reload the page.";   // "later": stay blocked
-  if (view === "acct") render();
+  render();
 };
 setInterval(() => { if (!document.hidden) push(false); }, 5 * 60 * 1000);   // every 5 minutes while the page is visible
 document.addEventListener("visibilitychange", async () => {
@@ -117,33 +117,38 @@ function accountHTML() {
   if (!user) return `${msg}<h3 class="ah">Log in to sync and compete</h3>
     <p class="small">Log in with Discord to keep one save across your phone and computer, show up on the leaderboards and view other players’ profiles. Playing without an account still works exactly as before.</p>
     <button class="big" data-a="login">Log in with Discord</button>
-    <p class="small">What’s stored: your Discord ID, display name and avatar, plus your game save. The game only asks Discord for your public profile (no email, no servers, no messages). You can hide yourself from leaderboards or delete everything at any time.</p>`;
+    <p class="small">What’s stored: your Discord ID, display name and avatar, plus your game save. The game only asks Discord for your public profile (no email, no servers, no messages). You can hide yourself from leaderboards or delete everything at any time.</p>
+    <h3 class="ah">Reset progress</h3><button id="ares" data-a="reset">Reset all progress</button>
+    <p class="small">Erases everything on this device and starts over from zero.</p>`;
   return `${note === "ok" ? `<p class="small" style="color:var(--ok)">✔ Logged in.</p>` : msg}<div style="font-size:18px;font-weight:800">${who(user)}</div>
     <p class="small">${esc(syncNote || "Your save syncs to the cloud every 5 minutes while this page is open, and when you leave the page.")}</p>
     <div class="mrow"><button class="big" data-a="sync">☁ Sync now</button><button data-a="logout">Log out</button></div>
     <h3 class="ah">Privacy</h3>
     <div class="mrow"><button data-a="vis">${user.public ? "✔ Visible on leaderboards" : "✖ Hidden from leaderboards"} (tap to change)</button></div>
     <p class="small">When visible, other players can see your Discord display name, avatar and game stats. Your save itself is never shown.</p>
-    <h3 class="ah">Danger zone</h3><button id="adel" data-a="del">Delete my account and cloud save</button>
+    <h3 class="ah">Reset progress</h3><button id="ares" data-a="reset">Reset all progress</button>
+    <p class="small">Erases your save on this device and in the cloud, and starts over from zero. You stay logged in, and the leaderboards show your new numbers.</p>
+    <h3 class="ah">Delete account</h3><button id="adel" data-a="del">Delete my account and cloud save</button>
     <p class="small">This removes your cloud save, profile and leaderboard entry. Your progress on this device stays.</p>`;
 }
 function lbHTML() {
   const tabs = `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-b="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
   if (!rows) return tabs + `<p class="small">Loading…</p>`;
-  const you = !user || !rank ? "" : rank.hidden ? `<p class="small">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
-  return tabs + you + (rows.length ? rows.map((r, i) => `<div class="sr" style="${user && r.id === user.id ? "background:var(--card2);border-radius:8px;padding:5px 6px" : ""}"><span><b>${i + 1}.</b> <a href="#" data-p="${esc(r.id)}" style="color:inherit">${who(r)}</a></span><b>${val(board, r.v)}</b></div>`).join("") : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`);
+  const you = !user || !rank ? "" : rank.hidden ? `<p class="small lbyou">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small lbyou">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
+  const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a></span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
+  return tabs + you + list;
 }
 function profHTML() {
   if (prof === "loading") return `<p class="small">Loading…</p>`;
   if (!prof || prof.error) return `<button data-a="back">← Back</button><p class="small">${esc(prof?.error || "Profile not found.")}</p>`;
   const s = prof.stats, R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`;
-  return `<button data-a="back">← Back</button><div style="font-size:20px;font-weight:800;margin:8px 0">${who(prof)}</div>
+  return `<button data-a="back">← Back to leaderboards</button><div class="pf">${who(prof)}</div>
     ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Time played", clock(s.play))}
     ${user && user.admin ? `<p class="small">Discord ID (for bans): ${esc(prof.id)}</p>` : ""}<p class="small">Joined ${new Date(prof.joined).toLocaleDateString()} · last synced ${new Date(prof.lastSync).toLocaleString()}</p>`;
 }
 function render() {
-  document.querySelectorAll("#atabs button").forEach(b => b.classList.toggle("on", b.dataset.a === (view === "prof" ? "lb" : view)));
-  $("abody").innerHTML = view === "acct" ? accountHTML() : view === "lb" ? lbHTML() : profHTML();
+  $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;
+  $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : lbHTML()}</div>`;
   btn.textContent = user ? "👤 " + user.name.slice(0, 12) : "👤 Account";
 }
 async function loadBoard() {
@@ -155,18 +160,32 @@ async function loadBoard() {
 }
 
 /* ---------- 5. Clicks ---------- */
-btn.onclick = () => { $("acct").classList.add("show"); view = "acct"; render(); };
+btn.onclick = () => { $("acct").classList.add("show"); render(); };
+lbBtn.onclick = () => { $("lbd").classList.add("show"); view = "lb"; loadBoard(); };
 $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note === "ok" ? "" : note; };
-$("atabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.a; if (view === "lb") loadBoard(); else render(); };
-$("abody").onclick = async e => {
+$("lclose").onclick = () => $("lbd").classList.remove("show");
+$("lbody").onclick = async e => {
   const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); view = "prof"; prof = "loading"; render(); const r = await api("/profile/" + p.dataset.p); prof = r.ok ? r.j : { error: r.j.error || "Couldn’t load that profile." }; render(); return; }
   const bb = e.target.closest("[data-b]"); if (bb) { board = bb.dataset.b; loadBoard(); return; }
+  if (e.target.closest('[data-a="back"]')) { view = "lb"; render(); }
+};
+$("abody").onclick = async e => {
   const a = e.target.closest("[data-a]"); if (!a) return; const act = a.dataset.a;
-  if (act === "back") { view = "lb"; render(); }
   if (act === "login") { const n = crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), ""); LS.set(NK, n); save(); location.href = API + "/auth/login?n=" + n; }
   if (act === "sync") { if (blocked) { blocked = false; const r = await api("/me"); if (r.ok) { cloud = r.j.cloud; reconcile(); } } else { const r = await push(true); if (r && r.ok) toast("Synced ✔"); } }
   if (act === "logout") { await api("/logout", { method: "POST" }); LS.del(TK); LS.del(RV); user = null; cloud = null; rev = 0; syncNote = ""; render(); }
   if (act === "vis") { const r = await api("/settings", { method: "POST", body: JSON.stringify({ public: !user.public }) }); if (r.ok) { user.public = r.j.public; render(); } }
+  if (act === "reset") {
+    if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to erase EVERYTHING"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Reset all progress"; }, 4000); return; }
+    a.disabled = true;
+    if (user) {   // clear the cloud save first so the leaderboards drop the old numbers; only wipe this device once that worked
+      blocked = true;
+      const r = await api("/save", { method: "DELETE" });
+      if (!r.ok && r.status !== 404) { blocked = false; a.disabled = false; a.dataset.c = ""; a.textContent = "Reset all progress"; toast(r.status === 401 ? "Your login expired. Log in again, then reset." : "Couldn’t reach the server, so nothing was reset. Try again."); return; }
+      LS.del(RV);
+    }
+    wipeEverything();
+  }
   if (act === "del") { if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to delete your account"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Delete my account and cloud save"; }, 4000); return; }
     const r = await api("/me", { method: "DELETE" }); if (r.ok) { LS.del(TK); LS.del(RV); user = null; cloud = null; rev = 0; render(); toast("Account deleted."); } }
 };

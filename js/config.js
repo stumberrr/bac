@@ -227,7 +227,6 @@ const TIPS = {
  real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
  playtime:"Time this page has been open and active.",
  progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
- backup:"Download your save as a file. You can import it later. If a game update wipes everyone’s data, old backups stop working.",
  events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever.",
  afk:"AFK means away from keyboard. You have a grace period of doing nothing before the connection starts to drain."
 };

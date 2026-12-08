@@ -1,7 +1,7 @@
 /* ==========================================================================
    game.js  |  THE GAME ENGINE
    Saves, formulas, upgrades, achievements, clicking, random events, golden
-   and winter bagels, Val's RNGdle, Legacy (prestige), backups, and the main
+   and winter bagels, Val's RNGdle, Legacy (prestige), and the main
    tick() that runs once per second.
    Edit numbers in config.js. Only touch this file to change HOW things work.
    ========================================================================== */
@@ -209,7 +209,7 @@ function rngRoll(src){                                  // src: "daily" or "even
   save(); checkAch(); renderRng(); ui();
 }
 
-/* ---------- 11. CALL ENDING, NEW CALL (LEGACY), BACKUPS ---------- */
+/* ---------- 11. CALL ENDING, NEW CALL (LEGACY), RESET ---------- */
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
   modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose half your commitment.`,"Start a new call",()=>{
@@ -220,20 +220,6 @@ function ascend(){                                        // "New call at midnig
   S.leg += legGain(); S.resets++; S.rs = 1; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); Aud.bonus("sky",25); save(); checkAch(); ui();
-}
-function exportBackup(){                                  // returns the text of a backup file
-  const data = JSON.stringify(S);
-  return JSON.stringify({game:"BAC Keep the Call Alive", ver:DATA_VERSION, saved:Date.now(), sum:hash(SAVE_KEY+data), data});
-}
-function importBackup(text){                              // returns "" on success, otherwise the error message to show
-  try {
-    const p = JSON.parse(text);
-    if (p.ver !== DATA_VERSION) return "This backup is from an older version of the game. Everyone’s data was wiped in an update, so old backups can’t be imported.";
-    if (p.sum !== hash(SAVE_KEY + p.data)) return "This backup file looks damaged or edited, so it can’t be imported.";
-    const d = JSON.parse(p.data);
-    if (d.ver !== DATA_VERSION || !d.own || d.own.length !== CALLERS.length) return "This backup doesn’t match the current game.";
-    blockSave = true; localStorage.setItem(SAVE_KEY, p.data); location.reload(); return "";
-  } catch(e) { return "That file isn’t a valid backup."; }
 }
 function wipeEverything(){ blockSave = true; try { localStorage.removeItem(SAVE_KEY); } catch(e){} location.reload(); }
 

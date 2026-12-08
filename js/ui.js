@@ -1,7 +1,7 @@
 /* ==========================================================================
    ui.js  |  EVERYTHING YOU SEE
    Drawing the screen: portraits, call logo, shop, upgrades, tabs, Legacy tree,
-   Val's RNGdle card, hover tips, the Stats popup, backups, light/dark theme.
+   Val's RNGdle card, hover tips, the Stats popup, light/dark theme.
    ========================================================================== */
 const touchy = matchMedia("(hover:none)").matches;       // true on phones and tablets
 let upKey = "", achN = -1, tcol = -1, selU = null, selN = null, botT = 0, statsTab = "stats", lastLogo = "", lastFit = "";
@@ -134,21 +134,13 @@ function statsHTML(){
       <div class="bar"><i style="width:${Math.min(100,realMs()/wr*100)}%"></i></div>
       <div class="small">${realMs()>=wr?`🏆 We beat the world record (35,640 hours) by ${((realMs()-wr)/864e5).toFixed(1)} days!`:`The record (35,640 hours, ended April 10, 2025) falls on ${wd}: ${Math.ceil((wr-realMs())/864e5)} days to go.`}</div>
       ${Head("Real milestones")}<div class="ms">${REAL_MILESTONES.map(([n,l])=>`<div class="${d>=n?"on":""}"><span>${l}${d>=n?"":" · in "+Math.ceil(n-d)+" days"}</span></div>`).join("")}</div>`; }
-  return `${Head("Backup")}<p class="small" data-tip="backup">Save your progress to a file and load it later, or move it to another device. Backups from older versions of the game can’t be imported after a wipe.</p>
-    <div class="mrow"><button class="big" id="exp">⬇ Export backup</button><label class="lb">⬆ Import backup<input id="imp" type="file" accept=".json,application/json" hidden></label></div><div class="small" id="impmsg"></div>
-    ${Head("Danger zone")}<button id="rst">Reset all progress</button><p class="small">Erases everything on this device. Export a backup first if you might want it back.</p>`;
+  return "";
 }
 let lastStats = "";
-function statsRender(){ if (statsTab === "data" && $("sbody").dataset.t === "data") return; $("sbody").dataset.t = statsTab; const h = statsHTML(); if (h !== lastStats) { lastStats = h; $("sbody").innerHTML = h; } document.querySelectorAll("#stabs button").forEach(b=>b.classList.toggle("on",b.dataset.s===statsTab)); }
+function statsRender(){ $("sbody").dataset.t = statsTab; const h = statsHTML(); if (h !== lastStats) { lastStats = h; $("sbody").innerHTML = h; } document.querySelectorAll("#stabs button").forEach(b=>b.classList.toggle("on",b.dataset.s===statsTab)); }
 $("stabs").onclick = e => { const b = e.target.closest("button"); if (b) { statsTab = b.dataset.s; $("sbody").dataset.t = ""; lastStats = ""; statsRender(); } };
 $("stats-open").onclick = () => { $("stats").classList.add("show"); $("sbody").dataset.t = ""; lastStats = ""; statsRender(); };
 $("sclose").onclick = () => $("stats").classList.remove("show");
-$("sbody").onclick = e => {
-  const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "exp") { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([exportBackup()],{type:"application/json"})); a.download = `bac-backup-v${DATA_VERSION}.json`; a.click(); $("impmsg").textContent = "Backup downloaded."; }
-  if (b.id === "rst") { if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again to erase EVERYTHING"; setTimeout(()=>{ b.dataset.c = ""; b.textContent = "Reset all progress"; },4000); } else wipeEverything(); }
-};
-$("sbody").onchange = e => { if (e.target.id === "imp" && e.target.files[0]) { const r = new FileReader(); r.onload = () => { const m = importBackup(r.result); if (m) $("impmsg").textContent = "⚠ " + m; }; r.readAsText(e.target.files[0]); } };
 
 /* ---------- Clicks and taps ---------- */
 $("hey").onclick = heyClick;
@@ -167,7 +159,3 @@ $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return;
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
-
-/* ---------- My music (picks music files from this device) ---------- */
-$("mymf").onchange = async e => { const r = await Aud.addFiles([...e.target.files]); e.target.value = "";
-  toast(r.got.length ? `🎵 Loaded ${r.got.length} track${r.got.length>1?"s":""}.` + (r.skip.length ? ` Couldn’t match: ${r.skip.join(", ")}` : "") : "No match. Name files like moon-men.mp3 (see music/README.txt)."); };
