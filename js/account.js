@@ -131,7 +131,7 @@ addEventListener("pagehide", () => { if (Date.now() - lastPushAt > 15000) push(t
 const val = (b, v) => BOARDS[b][1](v);
 const pic = (u, sz = 28) => u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="${sz}" height="${sz}" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer">` : `<span class="ini" style="width:${sz}px;height:${sz}px;line-height:${sz}px;font-size:${Math.round(sz*.5)}px">${esc((u.name || "?").trim().slice(0, 1).toUpperCase())}</span>`;
 const who = u => `${pic(u)}${esc(u.name)}`;
-const handleTag = r => r.d && r.d.toLowerCase() !== String(r.name).toLowerCase() ? `<span class="dh"> · Discord @${esc(r.d)}</span>` : "";   // shown when the leaderboard name isn’t their Discord name, so nobody can pass as someone else
+const handleTag = r => r.d ? `<span class="dh"> · Discord @${esc(r.d)}</span>` : "";   // shown when the leaderboard name isn’t their Discord name, so nobody can pass as someone else
 function loginButtons() {
   return `<button class="big" data-a="login" data-p="discord">Log in with Discord</button>${prov.google ? ` <button class="big" data-a="login" data-p="google" style="background:#fff;color:#222">Log in with Google</button>` : ""}`;
 }
