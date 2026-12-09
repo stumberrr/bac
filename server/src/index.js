@@ -358,6 +358,23 @@ async function migrateOld(env, url) {
   return stmts.length;
 }
 
+/** Fills in Discord usernames that are still missing (accounts from before the update, who haven't logged in since). Needs the optional DISCORD_BOT_TOKEN secret:
+    a bot can look up any user's PUBLIC profile by id, so nobody has to log in again. A few per leaderboard rebuild, until none are left. */
+async function fillDiscordNames(env, url) {
+  if (!env.DISCORD_BOT_TOKEN) return 0;
+  const { results } = await env.DB.prepare("SELECT id, discord_id FROM users WHERE discord_id IS NOT NULL AND discord_name IS NULL LIMIT 5").all();
+  let n = 0;
+  for (const u of results) {
+    let du = null;
+    try { const r = await fetch("https://discord.com/api/v10/users/" + u.discord_id, { headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN } }); if (r.status === 429) break; if (r.ok) du = await r.json(); } catch { break; }
+    await env.DB.prepare("UPDATE users SET discord_name = ?, discord_display = COALESCE(?, discord_display), discord_avatar = COALESCE(?, discord_avatar) WHERE id = ?")   // "" = looked up but nothing found, so we don't ask again
+      .bind(du ? String(du.username || "").slice(0, 40) : "", du ? String(du.global_name || du.username || "").slice(0, 40) : null, du ? discordAvatar(du) : null, u.id).run();
+    await refreshProfile(env, u.id); n++;
+  }
+  if (n) await Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b))));
+  return n;
+}
+
 async function leaderboard(req, env, url, ctx) {
   const board = url.searchParams.get("board") || "tot";
   const col = BOARDS[board];
@@ -368,6 +385,7 @@ async function leaderboard(req, env, url, ctx) {
   if (hit) payload = await hit.text();
   else {
     await migrateOld(env, url);
+    await fillDiscordNames(env, url);
     const rows = await env.DB.prepare(
       `SELECT u.id, u.name, u.avatar, u.discord_name AS d, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) ORDER BY s.${col} DESC LIMIT 50`
     ).all();

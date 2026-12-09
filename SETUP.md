@@ -181,3 +181,15 @@ Players can add up to 3 Google accounts to their account (one Discord max). Goog
 Heads-up: a school's Google Workspace admin can block students from using outside apps ("Access blocked"). If that happens on a school account, the school's IT has to allow the app; nothing in the game can get around it. Test with a real school account early.
 
 The new account tables (logins, merge backups, name columns) are created and upgraded by the Worker itself the first time it runs, so there is no SQL to run. When two accounts are combined (for example a school Google account links a Discord that already has a save), the save that is further ahead is kept and the other is stored in the `save_backups` table (latest 3 per account).
+
+
+## Discord usernames for everyone (optional, no re-login needed)
+
+Players from before the accounts update only get their Discord username shown after they log in with Discord again. To fill everyone in at once:
+
+1. Go to https://discord.com/developers/applications and open the SAME application you use for login.
+2. Open **Bot** in the left menu, then **Reset Token**, then copy the token with the copy button. Never paste it in chat or commit it.
+3. In the Cloudflare dashboard open Workers > bac-api > Settings > Variables and Secrets > Add. Name it `DISCORD_BOT_TOKEN`, type **Secret**, paste the token, then Deploy.
+4. Open the leaderboard a few times (it refreshes every 60 seconds). Five names are filled in per refresh until none are left.
+
+The bot needs no permissions and does not have to join any server. It only reads each user's public username by their ID. Without the secret nothing happens and nothing breaks.
