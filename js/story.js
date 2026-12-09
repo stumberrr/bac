@@ -26,7 +26,7 @@ const cutEl = document.createElement("div"); cutEl.className = "cut";
 cutEl.innerHTML = '<video id="cv" playsinline></video><div class="cbar"><span id="ct"></span><label id="cvl">🔊 <input id="cvol" type="range" min="0" max="100"></label><button id="cx" hidden>✕ Exit</button></div><div class="cm" id="cm"></div>';
 document.body.appendChild(cutEl);
 const cv = $("cv"); let cutT; $("cvol").value = S.cvol;
-$("cvol").oninput = e => { S.cvol = +e.target.value; cv.volume = S.cvol/100; };
+$("cvol").oninput = e => { S.cvol = +e.target.value; cv.volume = VOL.reel(); Aud.setVol(); };
 function cutOpen(i, replay, full){
   Fx.hide(); cutOn = true; cutEl.classList.add("show"); Aud.hold(true); cv.onseeking = null;
   const c = full ? {v:full,c:[0,1e9],t:VIDEO_NAMES[full],n:0} : STORY[i], skip = !!((replay||full) && c.v); let free = false;
@@ -38,7 +38,7 @@ function cutOpen(i, replay, full){
     renderStory(); };
   $("cx").onclick = fin;
   if (!c.v) { cv.style.display = "none"; $("cm").innerHTML = `<p>${c.txt}</p><button class="big" id="cc">Continue</button>`; $("cc").onclick = fin; return; }
-  cv.style.display = "block"; cv.volume = S.cvol/100; cv.src = vsrc(c.v);
+  cv.style.display = "block"; cv.volume = VOL.reel(); cv.src = vsrc(c.v);
   cv.onloadedmetadata = () => { cv.currentTime = c.c[0]; setTimeout(()=>{ cv.onseeking = () => { if (skip) free = true; }; },400);
     cv.play().catch(()=>{ $("cm").innerHTML = '<button class="big" id="cc">▶ Play</button>'; $("cc").onclick = () => { $("cm").innerHTML = ""; cv.play(); }; }); };
   cv.onerror = () => { $("cm").innerHTML = `<p>Video not found. Put BAC${c.v}.mp4 in the media folder.</p><button class="big" id="cc">Continue</button>`; $("cc").onclick = fin; };
@@ -66,13 +66,14 @@ $("stl").onclick = e => { const t = e.target; if (cutOn) return; if (t.dataset.f
 const pip = document.createElement("div"); pip.className = "pip"; pip.innerHTML = '<video id="pv" playsinline></video>'; document.body.appendChild(pip);
 const pv = $("pv"), sx = document.createElement("video"); let pr = null, sxEnd = 0;
 const Fx = {
-  clip(n,s,e,o={}){ pr = {s,e,o}; pv.muted = !!o.mute; pv.volume = S.cvol/100; const go = () => { pv.currentTime = s; pv.play().catch(()=>{}); };
+  clip(n,s,e,o={}){ pr = {s,e,o}; pv.muted = !!o.mute; pv.volume = VOL.reel(); const go = () => { pv.currentTime = s; pv.play().catch(()=>{}); };
     if (pv.dataset.n == n && pv.readyState > 0) go(); else { pv.dataset.n = n; pv.src = vsrc(n); pv.onloadedmetadata = go; }
     pip.classList.add("show"); if (!o.mute) Aud.hold(true); },
   hide(){ pr = null; pv.pause(); pip.classList.remove("show"); sx.pause(); Aud.hold(cutOn); },
   ev(id){ const c = EVENT_CLIPS[id]; if (c) Fx.clip(c[0],c[1],c[2]); },
-  sfx(n,s,e){ if (cutOn || pr) return; sxEnd = e; sx.volume = S.cvol/100*.8; const go = () => { sx.currentTime = s; sx.play().catch(()=>{}); };
+  sfx(n,s,e){ if (cutOn || pr) return; sxEnd = e; sx.volume = VOL.sfx(); const go = () => { sx.currentTime = s; sx.play().catch(()=>{}); };
     if (sx.dataset.n == n && sx.readyState > 0) go(); else { sx.dataset.n = n; sx.src = vsrc(n); sx.onloadedmetadata = go; } },
+  vol(){ cv.volume = VOL.reel(); pv.volume = VOL.reel(); sx.volume = VOL.sfx(); },
   randSfx(){ Fx.sfx(...SFX_CLIPS[Math.random()*SFX_CLIPS.length|0]); },
   frame(){ const ns = [1,2,3].filter(n=>avail[n]); if (!ns.length || Math.random() > .4) return ""; const n = ns[Math.random()*ns.length|0], g = SEG.filter(s=>s[0]===n), s = g[Math.random()*g.length|0];
     return `<video muted playsinline preload="metadata" src="${vsrc(n)}#t=${s[1]+3}"></video>`; }
@@ -144,7 +145,7 @@ function trailerPlay(){
   const fin = () => { S.trl = 1; save(); TV.forEach(v=>v&&(v.style.opacity=0,v.pause())); retrig($("tfl"),"tfl"); $("ttx").textContent = "KEEP THE CALL ALIVE"; retrig($("ttx"),"ttx"); tt = setTimeout(trailerEnd,1900); };
   const show = () => { if (i >= cuts.length) { fin(); return; } const c = cuts[i], v = TV[c.v];
     TV.forEach((x,n)=>{ if (x) { x.style.opacity = n===c.v?1:0; if (n!==c.v) x.pause(); } });
-    v.volume = S.cvol/100; v.muted = false; v.play().catch(()=>{});
+    v.volume = VOL.reel(); v.muted = false; v.play().catch(()=>{});
     v.style.transform = `scale(${1.05+Math.random()*.35}) rotate(${(Math.random()-.5)*7}deg) translate(${(Math.random()-.5)*4}%,${(Math.random()-.5)*4}%)`;
     retrig($("tfl"),"tfl"); $("ttx").textContent = TRAILER_WORDS[i]||""; $("ttx").className = "ttx"; if (TRAILER_WORDS[i]) retrig($("ttx"),"ttx");
     const nx = cuts[i+1]; if (nx && nx.v !== c.v) { TV[nx.v].pause(); TV[nx.v].currentTime = nx.s; }       // pre-seek the next video so cuts are instant

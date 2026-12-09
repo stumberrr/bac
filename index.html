@@ -8,10 +8,16 @@
 <header class="top">
  <div class="brand"><div class="logo" id="logo">BAC</div><div><h1>Keep the Call Alive</h1><div class="sub" id="rt"></div></div></div>
  <div class="tools">
-  <div><div class="vol"><button id="mute" aria-label="Mute music">🔊</button><input id="vol" type="range" min="0" max="100" aria-label="Music volume"></div><div class="mst" id="mst"></div></div>
+  <div><div class="vol"><button id="mute" aria-label="Mute music">🔊</button><button id="vmb" aria-label="Volume mixer">🎚️</button></div><div class="mst" id="mst"></div></div>
   <button id="acct-open" aria-label="Account">👤 Account</button><button id="lb-open" aria-label="Leaderboards">🏆 Leaderboards</button><button id="stats-open" aria-label="Stats">📊 Stats</button><button id="theme" aria-label="Toggle dark or light mode">🌙</button><button id="trb">Trailer</button><button id="crd">Credits</button>
  </div>
 </header>
+<div class="vmenu" id="vmenu" hidden><div class="vmh"><b>Volume</b><button id="vmx" aria-label="Close">✕</button></div>
+ <label>Master <input id="vm" type="range" min="0" max="100"><output id="vmo"></output></label>
+ <label>Background music <input id="vol" type="range" min="0" max="100"><output id="volo"></output></label>
+ <label>Reels and videos <input id="vr" type="range" min="0" max="100"><output id="vro"></output></label>
+ <label>Random clips <input id="vs" type="range" min="0" max="100"><output id="vso"></output></label>
+ <div class="vmn" id="vmn">♪ nothing playing</div><button id="vmm">Mute music</button></div>
 <div class="ev" id="ev" hidden></div>
 <main class="grid">
  <aside class="card callcol">

@@ -38,7 +38,7 @@ function newSave(){ return {
   buys:0, cb:0, wr:0, cc:0, revN:0, ff:0, zen:0, qd:0, lc:0, l7:0, thm:0, sd:{}, seen:{},   // achievement counters: purchases, best clicks in 10s, counterfeit bagels, close calls, revives, fastest-call tier, hands-off, quick boss, last cent, 777 clicks, themes used, special days, things opened
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
-  theme:"", vol:8, mute:0, cvol:60 }; }
+  theme:"", vol:8, mute:0, cvol:60, vm:100, vs:80 }; }   // volumes: music, reels and videos (cvol), master, random clips
 function loadSave(){
   try { let raw = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
@@ -261,7 +261,7 @@ function heyClick(e){
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; S.buys++; if (S.commit < 1 && c >= 1e3) S.lc = 1; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; const firstOne = S.own[i] === 0; S.commit -= c; S.own[i] += q; S.buys++; if (firstOne && CALLERS[i].name === "Mortimer") Aud.bonus("danse",50,"climax"); if (S.commit < 1 && c >= 1e3) S.lc = 1; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); S.buys++; act(); recompute(); ui(); }
 function buyNode(id){ const n = LEG_BY_ID[id]; if (!n || !treeOK(id) || legFree() < n.cost) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 function respecTree(){ if (S.respec || !Object.keys(S.tree).length) return false; S.tree = {}; S.respec = 1; recompute(); save(); ui(); return true; }   // one free refund per call
@@ -302,13 +302,14 @@ function bagelEffect(kind, blessed){
   if (kind === "wrath" && blessed) {                       // looks exactly like a counterfeit bagel, but it is the best one in the game
     S.blessed++; addStab(100); buffs.fr = n+9e4; buffs.cl = n+3e4; S.secs += DAY; S.best = Math.max(S.best, S.secs);
     const x = (Math.min(cps()*3600, S.commit*.5)+1e3)*(1+fx("lucky")); pay(x);
+    Aud.bonus("fire",45,"final");
     toast(`🌟 It was BLESSED! Full connection, +1 call day, Income x${7+fx("frz")} for 90s, Hey, look! x777 for 30s, +${nf(x)} commitment`);
   }
-  else if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); }
-  else if (r < .3) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); }
-  else if (r < .5) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); }
-  else if (r < .7) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); }
-  else if (r < .85) { addStab(100); toast("Perfect connection!"); }
+  else if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); Aud.bonus("crisis",18); }
+  else if (r < .3) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); Aud.bonus("fire",30,"chorus"); }
+  else if (r < .5) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); Aud.bonus("cheer",12); }
+  else if (r < .7) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); Aud.bonus("monk",20,"hot"); }
+  else if (r < .85) { addStab(100); toast("Perfect connection!"); Aud.bonus("sky",18); }
   else { S.secs += DAY*.25; S.best = Math.max(S.best, S.secs); toast("Time surge! +6 call hours"); }
 }
 function thaw(){ if (S.frostT < 60) S.fth = 1; S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
@@ -337,7 +338,7 @@ function endCall(){
 function ascend(){                                        // "New call at midnight": the Legacy prestige
   S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
-  tiles(); say("A new call at midnight. Our legacy grows."); Aud.bonus("sky",25); save(); checkAch(); ui();
+  tiles(); say("A new call at midnight. Our legacy grows."); (Math.random() < .6 ? Aud.bonus("fire",60,"intro") : Aud.bonus("sky",30)); save(); checkAch(); ui();
 }
 function wipeEverything(){ blockSave = true; try { localStorage.removeItem(SAVE_KEY); } catch(e){} location.reload(); }
 
