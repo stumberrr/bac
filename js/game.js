@@ -293,7 +293,7 @@ function tick(){
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
+  } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;

@@ -25,8 +25,9 @@ const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
-const DRAIN_BASE = 0.25;         // stability lost per second, ALWAYS (there is no grace period)...
-const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted (late game drains faster)
+const DRAIN_BASE = 0.2;          // stability lost per second at the very start of a call (one Hey, look! every 25 s holds it)...
+const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted, so it slowly gets harder...
+const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
 const PRESTIGE_DIVISOR = 1e13;   // Legacy points in total = cube root of (ALL commitment you have ever earned / this number)
@@ -210,7 +211,7 @@ const TIPS = {
  commit:"Commitment is the money of this game. Callers and clicking earn it. You spend it on callers and upgrades.",
  cps:"Commitment per second, from all your callers combined, with every bonus included.",
  click:"How much commitment one Hey, look! gives. Click upgrades and Legacy make it stronger. Autoclickers are detected and punished!",
- stab:"Connection stability. It is always draining, and every Hey, look! refills some, so just keep clicking and it holds. The longer the call lasts, the faster it drains, and at zero the call ends. Callers do NOT keep it up for you.",
+ stab:"Connection stability. It is always draining, and every Hey, look! refills some, so just keep clicking and it holds. The longer the call lasts, the faster it drains, but only up to a limit, and at zero the call ends. Callers do NOT keep it up for you.",
  speed:"How fast call time passes. The day counter drives reels, milestones and difficulty. Time upgrades and Legacy speed it up.",
  callers:"Callers make commitment every second. Each one you buy costs 15% more than the last. Upgrades appear as you own more of them.",
  upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets double Hey, look!. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
