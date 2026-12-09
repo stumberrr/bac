@@ -188,6 +188,7 @@ const RNG_BADGES = [
 const PRESTIGE_DIVISOR = 1e10;   // lifetime commitment where "orders" starts counting
 const PRESTIGE_SCALE = 0.061;    // points per (order of magnitude)^PRESTIGE_POWER
 const PRESTIGE_POWER = 3;        // above 1 = later orders of magnitude are worth more, which offsets the economy slowing down late on
+const ACH_NEW_BONUS = 0.002;     // achievements from the achievements update give +0.2% income each (the original ones stay at +1% each)
 const LEG_POINT_BONUS = 0.005;   // every Legacy point gives +0.5% income (spent or not)
 
 /* THE LEGACY WEB. Eight arms around a hub, plus bridges between neighbouring arms and capstones far out.

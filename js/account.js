@@ -59,12 +59,12 @@ async function init() {
   if (!LS.get(TK)) { render(); if (openOnce) openPanel(); return; }
   const r = await api("/me");
   if (!r.ok) { if (r.status !== 401) syncNote = "Can’t reach the server right now."; render(); return; }
-  user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud;
+  user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud; if (typeof see === "function") see("login");
   if (LS.get(UK) !== user.id) { rev = 0; LS.del(RV); LS.set(UK, user.id); }   // a different account on this device
   render(); reconcile();
   if (openOnce || user.needName) openPanel();
 }
-const openPanel = () => { openOnce = false; $("acct").classList.add("show"); render(); };
+const openPanel = () => { openOnce = false; if (typeof see === "function") see("acct"); $("acct").classList.add("show"); render(); };
 async function refreshMe() { const r = await api("/me"); if (r.ok) { user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud; } render(); }
 function reconcile() {
   if (!user || blocked) return;
@@ -195,8 +195,8 @@ async function loadBoard() {
 }
 
 /* ---------- 5. Clicks ---------- */
-btn.onclick = () => { $("acct").classList.add("show"); render(); };
-lbBtn.onclick = () => { $("lbd").classList.add("show"); view = "lb"; loadBoard(); };
+btn.onclick = () => { if (typeof see === "function") see("acct"); $("acct").classList.add("show"); render(); };
+lbBtn.onclick = () => { if (typeof see === "function") see("lb"); $("lbd").classList.add("show"); view = "lb"; loadBoard(); };
 $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note === "ok" ? "" : note; okNote = ""; nameMsg = ""; };
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {

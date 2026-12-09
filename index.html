@@ -33,7 +33,7 @@
    <div class="pane" id="p-shop"><div class="bq" id="bq"><span>Buy</span><button data-q="1">×1</button><button data-q="10">×10</button><button data-q="100">×100</button></div><div id="shop"></div></div>
    <div class="pane" id="p-leg" hidden><p class="small" id="legt"></p><button class="big" id="tree-open" data-tip="tree">Open the Legacy web</button> <button id="pre">New call at midnight</button></div>
    <div class="pane" id="p-val" hidden><div id="rngp"></div></div>
-   <div class="pane" id="p-ach" hidden><div class="small">Each one you earn adds +1% to all income.</div><div class="ach" id="ach"></div></div>
+   <div class="pane" id="p-ach" hidden><div class="small" id="achn"></div><button class="big" id="achp-open" style="margin-top:8px">📈 Open progress</button><div class="ach" id="ach"></div></div>
    <div class="pane" id="p-reels" hidden><div id="stl" class="small"></div></div>
   </div>
  </section>
@@ -42,6 +42,7 @@
 </div>
 <div class="tree" id="tree"><div class="th"><h2>Legacy</h2><span id="tleg"></span><button id="trefund">↺ Refund all</button><button id="tclose">✕ Close</button></div><div class="tweb" id="tweb"><svg id="tsvg" xmlns="http://www.w3.org/2000/svg"><g id="tg"></g></svg><div class="tzoom"><button id="tzin" aria-label="Zoom in">＋</button><button id="tzout" aria-label="Zoom out">－</button><button id="tzfit" aria-label="Fit to screen">⌖</button></div><div class="thint">Drag to move · pinch or scroll to zoom</div></div><div id="tinfo">Tap a node to read what it does.</div></div>
 <div class="tree" id="stats"><div class="th"><h2>Stats</h2><nav class="tabs" id="stabs" style="margin:0"><button class="on" data-s="stats">Stats</button><button data-s="progress">Progress</button><button data-s="real">Real call</button></nav><button id="sclose">✕ Close</button></div><div class="tb" id="sbody"></div></div>
+<div class="tree" id="achp"><div class="th"><h2>Achievement progress</h2><button id="apclose">✕ Close</button></div><div class="tb" id="apbody"></div></div>
 <div class="tree" id="acct"><div class="th"><h2>Account</h2><button id="aclose">✕ Close</button></div><div class="tb" id="abody"></div></div>
 <div class="tree" id="lbd"><div class="th"><h2>Leaderboards</h2><button id="lclose">✕ Close</button></div><div class="tb" id="lbody"></div></div>
 <div class="modal" id="amodal"><div class="box" id="abox" style="max-width:440px"></div></div>

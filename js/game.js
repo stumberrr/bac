@@ -34,6 +34,7 @@ function newSave(){ return {
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bq:1,                                    // buy amount for callers: 1, 10 or 100
+  buys:0, cb:0, wr:0, cc:0, revN:0, ff:0, zen:0, qd:0, lc:0, l7:0, thm:0, sd:{}, seen:{},   // achievement counters: purchases, best clicks in 10s, counterfeit bagels, close calls, revives, fastest-call tier, hands-off, quick boss, last cent, 777 clicks, themes used, special days, things opened
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
   theme:"", vol:8, mute:0, cvol:60 }; }
@@ -46,7 +47,13 @@ function loadSave(){
   } catch(e){}
   return newSave();
 }
-let S = loadSave();
+/* The winter achievements used to share the ids "w1" with the Timrek ones. Give them their own ids once (nobody loses or gains a slot, except one that was hidden behind the clash). */
+function fixAch(s){
+  if (s.ach.includes("w5")) s.ach[s.ach.indexOf("w5")] = "wn5";
+  if (s.ach.includes("w1")) { if (s.winters >= 1 && !s.ach.includes("wn1")) s.ach.push("wn1"); if (!(s.bossW >= 1)) s.ach.splice(s.ach.indexOf("w1"), 1); }
+  return s;
+}
+let S = fixAch(loadSave());
 let blockSave = false;                                  // true while wiping/importing so the old state isn't re-saved
 const save = () => { if (blockSave) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch(e){} };
 
@@ -65,7 +72,7 @@ function recompute(){                                   // call after buying any
 }
 const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
-const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
+const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
   * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
@@ -102,33 +109,74 @@ const upUnlocked = u => u.k==="b" ? S.own[u.i]>=u.need : u.k==="c" ? S.clicks>=u
 /* ---------- 5. ACHIEVEMENTS ----------
    A(category, id, name, description, test). Add a line to add an achievement.
    The LAST one ("100%") needs every other achievement, so it means the game is maxed. */
-const ACH = [];
-const A = (cat,id,name,d,f) => ACH.push({cat,id,name,d,f});
-CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+" ×"+n,`Own ${n} ${c.name}${n>1?" at once":""}.`,()=>S.own[i]>=n)));
-[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33].forEach(n=>A("Commitment","t"+n,"Earned "+nf(n),`Earn ${nf(n)} commitment in total, across all calls.`,()=>S.allTot>=n));
-[100,1e3,1e4,1e5].forEach(n=>A("Clicking","k"+n,nf(n)+" Hey, looks",`Click Hey, look! ${nf(n)} times by hand.`,()=>S.clicks>=n));
-[1,7,30,100,200,246,365,730,1000,1485].forEach(n=>A("Call length","d"+n,n+"-day call",`Keep one in-game call going for ${n} day${n>1?"s":""} without it ending.`,()=>S.best>=n*DAY));
-[25,50,75,100].forEach(p=>A("Upgrades","up"+p,p+"% of upgrades",`Own ${p}% of all ${UP.length} upgrades.`,()=>S.up.length>=Math.ceil(UP.length*p/100)));
-[10,25,50,LEG_NODES.length].forEach(n=>A("Legacy","tn"+n,n===LEG_NODES.length?"The whole web":n+" tree nodes",`Own ${n===LEG_NODES.length?"every one of the "+n+" nodes":n+" nodes"} in the Legacy tree.`,()=>Object.keys(S.tree).length>=n));
-[1,10,25,50,100,250].forEach(n=>A("Legacy","lp"+n,n+" Legacy",`Earn ${n} Legacy point${n>1?"s":""} in total.`,()=>S.leg>=n));
-[1,5,25].forEach(n=>A("Legacy","p"+n,"New call ×"+n,`Start a new call at midnight ${n} time${n>1?"s":""} using Legacy.`,()=>S.resets>=n));
-[10,25,50,SEG.length].forEach(n=>A("Story","v"+n,n+" reels",`Unlock ${n} video reels by lasting longer on the call.`,()=>S.st-1>=n));
+const ACH = [], ACHID = {}, LINES = [];
+/* A(category, id, name, description, test, options) adds one achievement.
+   options: nw:1 = added in the achievements update (worth ACH_NEW_BONUS instead of +1%), sec:1 = secret (shows ??? until every visible one is owned),
+            prog:()=>[have,goal] = progress shown in the progress window.
+   L(...) adds a whole LINE: one number (val) with several tiers. The progress window draws a bar per line. */
+const A = (cat,id,name,d,f,o) => { const a = Object.assign({cat,id,name,d,f}, o);  ACH.push(a); ACHID[id] = a; return a; };
+const L = (cat,key,title,ic,val,fmt,tiers) => { const ln = {cat,key,title,ic,val,fmt:fmt||nf,tiers:[]}; LINES.push(ln);
+  tiers.forEach(t => { const a = A(cat,t.id,t.name,t.d,()=>val()>=t.n,Object.assign({line:ln,n:t.n},t.o)); ln.tiers.push(a); }); return ln; };
+const days = d => d >= 10 ? Math.floor(d)+"d" : (Math.floor(d*10)/10)+"d", hrs = s => s >= 36000 ? Math.floor(s/3600)+"h" : (Math.floor(s/360)/10)+"h", mins = s => s >= 3600 ? hrs(s) : Math.floor(s/60)+"m";
+const NW = {nw:1};
+CALLERS.forEach((c,i)=>{ const ln = L("Callers","b"+i,c.name,"",()=>S.own[i],nf,[1,25,50,100].map(n=>({id:"b"+i+"_"+n,n,name:c.name+" ×"+n,d:`Own ${n} ${c.name}${n>1?" at once":""}.`}))); ln.caller = i; });
+L("Commitment","earn","Total commitment earned","💰",()=>S.allTot,nf,[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33].map(n=>({id:"t"+n,n,name:"Earned "+nf(n),d:`Earn ${nf(n)} commitment in total, across all calls.`})));
+L("Clicking","click","Hey, looks clicked","👆",()=>S.clicks,nf,[[100],[1e3],[1e4],[1e5],[1e6,NW]].map(([n,o])=>({id:"k"+n,n,o,name:nf(n)+" Hey, looks",d:`Click Hey, look! ${nf(n)} times by hand.`})));
+L("Clicking","burst","Fastest clicking","⚡",()=>S.cb,v=>v+" in 10s",[[40,"Warm-Up Fingers"],[60,"Click Storm"],[80,"Carpal Tunnel Speedrun"]].map(([n,nm])=>({id:"cb"+n,n,o:NW,name:nm,d:`Click Hey, look! ${n} times in 10 seconds.`})));
+L("Clicking","buys","Purchases made","🛒",()=>S.buys,nf,[[100,"Regular Customer"],[1e3,"Big Spender"],[5e3,"Shopaholic"]].map(([n,nm])=>({id:"by"+n,n,o:NW,name:nm,d:`Buy callers and upgrades ${nf(n)} times (each purchase counts once, even ×100).`})));
+L("Call length","len","Longest call","📞",()=>S.best/DAY,days,[1,7,30,100,200,246,365,730,1000,1485].map(n=>({id:"d"+n,n,name:n+"-day call",d:`Keep one in-game call going for ${n} day${n>1?"s":""} without it ending.`})));
+L("Call length","ff","Fastest long call","⏩",()=>S.ff,v=>v+"/3",[[1,"Fast Forward","a 7-day call in under 20 minutes of play"],[2,"Time Warp","a 30-day call in under an hour of play"],[3,"Speed of Light","a 100-day call in under 3 hours of play"]].map(([n,nm,w])=>({id:"ff"+n,n,o:NW,name:nm,d:`Reach ${w}.`})));
+L("Call length","cc","Close calls survived","📶",()=>S.cc,nf,[[1,"Close Call"],[5,"Cat With Nine Lives"],[25,"Unkillable"]].map(([n,nm])=>({id:"cc"+n,n,o:NW,name:nm,d:`Let the connection fall below 5% and then recover to 50% without the call ending (${n}×).`})));
+L("Upgrades","upg","Upgrades owned","⬆️",()=>S.up.length,v=>v+"/"+UP.length,[25,50,75,100].map(p=>({id:"up"+p,n:Math.ceil(UP.length*p/100),name:p+"% of upgrades",d:`Own ${p}% of all ${UP.length} upgrades.`})));
+L("Legacy","nodes","Legacy tree nodes","🕸️",()=>Object.keys(S.tree).length,v=>v+"/"+LEG_NODES.length,[10,25,50,LEG_NODES.length].map(n=>({id:"tn"+n,n,name:n===LEG_NODES.length?"The whole web":n+" tree nodes",d:`Own ${n===LEG_NODES.length?"every one of the "+n+" nodes":n+" nodes"} in the Legacy tree.`})));
+L("Legacy","lp","Legacy earned","✨",()=>S.leg,nf,[1,10,25,50,100,250].map(n=>({id:"lp"+n,n,name:n+" Legacy",d:`Earn ${n} Legacy point${n>1?"s":""} in total.`})));
+L("Legacy","np","New calls started","🌙",()=>S.resets,nf,[1,5,25].map(n=>({id:"p"+n,n,name:"New call ×"+n,d:`Start a new call at midnight ${n} time${n>1?"s":""} using Legacy.`})));
+L("Story","reels","Reels unlocked","🎬",()=>S.st-1,nf,[10,25,50,SEG.length].map(n=>({id:"v"+n,n,name:n+" reels",d:`Unlock ${n} video reels by lasting longer on the call.`})));
 [1,2,3].forEach(n=>A("Story","done"+n,"Finished BAC "+n,`Unlock every reel of BAC ${n}.`,()=>S.done.includes(n)));
-[1,4,STORY_EVENTS.length].forEach(n=>A("Story","ev"+n,n+" story events",`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`,()=>Object.keys(S.evDone).length>=n));
-[1,3,7,15].forEach(n=>A("Bosses","w"+n,"Timrek defeated ×"+n,`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`,()=>S.bossW>=n));
-[1,7,27,77,277].forEach(n=>A("Bagels","g"+n,n+" golden bagels",`Click ${n} golden bagel${n>1?"s":""}.`,()=>S.gold>=n));
+L("Story","ev","Story events won","🎭",()=>Object.keys(S.evDone).length,v=>v+"/"+STORY_EVENTS.length,[1,4,STORY_EVENTS.length].map(n=>({id:"ev"+n,n,name:n+" story events",d:`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`})));
+L("Bosses","boss","Timrek defeated","🎩",()=>S.bossW,nf,[[1],[3],[7],[15],[30,NW]].map(([n,o])=>({id:"w"+n,n,o,name:"Timrek defeated ×"+n,d:`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`})));
+L("Bagels","gold","Golden bagels clicked","🥯",()=>S.gold,nf,[[1],[7],[27],[77],[277],[777,NW]].map(([n,o])=>({id:"g"+n,n,o,name:n+" golden bagels",d:`Click ${n} golden bagel${n>1?"s":""}.`})));
+L("Bagels","wrath","Counterfeit bagels clicked","🙃",()=>S.wr,nf,[[1,"Fooled Once"],[10,"Fooled Ten Times"],[25,"Counterfeit Collector"]].map(([n,nm])=>({id:"wr"+n,n,o:NW,name:nm,d:`Click ${n} counterfeit bagel${n>1?"s":""} (the ones that look slightly off).`})));
 A("Bagels","bl1","Blessed Counterfeit","Click a counterfeit bagel that turns out to be secretly blessed.",()=>S.blessed>=1);
-A("Bagels","w1","Winter Is Coming","Get frozen by a winter bagel.",()=>S.winters>=1);
-A("Bagels","w5","Winter Regular","Be frozen by winter 5 times.",()=>S.winters>=5);
+L("Bagels","winter","Times frozen","❄️",()=>S.winters,nf,[[1,"Winter Is Coming","Get frozen by a winter bagel.",0],[5,"Winter Regular","Be frozen by winter 5 times.",0],[10,"Cold Blooded","Be frozen by winter 10 times.",1],[25,"Permafrost","Be frozen by winter 25 times.",1]].map(([n,nm,d,nw])=>({id:"wn"+n,n,o:nw?NW:undefined,name:nm,d})));
 A("Bagels","fth","Flash Freeze","Get frozen by a winter bagel and thaw out within a minute.",()=>S.fth>=1);
-A("Bagels","wl20","Long Winter","Stay frozen for 20 minutes in a row.",()=>S.wlong>=1200);
-A("Bagels","wl60","Endless Winter","Stay frozen for a full hour in a row.",()=>S.wlong>=3600);
-[1,10,30,100].forEach(n=>A("Val’s RNGdle","rr"+n,n+" RNGdle rolls",`Make ${n} RNGdle roll${n>1?"s":""}.`,()=>S.rng.rolls>=n));
-[1,5,10,RNG_BADGES.length].forEach(n=>A("Val’s RNGdle","rb"+n,n+" badges",`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`,()=>Object.keys(S.rng.badges).length>=n));
+L("Bagels","freeze","Longest freeze","🧊",()=>S.wlong,mins,[[1200,"wl20","Long Winter","Stay frozen for 20 minutes in a row."],[3600,"wl60","Endless Winter","Stay frozen for a full hour in a row."]].map(([n,id,nm,d])=>({id,n,name:nm,d})));
+L("Val’s RNGdle","rolls","RNGdle rolls","🎲",()=>S.rng.rolls,nf,[1,10,30,100].map(n=>({id:"rr"+n,n,name:n+" RNGdle rolls",d:`Make ${n} RNGdle roll${n>1?"s":""}.`})));
+L("Val’s RNGdle","badges","RNGdle badges","🏅",()=>Object.keys(S.rng.badges).length,v=>v+"/"+RNG_BADGES.length,[1,5,10,RNG_BADGES.length].map(n=>({id:"rb"+n,n,name:n+" badges",d:`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`})));
 A("Val’s RNGdle","rl","Legendary Roll","Roll a Legendary number.",()=>S.rng.best>=4);
-A("Val’s RNGdle","rs7","Week-Long Streak","Roll RNGdle 7 days in a row.",()=>S.rng.streak>=7);
-REAL_MILESTONES.forEach(([d,l])=>A("Real call","real"+d,"Real call: "+l,`Our real Discord call reaches ${l}.`,()=>realDays()>=d));
+L("Val’s RNGdle","streak","RNGdle streak","🔥",()=>S.rng.streak,v=>v+" days",[[7,"rs7","Week-Long Streak",0],[14,"rs14","Fortnight Of Fate",1],[30,"rs30","Month Of Maybes",1]].map(([n,id,nm,nw])=>({id,n,o:nw?NW:undefined,name:nm,d:`Roll RNGdle ${n} days in a row.`})));
+L("Time","play","Time played","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (time with the game open and visible).`})));
+const seenN = keys => keys.filter(k=>S.seen[k]).length;
+A("Little things","hello","Hello?","Click Hey, look! for the very first time.",()=>S.clicks>=1,{nw:1});
+A("Little things","full","Full House","Own at least one of every caller at the same time.",()=>S.own.every(n=>n>0),{nw:1,prog:()=>[S.own.filter(n=>n>0).length,CALLERS.length]});
+A("Little things","zen","Hands Off","Don’t touch anything for 7 minutes, and keep the call alive.",()=>S.zen>=1,{nw:1});
+A("Little things","hoard","Dragon Hoard","Hold 1T commitment in the bank at once.",()=>S.commit>=1e12,{nw:1,prog:()=>[S.commit,1e12]});
+A("Little things","nest","Nest Egg","Have 10 unspent Legacy points.",()=>legFree()>=10,{nw:1,prog:()=>[legFree(),10]});
+A("Little things","spend","Spendthrift","Own 5 or more tree nodes and spend every last Legacy point.",()=>Object.keys(S.tree).length>=5&&legFree()===0,{nw:1});
+A("Little things","revive","Back From The Dead","Get saved by the Unending Call just as the call was ending.",()=>S.revN>=1,{nw:1});
+A("Little things","qd","Quick Draw","Beat Timrek with at least 3/4 of the time still on the clock.",()=>S.qd>=1,{nw:1});
+A("Little things","tabs","Window Shopper","Open every tab: Callers, Legacy, Val’s RNGdle, Achievements and Reels.",()=>seenN(["shop","leg","val","ach","reels"])>=5,{nw:1,prog:()=>[seenN(["shop","leg","val","ach","reels"]),5]});
+A("Little things","nosy","Nosy Neighbor","Open Stats, the Legacy web, achievement progress, the leaderboards and your account.",()=>seenN(["stats","web","achp","lb","acct"])>=5,{nw:1,prog:()=>[seenN(["stats","web","achp","lb","acct"]),5]});
+A("Little things","both","Both Sides Now","Play in both light mode and dark mode.",()=>S.thm===3,{nw:1,prog:()=>[(S.thm&1?1:0)+(S.thm&2?1:0),2]});
+A("Little things","login","Making It Official","Log in so your save and name are on the leaderboards.",()=>!!S.seen.login,{nw:1});
+const SEC = {nw:1,sec:1};
+A("Secrets","owl","Night Owl","Be on the call between 2 and 5 in the morning.",()=>S.sd.owl>=1,SEC);
+A("Secrets","mid","Midnight Call","Be on the call right as the clock strikes midnight.",()=>S.sd.mid>=1,SEC);
+A("Secrets","lc","Down To The Last Cent","Buy something that leaves you with less than 1 commitment (and the thing cost at least 1K).",()=>S.lc>=1,SEC);
+A("Secrets","l7","Lucky Clicker","Click Hey, look! 777 times.",()=>S.clicks>=777,SEC);
+A("Secrets","xmas","Merry Call","Play on December 25th.",()=>S.sd.xmas>=1,SEC);
+A("Secrets","spooky","Spooky Call","Play on October 31st.",()=>S.sd.spooky>=1,SEC);
+A("Secrets","pi","Call Pi","Play on March 14th.",()=>S.sd.pi>=1,SEC);
+A("Secrets","fools","Is This Call Real?","Play on April 1st.",()=>S.sd.fools>=1,SEC);
+L("Real call","real","Real call length","📅",()=>realDays(),days,REAL_MILESTONES.map(([d,l])=>({id:"real"+d,n:d,name:"Real call: "+l,d:`Our real Discord call reaches ${l}.`})));
 A("Real call","meta","Back And Committed","Earn EVERY other achievement. The game is maxed out.",()=>ACH.every(a=>a.id==="meta"||S.ach.includes(a.id)));
+/* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
+let achKey = "", achOld = 0, achNew = 0;
+function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; a && a.nw ? achNew++ : achOld++; }); }
+  const b = fx("achb"); return achOld*(.01+b) + achNew*(ACH_NEW_BONUS + b*ACH_NEW_BONUS/.01); }
+/* Secrets stay hidden until every visible achievement (except the final 100% one) is owned; then their hints appear so a completionist can finish them. */
+const secretsOpen = () => ACH.every(a => a.sec || a.id === "meta" || S.ach.includes(a.id));
+const see = k => { if (!S.seen[k]) { S.seen[k] = 1; checkAch(); } };   // remember that the player opened something (for the little-things achievements)
 function checkAch(){ let first=null; ACH.forEach(a=>{ if(!S.ach.includes(a.id)&&a.f()){ S.ach.push(a.id); first=first||a; } }); if(first) toast("🏆 "+first.name+": "+first.d); }
 
 /* ---------- 6. AUTOCLICKER DETECTION ----------
@@ -198,6 +246,7 @@ function botCheck(e){          // returns "ok" | "ignore" | "warn" | "bot"
   if (!botWarned) { if (ck.warned++ < BOT.warnClicks) return "warn"; botWarned = true; }   // one-time grace period
   return "bot";
 }
+let cw = [];                                                   // timestamps of recent clicks (for the best-in-10-seconds counter)
 function heyClick(e){
   const v = botCheck(e); if (v === "ignore") return;
   const g = clickV();
@@ -209,12 +258,14 @@ function heyClick(e){
   if (v === "warn" && ck.warned === 1) { const m = "⚠ Those clicks look like an autoclicker. If that isn’t you, just pause for a few seconds. If it is, clicks will start costing commitment!"; say(m,"⚠"); toast(m); }
   act();
   if (boss) { boss.hp--; showBoss(); if (boss.hp <= 0) winBoss(); }
-  pay(g); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,"+"+nf(g)); ui();
+  pay(g); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,"+"+nf(g));
+  cw.push(e.timeStamp); while (cw[0] < e.timeStamp - 1e4) cw.shift(); if (cw.length > S.cb) S.cb = cw.length;
+  ui();
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
-function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; S.buys++; if (S.commit < 1 && c >= 1e3) S.lc = 1; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); S.buys++; act(); recompute(); ui(); }
 function buyNode(id){ const n = LEG_BY_ID[id]; if (!n || !treeOK(id) || legFree() < n.cost) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 function respecTree(){ if (S.respec || !Object.keys(S.tree).length) return false; S.tree = {}; S.respec = 1; recompute(); save(); ui(); return true; }   // one free refund per call
 
@@ -250,7 +301,7 @@ function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". bless
 function bagelEffect(kind, blessed){
   const n = Date.now(), r = Math.random();
   if (kind === "ice") { S.frost = 1; S.frostT = 0; S.winters++; frostAcc = 0; toast("❄️ Winter is coming…"); return; }
-  S.gold++;
+  S.gold++; if (kind === "wrath") S.wr++;
   if (kind === "wrath" && blessed) {                       // looks exactly like a counterfeit bagel, but it is the best one in the game
     S.blessed++; addStab(100); buffs.fr = n+9e4; buffs.cl = n+3e4; S.secs += DAY; S.best = Math.max(S.best, S.secs);
     const x = (Math.min(cps()*3600, S.commit*.5)+1e3)*(1+fx("lucky")); pay(x);
@@ -294,6 +345,17 @@ function ascend(){                                        // "New call at midnig
 function wipeEverything(){ blockSave = true; try { localStorage.removeItem(SAVE_KEY); } catch(e){} location.reload(); }
 
 /* ---------- 12. THE MAIN LOOP (runs once a second) ---------- */
+let lowSeen = false;
+const FFT = [[7,1200],[30,3600],[100,10800]];            // [call days, real seconds of play] for the Fast Forward line
+function specials(now){                                   // clock- and calendar-based achievements; only count while the tab is in front
+  FFT.forEach(([d,t],i) => { if (S.secs >= d*DAY && S.runPlay <= t && S.ff < i+1) S.ff = i+1; });
+  if (!frozen() && (now - lastAct) >= 42e4) S.zen = 1;
+  if (document.hidden) return;
+  const d = new Date(), h = d.getHours(), m = d.getMonth()+1, dd = d.getDate();
+  if (h >= 2 && h < 5) S.sd.owl = 1;
+  if (h === 0 && d.getMinutes() < 5) S.sd.mid = 1;
+  if (m === 12 && dd === 25) S.sd.xmas = 1; else if (m === 10 && dd === 31) S.sd.spooky = 1; else if (m === 3 && dd === 14) S.sd.pi = 1; else if (m === 4 && dd === 1) S.sd.fools = 1;
+}
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
@@ -306,7 +368,8 @@ function tick(){
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE*(1+fx("wthaw"))) thaw(); }
   } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
-  if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
+  if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
+  if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;
   if (boss) { boss.t -= dt; if (boss.t <= 0) loseBoss(); else showBoss(); }
@@ -323,6 +386,6 @@ function tick(){
       else if ((nextSfx -= dt) <= 0) { nextSfx = 45+Math.random()*60; Fx.randSfx(); }
     }
   }
-  Aud.auto(); checkAch(); ui();
+  specials(now); Aud.auto(); checkAch(); ui();
   if (now - lastSave > 5e3) { lastSave = now; save(); }
 }

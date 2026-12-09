@@ -46,7 +46,7 @@ function logoTheme(){                                       // gradient / text c
   const r = document.documentElement.style; r.setProperty("--g1",LOGO_COLORS[k][0]); r.setProperty("--g2",LOGO_COLORS[k][1]); r.setProperty("--gt",LOGO_COLORS[k][2]);
 }
 const effTheme = () => S.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-function applyTheme(){ if (S.theme) document.documentElement.dataset.theme = S.theme; $("theme").textContent = effTheme()==="dark" ? "🌙" : "☀️"; }
+function applyTheme(){ if (S.theme) document.documentElement.dataset.theme = S.theme; S.thm |= effTheme()==="dark" ? 1 : 2; $("theme").textContent = effTheme()==="dark" ? "🌙" : "☀️"; }
 
 /* ---------- Hover / tap tooltips (data-tip="key" -> text in TIPS) ---------- */
 const tipEl = document.createElement("div"); tipEl.id = "tip"; document.body.appendChild(tipEl);
@@ -68,9 +68,10 @@ function build(){
 }
 const unlockedN = () => { let n = 0; while (n < CALLERS.length && (n === 0 || S.own[n] > 0 || S.allTot >= COSTS[n]*.3)) n++; return n; };   // how many callers you have met
 const ACHM = Object.fromEntries(ACH.map(a=>[a.id,a]));
-function achNames(un){                          // achievements for callers you haven't met yet show ??? until you do
-  document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), hide = m && +m[1] >= un && !S.ach.includes(a.id);
-    e.querySelector("span").textContent = hide ? "???" : a.name; e.querySelector("small").textContent = hide ? "Meet this caller to find out." : a.d; });
+function achNames(un){                          // achievements for callers you haven't met yet, and secrets, show ??? until you earn or unlock them
+  const open = secretsOpen();
+  document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), own = S.ach.includes(a.id), cal = m && +m[1] >= un && !own, sec = a.sec && !own && !open, hide = cal || sec;
+    e.querySelector("span").textContent = hide ? "???" : a.name; e.querySelector("small").textContent = cal ? "Meet this caller to find out." : sec ? "A secret achievement. Earn all the others to see its hint." : (a.sec && !own ? "Secret hint: " : "") + a.d; });
 }
 /* The row of caller sprites is kept in place and only the counts change. Rebuilding it on every purchase reloaded every image, which made the sprites blank out and the page stutter. */
 const tileEl = [];
@@ -124,7 +125,8 @@ function uiNow(){
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
-  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; }
+  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. The original ones give +1% each, the newer ones +${(ACH_NEW_BONUS*100).toFixed(1)}%.`); }
+  if ($("achp").classList.contains("show")) apRender();
   const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
   if (!$("p-leg").hidden) sH($("legt"), `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`);
   $("pre").disabled = legGain() < 1;
@@ -132,6 +134,37 @@ function uiNow(){
   if ($("stats").classList.contains("show")) statsRender();
 }
 function upInfo(id){ const u = UPM[id]; if (u) $("upi").innerHTML = `<b>${u.name}</b> · ${nf(u.cost)} commitment${touchy?" · tap again to buy":""}<br>${u.d} <i>${u.f}</i>`; }
+
+/* ---------- Achievement progress window: one card per line (bar with a tick for every tier), one row per one-off ---------- */
+const apOpen = {}; let apLast = "";
+const apOwn = a => S.ach.includes(a.id);
+function apCard(ln, un){
+  const t = ln.tiers, own = t.map(apOwn), done = own.filter(Boolean).length, cur = ln.val(), nx = t.findIndex(a=>!apOwn(a)), all = nx < 0;
+  const prev = nx > 0 ? t[nx-1].n : 0, fr = all ? 1 : Math.max(0, Math.min(1, (cur-prev)/Math.max(1e-9, t[nx].n-prev))), w = Math.min(100, (done + (all ? 0 : fr))/t.length*100);
+  const masked = ln.caller !== undefined && ln.caller >= un && !done, k = ln.key, ex = apOpen[k];
+  const head = ln.caller !== undefined ? `<span class="apic">${pw(ln.caller,26)}</span>` : `<span class="apic">${ln.ic}</span>`;
+  const ticks = t.map((a,i)=>`<u class="${own[i]?"on":""}" style="left:${(i+1)/t.length*100}%"></u>`).join("");
+  const info = masked ? "Meet this caller to find out." : all ? "Every tier earned ✓" : `Next: <b>${t[nx].name}</b> · ${ln.fmt(cur)} / ${ln.fmt(t[nx].n)}`;
+  const rows = ex ? `<div class="apt">${t.map((a,i)=>`<div class="${own[i]?"on":""}"><b>${own[i]?"✓":"○"}</b><span>${masked?"???":a.name}<small>${masked?"":a.d+" · "+ln.fmt(a.n)}</small></span></div>`).join("")}</div>` : "";
+  return `<div class="apc${all?" full":""}" data-k="${k}"><div class="aph">${head}<b>${masked?"???":ln.title}</b><em>${masked?"":ln.fmt(cur)}</em></div><div class="apbar"><i style="width:${w}%"></i>${ticks}</div><div class="apn"><span>${info}</span> <span class="apx">${ex?"▲":"▼"} ${done}/${t.length}</span></div>${rows}</div>`;
+}
+function apRow(a, open){
+  const own = apOwn(a), hide = a.sec && !own && !open, pr = !own && !hide && a.prog ? a.prog() : null;
+  const bar = pr ? `<div class="apbar sm"><i style="width:${Math.max(0,Math.min(100,pr[0]/pr[1]*100))}%"></i></div>` : "";
+  return `<div class="apr${own?" on":""}${a.sec?" sec":""}"><b>${own?"✓":a.sec?"🤫":"○"}</b><span>${hide?"???":a.name}<small>${hide?"A secret achievement. Earn all the others to see its hint.":(a.sec&&!own?"Hint: ":"")+a.d}</small>${bar}</div>${pr?`<em class="apv">${nf(pr[0])} / ${nf(pr[1])}</em>`:""}</div>`;
+}
+function apHTML(){
+  const un = unlockedN(), open = secretsOpen(), n = S.ach.length;
+  let h = `<div class="apsum"><b>${n}/${ACH.length}</b> achievements · <b>+${(achBoost()*100).toFixed(1)}%</b> income<div class="bar"><i style="width:${n/ACH.length*100}%;background:var(--warn)"></i></div></div>`;
+  const cats = []; ACH.forEach(a => { if (!cats.includes(a.cat)) cats.push(a.cat); });
+  cats.forEach(c => { const lines = LINES.filter(l => l.cat === c), singles = ACH.filter(a => a.cat === c && !a.line);
+    h += `<h3 class="ah">${c}</h3>` + (lines.length ? `<div class="apg">${lines.map(l=>apCard(l,un)).join("")}</div>` : "") + (singles.length ? `<div class="aps">${singles.map(a=>apRow(a,open)).join("")}</div>` : ""); });
+  return h;
+}
+function apRender(){ const h = apHTML(); if (h !== apLast) { const b = $("apbody"), y = b.scrollTop; apLast = h; b.innerHTML = h; b.scrollTop = y; } }
+$("achp-open").onclick = () => { see("achp"); $("achp").classList.add("show"); apLast = ""; apRender(); };
+$("apclose").onclick = () => $("achp").classList.remove("show");
+$("apbody").onclick = e => { const c = e.target.closest(".apc"); if (c) { apOpen[c.dataset.k] = !apOpen[c.dataset.k]; apLast = ""; apRender(); } };
 
 /* ---------- Legacy web (pan with a drag, zoom with a pinch or the mouse wheel) ---------- */
 const LV = {x:0, y:0, k:.6, ready:false, drag:null, pts:new Map(), seen:null};
@@ -214,7 +247,7 @@ function statsHTML(){
     ${Head("Counters")}${Row("Hey, looks clicked",nf(S.clicks))}${Row("Golden bagels clicked",S.gold,"gold")}${Row("Winters survived",S.winters,"winter")}${Row("Longest freeze",clock(S.wlong),"winter")}
     ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",Object.keys(S.evDone).length+"/"+STORY_EVENTS.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
-    ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+S.ach.length*(.01+fx("achb"))),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(LEG_POINT_BONUS+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+(.02+fx("bossb"))*S.bossW),"boss")}${Row("Story events",bonus(1+(.01+fx("evw"))*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
+    ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+achBoost()),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(LEG_POINT_BONUS+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+(.02+fx("bossb"))*S.bossW),"boss")}${Row("Story events",bonus(1+(.01+fx("evw"))*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
     ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in",etaStr(legNext().eta))}${Row("Lifetime needed for it",nf(legNext().at))}
     ${Head("Val’s RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
   if (statsTab === "progress") { const c = completion(), all = Math.floor(c.reduce((a,x)=>a+Math.min(1,x[1]/x[2]),0)/c.length*100);
@@ -229,7 +262,7 @@ function statsHTML(){
 let lastStats = "";
 function statsRender(){ $("sbody").dataset.t = statsTab; const h = statsHTML(); if (h !== lastStats) { lastStats = h; $("sbody").innerHTML = h; } document.querySelectorAll("#stabs button").forEach(b=>b.classList.toggle("on",b.dataset.s===statsTab)); }
 $("stabs").onclick = e => { const b = e.target.closest("button"); if (b) { statsTab = b.dataset.s; $("sbody").dataset.t = ""; lastStats = ""; statsRender(); } };
-$("stats-open").onclick = () => { $("stats").classList.add("show"); $("sbody").dataset.t = ""; lastStats = ""; statsRender(); };
+$("stats-open").onclick = () => { see("stats"); $("stats").classList.add("show"); $("sbody").dataset.t = ""; lastStats = ""; statsRender(); };
 $("sclose").onclick = () => $("stats").classList.remove("show");
 
 /* ---------- Clicks and taps ---------- */
@@ -247,9 +280,9 @@ $("tinfo").onclick = e => { const b = e.target.closest("[data-buy]"); if (b && b
 $("trefund").onclick = () => { const b = $("trefund"); if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again: refund everything"; setTimeout(()=>{ b.dataset.c = ""; treeHead(); },3000); return; } b.dataset.c = ""; respecTree(); selN = null; treeRender(); treeInfo(null); };
 $("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1.3); $("tzfit").onclick = treeFit;
 treePointer();
-$("tree-open").onclick = () => { selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
+$("tree-open").onclick = () => { see("web"); selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); ui(); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); ui(); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
