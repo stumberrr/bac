@@ -164,10 +164,6 @@ A("Secrets","owl","Night Owl","Be on the call between 2 and 5 in the morning.",(
 A("Secrets","mid","Midnight Call","Be on the call right as the clock strikes midnight.",()=>S.sd.mid>=1,SEC);
 A("Secrets","lc","Down To The Last Cent","Buy something that leaves you with less than 1 commitment (and the thing cost at least 1K).",()=>S.lc>=1,SEC);
 A("Secrets","l7","Lucky Clicker","Click Hey, look! 777 times.",()=>S.clicks>=777,SEC);
-A("Secrets","xmas","Merry Call","Play on December 25th.",()=>S.sd.xmas>=1,SEC);
-A("Secrets","spooky","Spooky Call","Play on October 31st.",()=>S.sd.spooky>=1,SEC);
-A("Secrets","pi","Call Pi","Play on March 14th.",()=>S.sd.pi>=1,SEC);
-A("Secrets","fools","Is This Call Real?","Play on April 1st.",()=>S.sd.fools>=1,SEC);
 L("Real call","real","Real call length","📅",()=>realDays(),days,REAL_MILESTONES.map(([d,l])=>({id:"real"+d,n:d,name:"Real call: "+l,d:`Our real Discord call reaches ${l}.`})));
 A("Real call","meta","Back And Committed","Earn EVERY other achievement. The game is maxed out.",()=>ACH.every(a=>a.id==="meta"||S.ach.includes(a.id)));
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
@@ -347,14 +343,13 @@ function wipeEverything(){ blockSave = true; try { localStorage.removeItem(SAVE_
 /* ---------- 12. THE MAIN LOOP (runs once a second) ---------- */
 let lowSeen = false;
 const FFT = [[7,1200],[30,3600],[100,10800]];            // [call days, real seconds of play] for the Fast Forward line
-function specials(now){                                   // clock- and calendar-based achievements; only count while the tab is in front
+function specials(now){                                   // clock-based achievements; only count while the tab is in front
   FFT.forEach(([d,t],i) => { if (S.secs >= d*DAY && S.runPlay <= t && S.ff < i+1) S.ff = i+1; });
   if (!frozen() && (now - lastAct) >= 42e4) S.zen = 1;
   if (document.hidden) return;
-  const d = new Date(), h = d.getHours(), m = d.getMonth()+1, dd = d.getDate();
+  const d = new Date(), h = d.getHours();
   if (h >= 2 && h < 5) S.sd.owl = 1;
   if (h === 0 && d.getMinutes() < 5) S.sd.mid = 1;
-  if (m === 12 && dd === 25) S.sd.xmas = 1; else if (m === 10 && dd === 31) S.sd.spooky = 1; else if (m === 3 && dd === 14) S.sd.pi = 1; else if (m === 4 && dd === 1) S.sd.fools = 1;
 }
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
