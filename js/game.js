@@ -8,13 +8,11 @@
 const $ = id => document.getElementById(id);
 
 /* ---------- Small helpers ---------- */
-const SUFFIX = ["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc","UDc","DDc","TDc","QaDc","QiDc","SxDc","SpDc","OcDc","NoDc"];
+const SUFFIX = ["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc"];
 function nf(n){                                   // 1234567 -> "1.23M"
-  if (!(n >= 1e3)) return n < 10 ? (Math.round(n*10)/10)+"" : Math.floor(n)+"";
-  const last = SUFFIX.length-1, f = m => m.toFixed(m < 10 ? 2 : m < 100 ? 1 : 0), div = i => Number("1e"+3*i);
-  let i = Math.min(last, Math.floor(Math.log10(n)/3)), m = n/div(i);
-  if (+f(m) >= 1000 && i < last) { i++; m = n/div(i); }           // 999.9999 rounds up to the next name
-  return f(m) + SUFFIX[i];
+  if (n < 1e3) return n < 10 ? (Math.round(n*10)/10)+"" : Math.floor(n)+"";
+  let i = 0; while (n >= 1e3 && i < SUFFIX.length-1) { n /= 1e3; i++; }
+  return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + SUFFIX[i];
 }
 const pad2 = n => String(Math.floor(n)).padStart(2,"0");
 const dur = s => `${Math.floor(s/DAY)}d ${Math.floor(s%DAY/3600)}h ${Math.floor(s%3600/60)}m ${Math.floor(s%60)}s`;
@@ -34,7 +32,6 @@ function newSave(){ return {
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
-  bq:1,                                    // how many callers one buy click gets (1, 10 or 100)
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
@@ -54,7 +51,7 @@ const save = () => { if (blockSave) return; try { localStorage.setItem(SAVE_KEY,
 /* ---------- 2. RUNTIME STATE (not saved) ---------- */
 let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false;
 let bossCd = 0, nextEv = 45, nextGold = 100, nextWinter = 600 + Math.random()*1200, nextSfx = 70, frostAcc = 0;
-let lastAct = Date.now(), lastTick = Date.now(), lastSave = 0, CT = [], botN = 0, cutOn = false;
+let lastAct = Date.now(), lastTick = Date.now(), lastSave = 0, botN = 0, cutOn = false;
 const buffs = {fr:0, cl:0, sp:0};                       // end-times of frenzy / click frenzy / spoon
 
 /* ---------- 3. BONUSES & FORMULAS ---------- */
@@ -71,8 +68,6 @@ const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + .02*S.bossW) * (1 
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
-const bq = () => [1,10,100].includes(S.bq) ? S.bq : 1;
-const costN = (i,q) => { let t = 0; for (let k=0;k<q;k++) t += Math.ceil(COSTS[i] * COST_GROWTH**(S.own[i]+k) * Math.max(.35, 1 + fx("cost"))); return t; };   // total price of the next q callers
 const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
@@ -103,7 +98,7 @@ const upUnlocked = u => u.k==="b" ? S.own[u.i]>=u.need : u.k==="c" ? S.clicks>=u
 const ACH = [];
 const A = (cat,id,name,d,f) => ACH.push({cat,id,name,d,f});
 CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+" ×"+n,`Own ${n} ${c.name}${n>1?" at once":""}.`,()=>S.own[i]>=n)));
-[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33,1e36,1e39].forEach(n=>A("Commitment","t"+n,"Earned "+nf(n),`Earn ${nf(n)} commitment in total, across all calls.`,()=>S.allTot>=n));
+[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33].forEach(n=>A("Commitment","t"+n,"Earned "+nf(n),`Earn ${nf(n)} commitment in total, across all calls.`,()=>S.allTot>=n));
 [100,1e3,1e4,1e5].forEach(n=>A("Clicking","k"+n,nf(n)+" Hey, looks",`Click Hey, look! ${nf(n)} times by hand.`,()=>S.clicks>=n));
 [1,7,30,100,200,246,365,730,1000,1485].forEach(n=>A("Call length","d"+n,n+"-day call",`Keep one in-game call going for ${n} day${n>1?"s":""} without it ending.`,()=>S.best>=n*DAY));
 [25,50,75,100].forEach(p=>A("Upgrades","up"+p,p+"% of upgrades",`Own ${p}% of all ${UP.length} upgrades.`,()=>S.up.length>=Math.ceil(UP.length*p/100)));
@@ -128,36 +123,88 @@ A("Real call","meta","Back And Committed","Earn EVERY other achievement. The gam
 function checkAch(){ let first=null; ACH.forEach(a=>{ if(!S.ach.includes(a.id)&&a.f()){ S.ach.push(a.id); first=first||a; } }); if(first) toast("🏆 "+first.name+": "+first.d); }
 
 /* ---------- 6. AUTOCLICKER DETECTION ----------
-   Real people click unevenly. We only punish clicks that are robotically regular
-   (or fake clicks sent by a script), never just fast clicking.                    */
-function botCheck(e){      // returns 0 = fine, 1 = autoclicker, 2 = ignore this click
-  const t = performance.now();
-  if (!e.isTrusted) return 1;                                              // a script pressed the button
-  if (e.detail===0 && CT.length && t-CT[CT.length-1][0] < 150) return 2;   // holding Enter/Space: ignore
-  if (CT.length && t-CT[CT.length-1][0] > 1500) CT = [];                   // a pause resets the window
-  CT.push([t,e.clientX,e.clientY]); if (CT.length > 22) CT.shift();
-  if (CT.length < 16) return 0;                                            // need 16 clicks before judging
-  const iv = []; for (let i=1;i<CT.length;i++) iv.push(CT[i][0]-CT[i-1][0]);
-  const m = iv.reduce((a,b)=>a+b)/iv.length;
-  const cv = Math.sqrt(iv.reduce((a,b)=>a+(b-m)**2,0)/iv.length)/m;        // how uneven the timing is (humans: 0.15+)
-  const samePos = CT.every(c=>c[1]===CT[0][1] && c[2]===CT[0][2]);
-  return m < 600 && (cv < .045 || (samePos && cv < .12)) ? 1 : 0;
+   Goal: catch autoclickers (even ones that jiggle the mouse or randomize their timing)
+   WITHOUT punishing people who just click fast. Fast clicking is fine; being a robot isn't.
+
+   Every Hey, look! click adds "evidence points" based on the last 40 clicks. Points come from:
+     * very even timing              (humans are messy; the spread of click gaps is wide)
+     * inhuman speed                 (more than BOT.maxCps clicks a second)
+     * never stopping                (minutes of nonstop clicking; humans take breaks)
+     * tiny press times              (a robot's mouse-down to mouse-up is a few milliseconds;
+                                      a human finger takes about 60-120 ms)
+     * the cursor not moving at all  (only a small extra clue)
+   It takes BOT.need points, held for several clicks in a row, to be flagged. One weak clue never counts.
+   The FIRST time someone is flagged they get a warning and BOT.warnClicks free clicks (in case it's a
+   false alarm). If they keep going, clicks start REMOVING commitment. Pausing for ~3 seconds clears it. */
+const BOT = {
+  window: 40,       // how many recent clicks we study
+  minClicks: 30,    // clicks in a row needed before we judge anyone
+  gap: 1200,        // ms. a pause this long starts the study over
+  resetGap: 2500,   // ms. a pause this long also clears a flag
+  need: 3,          // evidence points needed to look robotic
+  confirm: 10,      // robotic-looking clicks in a row before we flag
+  clear: 6,         // human-looking clicks in a row before we unflag
+  warnClicks: 8,    // free clicks after the first warning
+  maxCps: 14        // faster than this is not humanly sustainable
+};
+let ck = {t:[], x:[], y:[], d:[], since:0, hits:0, ok:0, flagged:false, warned:0};   // recent click history
+let botWarned = false, pdown = 0, pup = -1e9, pdur = null, timerRes = 0;           // pointer press timing
+$("hey").addEventListener("pointerdown", e => { pdown = e.timeStamp; });
+$("hey").addEventListener("pointerup",   e => { pup = e.timeStamp; pdur = e.timeStamp - pdown; });
+const pct = (a,p) => { const s = [...a].sort((x,y)=>x-y); return s[Math.min(s.length-1, Math.floor(p*(s.length-1)+.5))]; };   // p = 0..1 percentile
+function timerCoarse(){        // some privacy browsers round clocks to 100 ms. Then timing clues are meaningless, so we skip them.
+  if (!timerRes) { const t0 = Date.now(); let a = performance.now(), b = a; while (b === a && Date.now()-t0 < 150) b = performance.now(); timerRes = b === a ? 150 : Math.max(b-a,.001); }
+  return timerRes >= 4;
+}
+function botPoints(now){       // evidence points for the clicks currently in the window
+  const iv = []; for (let i=1;i<ck.t.length;i++) iv.push(ck.t[i]-ck.t[i-1]);
+  const med = Math.max(pct(iv,.5),1), spread = (pct(iv,.9)-pct(iv,.1))/med;      // spread: how uneven the gaps are (humans ~0.4+)
+  const cps = 1000/med, streak = (now-ck.since)/1000, coarse = timerCoarse();
+  let pts = 0;
+  if (!coarse) pts += spread < .18 ? 2 : spread < .28 ? 1 : 0;                   // robotic regularity
+  if (!coarse && med < 1000/BOT.maxCps) pts += 3;                                // inhumanly fast
+  pts += streak>=600 && cps>=3 ? 3 : streak>=120 && cps>=6 ? 2 : (streak>=60 && cps>=8) || (streak>=300 && cps>=3) ? 1 : 0;   // nonstop clicking
+  const d = ck.d.filter(x => x !== null);                                        // how long each press lasted
+  if (!coarse && d.length >= 15) { const md = pct(d,.5), ds = (pct(d,.9)-pct(d,.1))/Math.max(md,1); pts += md < 8 ? 2 : (md < 25 && ds < .25) ? 1 : 0; }
+  if (spread < .28 && ck.x.every((x,i) => x === ck.x[0] && ck.y[i] === ck.y[0])) pts += 1;   // cursor never moved
+  return pts;
+}
+function botCheck(e){          // returns "ok" | "ignore" | "warn" | "bot"
+  const t = e.timeStamp;
+  if (!e.isTrusted) return "bot";                                                // a script pressed the button
+  const last = ck.t[ck.t.length-1];
+  if (e.detail === 0 && last !== undefined && t-last < 150) return "ignore";     // holding Enter/Space: ignore
+  if (last !== undefined && t-last > BOT.gap) {                                  // a pause: start the study over
+    ck.t = []; ck.x = []; ck.y = []; ck.d = []; ck.hits = 0; ck.ok = 0; if (t-last > BOT.resetGap) ck.flagged = false; }
+  if (!ck.t.length) ck.since = t;
+  ck.t.push(t); ck.x.push(e.clientX); ck.y.push(e.clientY);
+  ck.d.push(e.detail > 0 && t-pup < 300 && pdur !== null && pdur >= 0 && pdur < 2000 ? pdur : null);
+  if (ck.t.length > BOT.window+1) { ck.t.shift(); ck.x.shift(); ck.y.shift(); ck.d.shift(); }
+  if (ck.t.length >= (botWarned ? 15 : BOT.minClicks)) {                         // people already warned once get judged faster
+    if (botPoints(t) >= BOT.need) { ck.hits++; ck.ok = 0; } else { ck.ok++; ck.hits = 0; }
+    if (!ck.flagged && ck.hits >= (botWarned ? 4 : BOT.confirm)) { ck.flagged = true; ck.warned = 0; }
+    else if (ck.flagged && ck.ok >= BOT.clear) ck.flagged = false;
+  }
+  if (!ck.flagged) return "ok";
+  if (!botWarned) { if (ck.warned++ < BOT.warnClicks) return "warn"; botWarned = true; }   // one-time grace period
+  return "bot";
 }
 function heyClick(e){
-  const b = botCheck(e); if (b === 2) return;
+  const v = botCheck(e); if (v === "ignore") return;
   const g = clickV();
-  if (b) {                                              // caught: REMOVE commitment instead
+  if (v === "bot") {                                    // caught: REMOVE commitment instead
     S.bots++; const loss = Math.min(S.commit, g*3 + S.commit*.003); S.commit -= loss; fl(e,"-"+nf(loss),"var(--bad)");
     if (botN++ % 6 === 0) { const l = BOT_LINES[Math.random()*BOT_LINES.length|0]; say(l,"🤖"); toast(l); }
     botShow(); ui(); return;
   }
+  if (v === "warn" && ck.warned === 1) { const m = "⚠ Those clicks look like an autoclicker. If that isn’t you, just pause for a few seconds. If it is, clicks will start costing commitment!"; say(m,"⚠"); toast(m); }
   act();
   if (boss) { boss.hp--; showBoss(); if (boss.hp <= 0) winBoss(); }
   pay(g); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,"+"+nf(g)); ui();
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i,q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const c = cost(i); if (!(S.commit >= c)) return; S.commit -= c; S.own[i]++; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
 function buyNode(id){ const [b,t] = id.split(".").map(Number); if (S.tree[id] || !treeOK(b,t) || legFree() < TREE_COST[t]) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 
@@ -242,7 +289,8 @@ function tick(){
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);
+  } else if ((now-lastAct)/1e3 < AFK_GRACE + fx("grace")) addStab(ACTIVE_REGEN*dt);
+  else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;
