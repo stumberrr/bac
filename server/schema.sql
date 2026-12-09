@@ -6,7 +6,14 @@ CREATE TABLE IF NOT EXISTS users (
   avatar TEXT NOT NULL DEFAULT '',-- full avatar URL
   created INTEGER NOT NULL,
   public INTEGER NOT NULL DEFAULT 1,  -- 1 = shows on leaderboards and has a viewable profile
-  banned INTEGER NOT NULL DEFAULT 0
+  banned INTEGER NOT NULL DEFAULT 0,
+  discord_id TEXT,                -- the linked Discord account (NULL if none); only ONE per account
+  discord_name TEXT,              -- their Discord username (shown on profiles so nobody can pass as someone else)
+  discord_display TEXT,           -- their Discord display name
+  discord_avatar TEXT,
+  name_custom INTEGER NOT NULL DEFAULT 0, -- 1 = the player chose their own leaderboard name
+  name_changed INTEGER NOT NULL DEFAULT 0,
+  avatar_pref INTEGER             -- which linked Google picture to show when there is no Discord
 );
 CREATE TABLE IF NOT EXISTS sessions (
   hash TEXT PRIMARY KEY,          -- SHA-256 of the session token (the token itself is never stored)
@@ -30,3 +37,26 @@ CREATE TABLE IF NOT EXISTS saves (
   ends INTEGER NOT NULL DEFAULT 0,
   winters INTEGER NOT NULL DEFAULT 0
 );
+
+-- Logins that belong to an account: ONE Discord and up to THREE Google accounts per user.
+CREATE TABLE IF NOT EXISTS identities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  provider TEXT NOT NULL,         -- 'discord' or 'google'
+  sub TEXT NOT NULL,              -- the provider's own id for the person
+  email TEXT,                     -- Google only, shown only to the account owner
+  picture TEXT,
+  created INTEGER NOT NULL,
+  UNIQUE (provider, sub)
+);
+CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users (discord_id);
+-- When two accounts are merged, the save that is NOT kept is stored here (latest 3 per user).
+CREATE TABLE IF NOT EXISTS save_backups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  why TEXT
+);
+-- (The Worker also creates/upgrades all of this by itself the first time it runs, so running this file again is optional.)

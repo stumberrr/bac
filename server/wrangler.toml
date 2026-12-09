@@ -11,6 +11,7 @@ SITE_ORIGIN = "https://stumberrr.github.io"
 SITE_URL = "https://stumberrr.github.io/bac/"
 # Discord application "Client ID" (public, safe to commit)
 DISCORD_CLIENT_ID = "1579658795758387262"
+GOOGLE_CLIENT_ID = "611258090514-7anlo9odg0338i4f19iluqj5o87dl0mi.apps.googleusercontent.com"
 # Your own Discord user id (to ban cheaters). Comma-separate several. Leave "" for none.
 ADMIN_IDS = ""
 

@@ -14,21 +14,28 @@ const TK = "bac-token", NK = "bac-nonce", UK = "bac-uid", RV = "bac-rev-" + DATA
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BOARDS = { tot: ["Total commitment", nf], best: ["Longest call", dur], leg: ["Legacy", nf], ach: ["Achievements", v => v], boss: ["Timrek defeats", v => v], play: ["Time played", clock] };
-const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login check failed. Try again.", expired: "That login took too long. Try again.", discord_token: "Discord didn’t accept the login. Try again.", discord_user: "Couldn’t read your Discord profile. Try again.", banned: "This account can’t be used here." };
+const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login check failed. Try again.", expired: "That login took too long. Try again.", discord_token: "Discord didn’t accept the login. Try again.", discord_user: "Couldn’t read your Discord profile. Try again.",
+  google_token: "Google didn’t accept the login. Try again.", google_user: "Couldn’t read your Google profile. Try again.", banned: "This account can’t be used here.",
+  google_limit: "That would be more than 3 Google accounts on one account. Remove one first.", has_discord: "This account already has a Discord linked. Remove it first to link a different one.",
+  other_discord: "That login belongs to a different account that already has its own Discord, so they can’t be combined.", link_expired: "That took too long. Try again." };
+const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); } catch (e) {} };   // after a login/sync reload, don’t show the title screen again
+const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
 
-let user = null, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
+let user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 
-/* ---------- 1. Did we just come back from Discord? ---------- */
+/* ---------- 1. Did we just come back from Discord / Google? ---------- */
 (function readLoginResult(){
   const h = location.hash; if (h.length < 2) return;
   const p = new URLSearchParams(h.slice(1));
-  if (!p.has("token") && !p.has("error")) return;
+  if (!p.has("token") && !p.has("error") && !p.has("linked")) return;
   history.replaceState(null, "", location.pathname + location.search);
-  if (p.get("token")) {
-    if (p.get("n") && p.get("n") === LS.get(NK)) { LS.set(TK, p.get("token")); LS.del(NK); note = "ok"; }
-    else note = "Login check failed. Try again.";
-  } else note = LOGIN_ERRORS[p.get("error")] || "Login failed.";
+  if (p.get("error")) { note = LOGIN_ERRORS[p.get("error")] || "Login failed."; LS.del(NK); return; }
+  if (!p.get("n") || p.get("n") !== LS.get(NK)) { note = "Login check failed. Try again."; return; }
+  LS.del(NK);
+  if (p.get("token")) { LS.set(TK, p.get("token")); note = "ok"; }
+  else okNote = p.get("merged") ? "✔ Accounts combined. The save that was further ahead was kept, and the other one is backed up on the server." : p.get("linked") === "google" ? "✔ Google account added." : "✔ Discord linked.";
+  openOnce = true;
 })();
 
 /* ---------- 2. Talking to the server ---------- */
@@ -47,19 +54,30 @@ async function api(path, opts = {}) {
 /* ---------- 3. Sync ---------- */
 const localMeta = () => ({ allTot: S.allTot, best: S.best, leg: S.leg, ach: S.ach.length, play: S.play, resets: S.resets });
 async function init() {
-  if (!LS.get(TK)) { render(); return; }
+  try { const m = sessionStorage.getItem("bac-note"); if (m) { sessionStorage.removeItem("bac-note"); toast(m); } } catch (e) {}
+  api("/providers").then(r => { if (r.ok) { prov = r.j; render(); } });
+  if (!LS.get(TK)) { render(); if (openOnce) openPanel(); return; }
   const r = await api("/me");
   if (!r.ok) { if (r.status !== 401) syncNote = "Can’t reach the server right now."; render(); return; }
-  user = r.j.user; cloud = r.j.cloud;
+  user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud;
   if (LS.get(UK) !== user.id) { rev = 0; LS.del(RV); LS.set(UK, user.id); }   // a different account on this device
   render(); reconcile();
+  if (openOnce || user.needName) openPanel();
 }
+const openPanel = () => { openOnce = false; $("acct").classList.add("show"); render(); };
+async function refreshMe() { const r = await api("/me"); if (r.ok) { user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud; } render(); }
 function reconcile() {
   if (!user || blocked) return;
   if (!cloud) { push(true); return; }                       // first time: upload this device
   if (cloud.rev === rev) return;                            // already in sync
-  if (rev === 0 && S.allTot === 0 && S.play < 120) { loadCloud(); return; }   // brand-new device: just take the cloud save
-  conflict();
+  if (rev === 0 && S.allTot === 0 && S.play < 120) { loadCloud("Loaded your cloud save."); return; }   // brand-new device: just take the cloud save
+  // Pick the save that is further ahead automatically. Only when BOTH are clearly ahead in something (two really different saves) do we ask.
+  const v = BACSaves.compare(localMeta(), cloud);            // "a" = this device is ahead, "b" = the cloud is, "same", "diverged"
+  if (v === "diverged") { conflict(); return; }
+  if (v === "b") { loadCloud("Loaded your cloud save (it was further ahead)."); return; }
+  rev = cloud.rev; LS.set(RV, rev);                          // this device is ahead or identical, so it becomes the newest copy
+  if (v === "a") push(true).then(r => { if (r && r.ok) toast("Your cloud save was behind, so this device’s progress was saved to it."); });
+  else { syncNote = "In sync."; render(); }
 }
 async function push(keep) {
   if (!user || blocked || busy) return;
@@ -75,18 +93,18 @@ async function push(keep) {
   render();
   return r;
 }
-async function loadCloud() {
+async function loadCloud(msg) {
   const r = await api("/save");
   if (!r.ok) { toast("Couldn’t download the cloud save."); return; }
   try { const d = JSON.parse(r.j.data); if (d.ver !== DATA_VERSION) throw 0; } catch (e) { toast("The cloud save is from another version of the game."); return; }
   blockSave = true; try { localStorage.setItem(SAVE_KEY, r.j.data); } catch (e) {}
-  LS.set(RV, r.j.cloud.rev); location.reload();
+  LS.set(RV, r.j.cloud.rev); skipIntro(); try { if (msg) sessionStorage.setItem("bac-note", msg); } catch (e) {} location.reload();
 }
 function conflict() {
   blocked = true;
   const L = localMeta(), C = cloud, row = (l, a, b) => `<div class="sr"><span>${l}</span><span>${a}</span><span>${b}</span></div>`;
   $("abox").innerHTML = `<div style="font-size:44px">☁️</div><h2>Which save do you want?</h2>
-    <p>The cloud save and this device don’t match, probably because you played on another device. Nothing changes until you choose.</p>
+    <p>This device and the cloud each have progress the other doesn’t, so they look like two different games. Nothing changes until you choose.</p>
     <div class="sr"><b></b><b>This device</b><b>Cloud</b></div>
     ${row("Total earned", nf(L.allTot), nf(C.allTot))}${row("Longest call", dur(L.best), dur(C.best))}${row("Legacy", L.leg, C.leg)}${row("Achievements", L.ach, C.ach)}${row("Time played", clock(L.play), clock(C.play))}
     ${C.updated ? `<p class="small" style="margin-top:8px">Cloud save last updated ${new Date(C.updated).toLocaleString()}</p>` : ""}
@@ -97,7 +115,7 @@ function conflict() {
 $("abox").onclick = async e => {
   const b = e.target.closest("button"); if (!b || !b.dataset.x) return;
   $("amodal").classList.remove("show");
-  if (b.dataset.x === "cloud") { loadCloud(); return; }
+  if (b.dataset.x === "cloud") { loadCloud("Loaded your cloud save."); return; }
   if (b.dataset.x === "local") { rev = cloud.rev; blocked = false; await push(true); toast("Cloud save replaced by this device."); return; }
   syncNote = "Sync paused until you reload the page.";   // "later": stay blocked
   render();
@@ -111,45 +129,62 @@ addEventListener("pagehide", () => { if (Date.now() - lastPushAt > 15000) push(t
 
 /* ---------- 4. Screens ---------- */
 const val = (b, v) => BOARDS[b][1](v);
-const who = u => `<img src="${esc(u.avatar)}" alt="" width="28" height="28" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer">${esc(u.name)}`;
+const pic = (u, sz = 28) => u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="${sz}" height="${sz}" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer">` : `<span class="ini" style="width:${sz}px;height:${sz}px;line-height:${sz}px;font-size:${Math.round(sz*.5)}px">${esc((u.name || "?").trim().slice(0, 1).toUpperCase())}</span>`;
+const who = u => `${pic(u)}${esc(u.name)}`;
+const handleTag = r => r.d && r.d.toLowerCase() !== String(r.name).toLowerCase() ? `<span class="dh"> · Discord @${esc(r.d)}</span>` : "";   // shown when the leaderboard name isn’t their Discord name, so nobody can pass as someone else
+function loginButtons() {
+  return `<button class="big" data-a="login" data-p="discord">Log in with Discord</button>${prov.google ? ` <button class="big" data-a="login" data-p="google" style="background:#fff;color:#222">Log in with Google</button>` : ""}`;
+}
 function accountHTML() {
   const msg = note && note !== "ok" ? `<p class="small" style="color:var(--bad)">⚠ ${esc(note)}</p>` : "";
   if (!user) return `${msg}<h3 class="ah">Log in to sync and compete</h3>
-    <p class="small">Log in with Discord to keep one save across your phone and computer, show up on the leaderboards and view other players’ profiles. Playing without an account still works exactly as before.</p>
-    <button class="big" data-a="login">Log in with Discord</button>
-    <p class="small">What’s stored: your Discord ID, display name and avatar, plus your game save. The game only asks Discord for your public profile (no email, no servers, no messages). You can hide yourself from leaderboards or delete everything at any time.</p>
+    <p class="small">Keep one save across your phone and computer, show up on the leaderboards and view other players’ profiles. Playing without an account still works exactly as before.</p>
+    <div class="mrow">${loginButtons()}</div>
+    <p class="small">${prov.google ? "Discord is blocked where you are, like on a school Chromebook? Use Google. You can add Discord to the same account later, and the other way around. " : ""}What’s stored: your login’s ID, your Discord name and picture (or your Google email and picture, never your Google name), plus your game save. You can hide yourself from leaderboards or delete everything at any time.</p>
     <h3 class="ah">Reset progress</h3><button id="ares" data-a="reset">Reset all progress</button>
     <p class="small">Erases everything on this device and starts over from zero.</p>`;
-  return `${note === "ok" ? `<p class="small" style="color:var(--ok)">✔ Logged in.</p>` : msg}<div style="font-size:18px;font-weight:800">${who(user)}</div>
+  const gs = ids.filter(i => i.provider === "google"), dc = ids.find(i => i.provider === "discord"), onlyOne = ids.length <= 1;
+  const rm = i => `<button data-a="unlink" data-i="${i.id}" ${onlyOne ? "disabled title=\"This is your only login, add another one first\"" : ""}>Remove</button>`;
+  return `${note === "ok" ? `<p class="small" style="color:var(--ok)">✔ Logged in.</p>` : msg}${okNote ? `<p class="small" style="color:var(--ok)">${esc(okNote)}</p>` : ""}
+    <div style="font-size:18px;font-weight:800">${who(user)}</div>
+    ${user.needName ? `<p class="small" style="color:var(--warn)">👋 Pick the name other players will see on the leaderboards. (Until you do, you stay off them.)</p>` : ""}
+    <div class="mrow"><input id="aname" maxlength="20" autocomplete="off" value="${user.needName ? "" : esc(user.name)}" placeholder="Your leaderboard name" style="flex:1;min-width:140px"><button class="big" data-a="name">Save name</button></div>
+    ${nameMsg ? `<p class="small" style="color:var(--bad)">⚠ ${esc(nameMsg)}</p>` : `<p class="small">3 to 20 letters, numbers or spaces. Names are unique.${user.discord && user.nameCustom ? "" : user.discord ? " Right now you show your Discord name." : ""}</p>`}
+    ${user.discord && user.nameCustom ? `<button data-a="dname">Use my Discord name instead</button>` : ""}
+    <h3 class="ah">Logins on this account</h3>
+    <div class="lg">${dc ? `<div class="lgr"><span>🎮 Discord · <b>@${esc(user.discord.name || user.discord.display)}</b></span>${rm(dc)}</div>` : prov.discord ? `<div class="lgr"><span>🎮 Discord · not linked</span><button data-a="link" data-p="discord">Link Discord</button></div>` : ""}
+    ${gs.map(g => `<div class="lgr"><span>🔑 Google · ${esc(g.email || "account")}</span><span>${!dc && gs.length > 1 ? `<button data-a="pic" data-i="${g.id}">Use its picture</button> ` : ""}${rm(g)}</span></div>`).join("")}
+    ${prov.google ? `<div class="lgr"><span>${gs.length}/3 Google accounts</span><button data-a="link" data-p="google" ${gs.length >= 3 ? "disabled" : ""}>+ Add a Google account</button></div>` : ""}</div>
+    <p class="small">Any of these logs into this same account and save. Google accounts only log you in (and lend a picture when there’s no Discord); your Google name is never shown, and others never see your email. ${dc ? "Your name and picture come from Discord unless you pick your own name." : "Linking Discord later makes your picture (and, if you want, name) come from Discord."} If a login you add already has its own account, the two are combined and the save that’s further ahead is kept (the other is backed up).</p>
     <p class="small">${esc(syncNote || "Your save syncs to the cloud every 5 minutes while this page is open, and when you leave the page.")}</p>
     <div class="mrow"><button class="big" data-a="sync">☁ Sync now</button><button data-a="logout">Log out</button></div>
     <h3 class="ah">Privacy</h3>
     <div class="mrow"><button data-a="vis">${user.public ? "✔ Visible on leaderboards" : "✖ Hidden from leaderboards"} (tap to change)</button></div>
-    <p class="small">When visible, other players can see your Discord display name, avatar and game stats. Your save itself is never shown.</p>
+    <p class="small">When visible, other players can see your name, picture, linked Discord username and game stats. Your save itself is never shown.</p>
     <h3 class="ah">Reset progress</h3><button id="ares" data-a="reset">Reset all progress</button>
     <p class="small">Erases your save on this device and in the cloud, and starts over from zero. You stay logged in, and the leaderboards show your new numbers.</p>
     <h3 class="ah">Delete account</h3><button id="adel" data-a="del">Delete my account and cloud save</button>
-    <p class="small">This removes your cloud save, profile and leaderboard entry. Your progress on this device stays.</p>`;
+    <p class="small">This removes your cloud save, profile, linked logins and leaderboard entry. Your progress on this device stays.</p>`;
 }
 function lbHTML() {
   const tabs = `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-board="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
   if (!rows) return tabs + `<p class="small">Loading…</p>`;
-  const you = !user || !rank ? "" : rank.hidden ? `<p class="small lbyou">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small lbyou">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
-  const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a></span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
+  const you = !user || !rank ? "" : rank.needName ? `<p class="small lbyou">Pick a leaderboard name in your account to appear here.</p>` : rank.hidden ? `<p class="small lbyou">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small lbyou">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
+  const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a>${handleTag(r)}</span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
   return tabs + you + list;
 }
 function profHTML() {
   if (prof === "loading") return `<p class="small">Loading…</p>`;
   if (!prof || prof.error) return `<button data-a="back">← Back</button><p class="small">${esc(prof?.error || "Profile not found.")}</p>`;
   const s = prof.stats, R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`;
-  return `<button data-a="back">← Back to leaderboards</button><div class="pf">${who(prof)}</div>
+  return `<button data-a="back">← Back to leaderboards</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}
     ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Time played", clock(s.play))}
     ${user && user.admin ? `<p class="small">Discord ID (for bans): ${esc(prof.id)}</p>` : ""}<p class="small">Joined ${new Date(prof.joined).toLocaleDateString()} · last synced ${new Date(prof.lastSync).toLocaleString()}</p>`;
 }
 function render() {
-  $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;
+  if (!(document.activeElement && document.activeElement.id === "aname")) $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;   // don't wipe the name box while someone is typing
   $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : lbHTML()}</div>`;
-  btn.textContent = user ? "👤 " + user.name.slice(0, 12) : "👤 Account";
+  btn.textContent = user ? (user.needName ? "👤 Pick a name" : "👤 " + user.name.slice(0, 12)) : "👤 Account";
 }
 async function loadBoard() {
   rows = null; rank = null; render();
@@ -162,7 +197,7 @@ async function loadBoard() {
 /* ---------- 5. Clicks ---------- */
 btn.onclick = () => { $("acct").classList.add("show"); render(); };
 lbBtn.onclick = () => { $("lbd").classList.add("show"); view = "lb"; loadBoard(); };
-$("aclose").onclick = () => { $("acct").classList.remove("show"); note = note === "ok" ? "" : note; };
+$("aclose").onclick = () => { $("acct").classList.remove("show"); note = note === "ok" ? "" : note; okNote = ""; nameMsg = ""; };
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {
   const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); view = "prof"; prof = "loading"; render(); const r = await api("/profile/" + p.dataset.p); prof = r.ok ? r.j : { error: r.j.error || "Couldn’t load that profile." }; render(); return; }
@@ -171,9 +206,17 @@ $("lbody").onclick = async e => {
 };
 $("abody").onclick = async e => {
   const a = e.target.closest("[data-a]"); if (!a) return; const act = a.dataset.a;
-  if (act === "login") { const n = crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), ""); LS.set(NK, n); save(); location.href = API + "/auth/login?n=" + n; }
+  if (act === "login") { const n = nonce(); LS.set(NK, n); skipIntro(); save(); location.href = API + (a.dataset.p === "google" ? "/auth/google/login?n=" : "/auth/login?n=") + n; }
+  if (act === "link") { const n = nonce(); LS.set(NK, n); skipIntro(); save(); const r = await api("/link/start", { method: "POST", body: JSON.stringify({ provider: a.dataset.p, n }) }); if (r.ok) location.href = r.j.url; else toast(r.j.error || "Couldn’t start that. Try again."); }
+  if (act === "name") { const r = await api("/me/name", { method: "POST", body: JSON.stringify({ name: $("aname").value }) }); if (r.ok) { nameMsg = ""; okNote = ""; await refreshMe(); toast("Name saved ✔"); } else { nameMsg = r.j.error || "Couldn’t save that name."; document.activeElement.blur(); render(); } }
+  if (act === "dname") { const r = await api("/me/name", { method: "POST", body: JSON.stringify({ name: null }) }); if (r.ok) { nameMsg = ""; await refreshMe(); } else { nameMsg = r.j.error || "Couldn’t do that."; render(); } }
+  if (act === "pic") { const r = await api("/me/avatar", { method: "POST", body: JSON.stringify({ id: +a.dataset.i }) }); if (r.ok) await refreshMe(); }
+  if (act === "unlink") {
+    if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to remove"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Remove"; }, 4000); return; }
+    const r = await api("/identity/" + a.dataset.i, { method: "DELETE" }); if (r.ok) { okNote = "Login removed."; await refreshMe(); } else toast(r.j.error || "Couldn’t remove that login.");
+  }
   if (act === "sync") { if (blocked) { blocked = false; const r = await api("/me"); if (r.ok) { cloud = r.j.cloud; reconcile(); } } else { const r = await push(true); if (r && r.ok) toast("Synced ✔"); } }
-  if (act === "logout") { await api("/logout", { method: "POST" }); LS.del(TK); LS.del(RV); user = null; cloud = null; rev = 0; syncNote = ""; render(); }
+  if (act === "logout") { await api("/logout", { method: "POST" }); LS.del(TK); LS.del(RV); user = null; ids = []; cloud = null; rev = 0; syncNote = ""; okNote = ""; render(); }
   if (act === "vis") { const r = await api("/settings", { method: "POST", body: JSON.stringify({ public: !user.public }) }); if (r.ok) { user.public = r.j.public; render(); } }
   if (act === "reset") {
     if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to erase EVERYTHING"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Reset all progress"; }, 4000); return; }
@@ -187,7 +230,7 @@ $("abody").onclick = async e => {
     wipeEverything();
   }
   if (act === "del") { if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to delete your account"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Delete my account and cloud save"; }, 4000); return; }
-    const r = await api("/me", { method: "DELETE" }); if (r.ok) { LS.del(TK); LS.del(RV); user = null; cloud = null; rev = 0; render(); toast("Account deleted."); } }
+    const r = await api("/me", { method: "DELETE" }); if (r.ok) { LS.del(TK); LS.del(RV); user = null; ids = []; cloud = null; rev = 0; render(); toast("Account deleted."); } }
 };
 
 init();

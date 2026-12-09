@@ -6,11 +6,14 @@
    phones and Safari, which block cross-site cookies).
    ========================================================================== */
 
-import BACMigrate from "./migrate.js";   // the same file the game uses (js/migrate.js): rebalances old saves once
+import BACMigrate from "./migrate.js";
+import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
 const SESSION_DAYS = 90;
 const MAX_SAVE_CHARS = 150000;      // a normal save is a few KB; this just blocks abuse
+const MAX_GOOGLE = 3;               // Google logins per account (one school, one personal, one spare)
+const NAME_GAP_MS = 20000;          // one name change per 20 s
 const MIN_SAVE_GAP_MS = 10000;      // one upload per 10 s per player
 const BOARDS = {                    // board name -> column in the saves table
   tot: "all_tot", best: "best", leg: "leg", ach: "ach", boss: "boss_w", play: "play",
@@ -50,7 +53,7 @@ async function authUser(req, env) {
   if (!m) return null;
   const hash = await sha256(m[1]);
   return await env.DB.prepare(
-    "SELECT u.id, u.name, u.avatar, u.public, u.banned FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.hash = ? AND s.expires > ? AND u.banned = 0"
+    "SELECT u.id, u.name, u.avatar, u.public, u.banned, u.discord_id, u.discord_name, u.discord_display, u.name_custom, u.name_changed FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.hash = ? AND s.expires > ? AND u.banned = 0"
   ).bind(hash, Date.now()).first();
 }
 const isAdmin = (env, id) => (env.ADMIN_IDS || "").split(",").map(s => s.trim()).filter(Boolean).includes(id);
@@ -61,52 +64,217 @@ function discordAvatar(u) {
   return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
 }
 
-async function handleLogin(req, env, url) {
-  const n = (url.searchParams.get("n") || "").slice(0, 64).replace(/[^A-Za-z0-9_-]/g, "");
-  if (!n) return new Response("Missing nonce", { status: 400 });
-  const payload = b64u(enc.encode(JSON.stringify({ n, exp: Date.now() + 10 * 60 * 1000 })));
-  const state = payload + "." + await hmac(env.STATE_SECRET, payload);
-  const q = new URLSearchParams({
-    client_id: env.DISCORD_CLIENT_ID, response_type: "code", scope: "identify", prompt: "none", state,
-    redirect_uri: url.origin + "/auth/callback",
-  });
-  return Response.redirect("https://discord.com/oauth2/authorize?" + q, 302);
+/* ---------- accounts ----------
+   One account (a row in `users`) can have ONE Discord and up to MAX_GOOGLE Google logins (rows in `identities`).
+   Name and picture default to Discord's. A player can also pick their own unique name. The tables are created and
+   upgraded automatically the first time the Worker runs, so there is no manual SQL step. */
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) schemaReady = (async () => {
+    const cols = (await env.DB.prepare("PRAGMA table_info(users)").all()).results.map(c => c.name), had = cols.includes("discord_id");
+    for (const [c, def] of [["discord_id", "TEXT"], ["discord_name", "TEXT"], ["discord_display", "TEXT"], ["discord_avatar", "TEXT"], ["name_custom", "INTEGER NOT NULL DEFAULT 0"], ["name_changed", "INTEGER NOT NULL DEFAULT 0"], ["avatar_pref", "INTEGER"]])
+      if (!cols.includes(c)) { try { await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${c} ${def}`).run(); } catch { /* another request added it first */ } }
+    await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS identities (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, provider TEXT NOT NULL, sub TEXT NOT NULL, email TEXT, picture TEXT, created INTEGER NOT NULL, UNIQUE (provider, sub))"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
+    ]);
+    if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
+      env.DB.prepare("UPDATE users SET discord_id = id, discord_display = name, discord_avatar = avatar WHERE discord_id IS NULL"),
+      env.DB.prepare("INSERT OR IGNORE INTO identities (user_id, provider, sub, created) SELECT id, 'discord', id, created FROM users"),
+    ]);
+    await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users (discord_id)").run();
+  })().catch(e => { schemaReady = null; throw e; });
+  return schemaReady;
 }
 
-async function handleCallback(req, env, url) {
-  const back = (frag) => Response.redirect(env.SITE_URL + "#" + frag, 302);
-  const code = url.searchParams.get("code"), state = url.searchParams.get("state") || "";
-  if (url.searchParams.get("error") || !code) return back("error=cancelled");
-  const [payload, sig] = state.split(".");
-  if (!payload || !sig || !safeEqual(sig, await hmac(env.STATE_SECRET, payload))) return back("error=bad_state");
-  let st; try { st = JSON.parse(new TextDecoder().decode(unb64u(payload))); } catch { return back("error=bad_state"); }
-  if (!st.exp || st.exp < Date.now()) return back("error=expired");
+const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._'\-]{1,18}[\p{L}\p{N}]$/u;
+const BAD_WORDS = /(fuck|shit|bitch|cunt|nigg|fagg|rape|nazi|hitler|whore|slut|dick|cock|pussy|porn)/i;
+function cleanName(raw) {
+  const n = String(raw ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (!NAME_RE.test(n)) return { error: "Names are 3 to 20 letters, numbers, spaces or . _ ' -" };
+  if (BAD_WORDS.test(n.replace(/[\s._'\-0-9]/g, ""))) return { error: "Please pick a different name." };
+  return { name: n };
+}
+const newUserId = () => "9" + [...crypto.getRandomValues(new Uint8Array(18))].map(b => b % 10).join("");   // 19 digits, never collides with a Discord id for decades
+async function provisionalName(env) {
+  for (let i = 0; i < 8; i++) { const n = "Player" + (1000 + Math.floor(Math.random() * 9000)); if (!await env.DB.prepare("SELECT 1 FROM users WHERE lower(name) = lower(?)").bind(n).first()) return n; }
+  return "Player" + Date.now().toString().slice(-8);
+}
+const findIdentity = (env, provider, sub) => env.DB.prepare("SELECT id, user_id FROM identities WHERE provider = ? AND sub = ?").bind(provider, String(sub)).first();
 
-  const tokRes = await fetch("https://discord.com/api/oauth2/token", {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code",
-      code, redirect_uri: url.origin + "/auth/callback",
-    }),
-  });
-  if (!tokRes.ok) return back("error=discord_token");
-  const { access_token } = await tokRes.json();
-  const meRes = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: "Bearer " + access_token } });
-  if (!meRes.ok) return back("error=discord_user");
-  const du = await meRes.json();
-  const name = String(du.global_name || du.username || "Player").slice(0, 40);
-  const avatar = discordAvatar(du);
+/** Recomputes the name and picture shown to others: Discord's unless the player chose their own name; Google's picture if there is no Discord. */
+async function refreshProfile(env, uid) {
+  const u = await env.DB.prepare("SELECT discord_id, discord_display, discord_avatar, name_custom, name, avatar_pref FROM users WHERE id = ?").bind(uid).first(); if (!u) return;
+  const gs = (await env.DB.prepare("SELECT id, picture FROM identities WHERE user_id = ? AND provider = 'google' ORDER BY id").bind(uid).all()).results;
+  const g = gs.find(x => x.id === u.avatar_pref && x.picture) || gs.find(x => x.picture);
+  const avatar = u.discord_id && u.discord_avatar ? u.discord_avatar : g ? g.picture : "";
+  const name = !u.name_custom && u.discord_id && u.discord_display ? u.discord_display : u.name;
+  await env.DB.prepare("UPDATE users SET name = ?, avatar = ? WHERE id = ?").bind(name, avatar, uid).run();
+}
+/** p = what the provider told us: {sub, display, handle, avatar} for Discord, {sub, email, picture} for Google. */
+async function syncIdentity(env, uid, provider, p) {
+  if (provider === "discord") await env.DB.prepare("UPDATE users SET discord_id = ?, discord_name = ?, discord_display = ?, discord_avatar = ? WHERE id = ?").bind(p.sub, p.handle, p.display, p.avatar, uid).run();
+  else await env.DB.prepare("UPDATE identities SET email = ?, picture = ? WHERE provider = 'google' AND sub = ?").bind(p.email || null, p.picture || null, p.sub).run();
+  await refreshProfile(env, uid);
+}
 
-  const now = Date.now();
-  const existing = await env.DB.prepare("SELECT banned FROM users WHERE id = ?").bind(du.id).first();
-  if (existing && existing.banned) return back("error=banned");
-  const token = randToken();
+/** Normal login. Finds the account that owns this Discord/Google login, or creates one. */
+async function loginUser(env, provider, p) {
+  const now = Date.now(), ident = await findIdentity(env, provider, p.sub); let uid;
+  if (ident) {
+    uid = ident.user_id;
+    const b = await env.DB.prepare("SELECT banned FROM users WHERE id = ?").bind(uid).first(); if (b && b.banned) return { error: "banned" };
+  } else {
+    uid = provider === "discord" ? String(p.sub) : newUserId();
+    if (await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(uid).first()) uid = newUserId();
+    const name = provider === "discord" ? p.display : await provisionalName(env);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, name, avatar, created) VALUES (?, ?, '', ?)").bind(uid, String(name).slice(0, 40), now),
+      env.DB.prepare("INSERT INTO identities (user_id, provider, sub, email, picture, created) VALUES (?, ?, ?, ?, ?, ?)").bind(uid, provider, String(p.sub), p.email || null, p.picture || null, now),
+    ]);
+  }
+  await syncIdentity(env, uid, provider, p);
+  return { uid };
+}
+
+/** Joins two accounts into one. The one with a Discord survives (otherwise the current one); the further-ahead save is kept and the other is backed up on the server. */
+async function mergeAccounts(env, a, b) {
+  const [ua, ub] = await Promise.all([a, b].map(id => env.DB.prepare("SELECT id, banned, discord_id, name, name_custom FROM users WHERE id = ?").bind(id).first()));
+  if (!ua || !ub) return { error: "link_expired" };
+  if (ua.banned || ub.banned) return { error: "banned" };
+  if (ua.discord_id && ub.discord_id) return { error: "other_discord" };
+  const keep = ub.discord_id && !ua.discord_id ? ub : ua, drop = keep === ua ? ub : ua;
+  const g = await env.DB.prepare("SELECT COUNT(*) AS c FROM identities WHERE provider = 'google' AND user_id IN (?, ?)").bind(a, b).first();
+  if (g.c > MAX_GOOGLE) return { error: "google_limit" };
+  const sk = await env.DB.prepare("SELECT * FROM saves WHERE user_id = ?").bind(keep.id).first(), sd = await env.DB.prepare("SELECT * FROM saves WHERE user_id = ?").bind(drop.id).first();
+  const now = Date.now(), st = [], mt = r => ({ allTot: r.all_tot, best: r.best, ach: r.ach, play: r.play, resets: r.resets });
+  if (sd && !sk) st.push(env.DB.prepare("UPDATE saves SET user_id = ?, rev = rev + 1, updated = ? WHERE user_id = ?").bind(keep.id, now, drop.id));
+  else if (sd && sk) {
+    const dropWins = BACSaves.rank(mt(sk), mt(sd)) === "b";
+    st.push(env.DB.prepare("INSERT INTO save_backups (user_id, data, created, why) VALUES (?, ?, ?, 'merge')").bind(keep.id, dropWins ? sk.data : sd.data, now));
+    if (dropWins) st.push(env.DB.prepare("UPDATE saves SET data=?, rev=rev+1, updated=?, all_tot=?, best=?, leg=?, ach=?, boss_w=?, ev_w=?, resets=?, play=?, ends=?, winters=? WHERE user_id=?")
+      .bind(sd.data, now, sd.all_tot, sd.best, sd.leg, sd.ach, sd.boss_w, sd.ev_w, sd.resets, sd.play, sd.ends, sd.winters, keep.id));
+    st.push(env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(drop.id));
+    st.push(env.DB.prepare("DELETE FROM save_backups WHERE user_id = ? AND id NOT IN (SELECT id FROM save_backups WHERE user_id = ? ORDER BY id DESC LIMIT 3)").bind(keep.id, keep.id));
+  }
+  if (!keep.name_custom && !keep.discord_id && drop.name_custom) st.push(env.DB.prepare("UPDATE users SET name = ?, name_custom = 1 WHERE id = ?").bind(drop.name, keep.id));
+  st.push(env.DB.prepare("UPDATE identities SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
+  st.push(env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
+  st.push(env.DB.prepare("DELETE FROM users WHERE id = ?").bind(drop.id));
+  await env.DB.batch(st);
+  await refreshProfile(env, keep.id);
+  return { ok: true, uid: keep.id };
+}
+
+/** Adds a login to the account `uid` (or merges, when that login already belongs to another account). */
+async function linkIdentity(env, uid, provider, p) {
+  const me = await env.DB.prepare("SELECT id, banned, discord_id FROM users WHERE id = ?").bind(uid).first();
+  if (!me) return { error: "link_expired" }; if (me.banned) return { error: "banned" };
+  const ident = await findIdentity(env, provider, p.sub);
+  if (ident && ident.user_id === uid) { await syncIdentity(env, uid, provider, p); return { ok: true }; }
+  if (ident) { const r = await mergeAccounts(env, uid, ident.user_id); if (r.error) return r; await syncIdentity(env, r.uid, provider, p); return { ok: true, merged: true }; }
+  if (provider === "discord") { if (me.discord_id) return { error: "has_discord" }; }
+  else { const c = await env.DB.prepare("SELECT COUNT(*) AS c FROM identities WHERE user_id = ? AND provider = 'google'").bind(uid).first(); if (c.c >= MAX_GOOGLE) return { error: "google_limit" }; }
+  await env.DB.prepare("INSERT INTO identities (user_id, provider, sub, email, picture, created) VALUES (?, ?, ?, ?, ?, ?)").bind(uid, provider, String(p.sub), p.email || null, p.picture || null, Date.now()).run();
+  await syncIdentity(env, uid, provider, p);
+  return { ok: true };
+}
+
+async function unlinkIdentity(req, env, user, identId) {
+  const idents = (await env.DB.prepare("SELECT id, provider FROM identities WHERE user_id = ?").bind(user.id).all()).results, t = idents.find(i => i.id === identId);
+  if (!t) return fail(req, env, 404, "That login isn’t on your account.");
+  if (idents.length <= 1) return fail(req, env, 400, "That’s your only login, so it can’t be removed. Add another one first.");
+  const st = [env.DB.prepare("DELETE FROM identities WHERE id = ?").bind(t.id)];
+  if (t.provider === "discord") st.push(env.DB.prepare("UPDATE users SET discord_id = NULL, discord_name = NULL, discord_display = NULL, discord_avatar = NULL, name_custom = 1 WHERE id = ?").bind(user.id));   // the Discord name becomes their own chosen name, so they never end up nameless
+  else st.push(env.DB.prepare("UPDATE users SET avatar_pref = NULL WHERE id = ? AND avatar_pref = ?").bind(user.id, t.id));
+  await env.DB.batch(st); await refreshProfile(env, user.id);
+  return json(req, env, { ok: true });
+}
+async function setName(req, env, user) {
+  const b = await req.json().catch(() => ({})), now = Date.now();
+  if (now - user.name_changed < NAME_GAP_MS) return fail(req, env, 429, "Slow down a little, then try again.");
+  if (b.name === null) {   // go back to the Discord name
+    if (!user.discord_id) return fail(req, env, 400, "Link a Discord account to use your Discord name.");
+    await env.DB.prepare("UPDATE users SET name_custom = 0, name_changed = ? WHERE id = ?").bind(now, user.id).run(); await refreshProfile(env, user.id);
+    return json(req, env, { ok: true });
+  }
+  const c = cleanName(b.name); if (c.error) return fail(req, env, 422, c.error);
+  if (await env.DB.prepare("SELECT 1 FROM users WHERE lower(name) = lower(?) AND id <> ?").bind(c.name, user.id).first()) return fail(req, env, 409, "That name is taken.");
+  await env.DB.prepare("UPDATE users SET name = ?, name_custom = 1, name_changed = ? WHERE id = ?").bind(c.name, now, user.id).run();
+  return json(req, env, { ok: true, name: c.name });
+}
+async function setAvatar(req, env, user) {
+  const b = await req.json().catch(() => ({})), id = b.id === null ? null : Number(b.id);
+  if (id !== null && !await env.DB.prepare("SELECT 1 FROM identities WHERE id = ? AND user_id = ? AND provider = 'google'").bind(id, user.id).first()) return fail(req, env, 404, "That Google account isn’t on your account.");
+  await env.DB.prepare("UPDATE users SET avatar_pref = ? WHERE id = ?").bind(id, user.id).run(); await refreshProfile(env, user.id);
+  return json(req, env, { ok: true });
+}
+
+/* ---------- Discord / Google sign-in (OAuth redirect flow: works on Chromebooks and phones, no popups) ---------- */
+const PROVIDERS = {
+  discord: { id: env => env.DISCORD_CLIENT_ID, ok: env => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), cb: "/auth/callback" },
+  google:  { id: env => env.GOOGLE_CLIENT_ID,  ok: env => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),   cb: "/auth/google/callback" },
+};
+async function makeState(env, data) { const payload = b64u(enc.encode(JSON.stringify({ ...data, exp: Date.now() + 10 * 60 * 1000 }))); return payload + "." + await hmac(env.STATE_SECRET, payload); }
+async function readState(env, state) {
+  const [payload, sig] = String(state || "").split("."); if (!payload || !sig || !safeEqual(sig, await hmac(env.STATE_SECRET, payload))) return null;
+  try { const st = JSON.parse(new TextDecoder().decode(unb64u(payload))); return st.exp > Date.now() ? st : null; } catch { return null; }
+}
+function providerUrl(env, url, provider, state) {
+  const redirect_uri = url.origin + PROVIDERS[provider].cb;
+  if (provider === "discord") return "https://discord.com/oauth2/authorize?" + new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", scope: "identify", prompt: "none", state, redirect_uri });
+  return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, response_type: "code", scope: "openid email profile", prompt: "select_account", state, redirect_uri });
+}
+async function handleLogin(req, env, url, provider) {
+  const n = (url.searchParams.get("n") || "").slice(0, 64).replace(/[^A-Za-z0-9_-]/g, "");
+  if (!n) return new Response("Missing nonce", { status: 400 });
+  if (!PROVIDERS[provider].ok(env)) return new Response("This login method isn’t set up yet.", { status: 503 });
+  return Response.redirect(providerUrl(env, url, provider, await makeState(env, { n, p: provider, mode: "login" })), 302);
+}
+async function startLink(req, env, url, user) {
+  const b = await req.json().catch(() => ({})), provider = b.provider, n = String(b.n || "").slice(0, 64).replace(/[^A-Za-z0-9_-]/g, "");
+  if (!PROVIDERS[provider] || !n) return fail(req, env, 400, "Bad request.");
+  if (!PROVIDERS[provider].ok(env)) return fail(req, env, 503, "That login method isn’t set up yet.");
+  return json(req, env, { url: providerUrl(env, url, provider, await makeState(env, { n, p: provider, mode: "link", uid: user.id })) });
+}
+/** Asks the provider who this is. Returns {sub, ...} or {error}. */
+async function fetchProfile(env, url, provider, code) {
+  const redirect_uri = url.origin + PROVIDERS[provider].cb;
+  if (provider === "discord") {
+    const t = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code", code, redirect_uri }) });
+    if (!t.ok) return { error: "discord_token" };
+    const me = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: "Bearer " + (await t.json()).access_token } });
+    if (!me.ok) return { error: "discord_user" };
+    const du = await me.json();
+    return { sub: String(du.id), display: String(du.global_name || du.username || "Player").slice(0, 40), handle: String(du.username || "").slice(0, 40), avatar: discordAvatar(du) };
+  }
+  const t = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: "authorization_code", code, redirect_uri }) });
+  if (!t.ok) return { error: "google_token" };
+  let c; try { c = JSON.parse(new TextDecoder().decode(unb64u(((await t.json()).id_token || "").split(".")[1]))); } catch { return { error: "google_user" }; }   // straight from Google over TLS, so no signature check is needed
+  if (c.aud !== env.GOOGLE_CLIENT_ID || !/^(https:\/\/)?accounts\.google\.com$/.test(c.iss || "") || !c.sub) return { error: "google_user" };
+  return { sub: String(c.sub), email: String(c.email || "").slice(0, 120), picture: /^https:\/\//.test(c.picture || "") ? String(c.picture).slice(0, 300) : "" };   // the Google display name is deliberately NOT stored
+}
+async function handleCallback(req, env, url, provider) {
+  const back = frag => Response.redirect(env.SITE_URL + "#" + frag, 302);
+  const code = url.searchParams.get("code"), st = await readState(env, url.searchParams.get("state"));
+  if (!st || st.p !== provider) return back("error=" + (url.searchParams.get("state") ? "bad_state" : "cancelled"));
+  const nq = "&n=" + encodeURIComponent(st.n);
+  if (url.searchParams.get("error") || !code) return back("error=cancelled" + nq);
+  const p = await fetchProfile(env, url, provider, code); if (p.error) return back("error=" + p.error + nq);
+  if (st.mode === "link") {
+    const r = await linkIdentity(env, st.uid, provider, p);
+    return back(r.error ? "error=" + r.error + nq : "linked=" + provider + (r.merged ? "&merged=1" : "") + nq);
+  }
+  const r = await loginUser(env, provider, p); if (r.error) return back("error=" + r.error + nq);
+  const token = randToken(), now = Date.now();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO users (id, name, avatar, created) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar").bind(du.id, name, avatar, now),
-    env.DB.prepare("INSERT INTO sessions (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha256(token), du.id, now + SESSION_DAYS * DAY),
+    env.DB.prepare("INSERT INTO sessions (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha256(token), r.uid, now + SESSION_DAYS * DAY),
     env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(now),
   ]);
-  return back("token=" + token + "&n=" + encodeURIComponent(st.n));
+  return back("token=" + token + nq);
 }
 
 /* ---------- saves ---------- */
@@ -201,7 +369,7 @@ async function leaderboard(req, env, url, ctx) {
   else {
     await migrateOld(env, url);
     const rows = await env.DB.prepare(
-      `SELECT u.id, u.name, u.avatar, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 ORDER BY s.${col} DESC LIMIT 50`
+      `SELECT u.id, u.name, u.avatar, u.discord_name AS d, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) ORDER BY s.${col} DESC LIMIT 50`
     ).all();
     payload = JSON.stringify({ board, rows: rows.results });
     ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=60" } })));
@@ -215,18 +383,19 @@ async function myRank(req, env, url, user) {
   const mine = await env.DB.prepare(`SELECT ${col} AS v FROM saves WHERE user_id = ?`).bind(user.id).first();
   if (!mine) return json(req, env, { rank: null });
   const r = await env.DB.prepare(
-    `SELECT COUNT(*) + 1 AS rank FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND s.${col} > ?`
+    `SELECT COUNT(*) + 1 AS rank FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) AND s.${col} > ?`
   ).bind(mine.v).first();
-  return json(req, env, { rank: user.public ? r.rank : null, value: mine.v, hidden: !user.public });
+  const named = !!(user.name_custom || user.discord_id);
+  return json(req, env, { rank: user.public && named ? r.rank : null, value: mine.v, hidden: !user.public, needName: !named });
 }
 
 async function profile(req, env, id) {
   if (!/^\d{5,25}$/.test(id)) return fail(req, env, 400, "Bad id.");
   const r = await env.DB.prepare(
-    "SELECT u.id, u.name, u.avatar, u.created, s.all_tot, s.best, s.leg, s.ach, s.boss_w, s.ev_w, s.resets, s.play, s.ends, s.winters, s.updated FROM users u JOIN saves s ON s.user_id = u.id WHERE u.id = ? AND u.public = 1 AND u.banned = 0"
+    "SELECT u.id, u.name, u.avatar, u.created, u.discord_name, s.all_tot, s.best, s.leg, s.ach, s.boss_w, s.ev_w, s.resets, s.play, s.ends, s.winters, s.updated FROM users u JOIN saves s ON s.user_id = u.id WHERE u.id = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)"
   ).bind(id).first();
   if (!r) return fail(req, env, 404, "Profile not found or private.");
-  return json(req, env, { id: r.id, name: r.name, avatar: r.avatar, joined: r.created, lastSync: r.updated,
+  return json(req, env, { id: r.id, name: r.name, avatar: r.avatar, discord: r.discord_name || null, joined: r.created, lastSync: r.updated,
     stats: { allTot: r.all_tot, best: r.best, leg: r.leg, ach: r.ach, bossW: r.boss_w, evW: r.ev_w, resets: r.resets, play: r.play, ends: r.ends, winters: r.winters } },
     200, { "Cache-Control": "public, max-age=30" });
 }
@@ -238,8 +407,12 @@ export default {
     try {
       if (m === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req, env) });
       if (path === "/" ) return json(req, env, { ok: true, service: "bac-api" });
-      if (path === "/auth/login" && m === "GET") return handleLogin(req, env, url);
-      if (path === "/auth/callback" && m === "GET") return handleCallback(req, env, url);
+      await ensureSchema(env);
+      if (path === "/providers" && m === "GET") return json(req, env, { discord: PROVIDERS.discord.ok(env), google: PROVIDERS.google.ok(env) });
+      if (path === "/auth/login" && m === "GET") return handleLogin(req, env, url, "discord");
+      if (path === "/auth/callback" && m === "GET") return handleCallback(req, env, url, "discord");
+      if (path === "/auth/google/login" && m === "GET") return handleLogin(req, env, url, "google");
+      if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
@@ -249,7 +422,9 @@ export default {
 
       if (path === "/me" && m === "GET") {
         const c = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
-        return json(req, env, { user: { id: user.id, name: user.name, avatar: user.avatar, public: !!user.public, admin: isAdmin(env, user.id) }, cloud: meta(c) || null });
+        const ids = (await env.DB.prepare("SELECT id, provider, email, picture FROM identities WHERE user_id = ? ORDER BY id").bind(user.id).all()).results;
+        return json(req, env, { user: { id: user.id, name: user.name, avatar: user.avatar, public: !!user.public, admin: isAdmin(env, user.id), nameCustom: !!user.name_custom, needName: !user.name_custom && !user.discord_id,
+          discord: user.discord_id ? { name: user.discord_name || "", display: user.discord_display || "" } : null }, identities: ids.map(i => ({ id: i.id, provider: i.provider, email: i.email || "", picture: i.picture || "" })), cloud: meta(c) || null });
       }
       if (path === "/save" && m === "GET") {
         const c = await env.DB.prepare("SELECT data, " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
@@ -264,6 +439,11 @@ export default {
         ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b)))));
         return json(req, env, { ok: true });
       }
+      if (path === "/link/start" && m === "POST") return startLink(req, env, url, user);
+      if (path === "/me/name" && m === "POST") return setName(req, env, user);
+      if (path === "/me/avatar" && m === "POST") return setAvatar(req, env, user);
+      const im = /^\/identity\/(\d+)$/.exec(path);
+      if (im && m === "DELETE") return unlinkIdentity(req, env, user, Number(im[1]));
       if (path === "/rank" && m === "GET") return myRank(req, env, url, user);
       if (path === "/settings" && m === "POST") {
         const b = await req.json().catch(() => ({}));
@@ -273,6 +453,8 @@ export default {
       if (path === "/me" && m === "DELETE") {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id),
+          env.DB.prepare("DELETE FROM save_backups WHERE user_id = ?").bind(user.id),
+          env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
         ]);

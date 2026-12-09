@@ -31,7 +31,7 @@ function newSave(){ return {
   leg:0, legBonus:0, tree:{}, resets:0, respec:0,   // Legacy points paid out (all time), compensation points, tree nodes, new calls started, tree refund used this call
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
-  winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
+  winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bq:1,                                    // buy amount for callers: 1, 10 or 100
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
@@ -120,6 +120,7 @@ CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+"
 A("Bagels","bl1","Blessed Counterfeit","Click a counterfeit bagel that turns out to be secretly blessed.",()=>S.blessed>=1);
 A("Bagels","w1","Winter Is Coming","Get frozen by a winter bagel.",()=>S.winters>=1);
 A("Bagels","w5","Winter Regular","Be frozen by winter 5 times.",()=>S.winters>=5);
+A("Bagels","fth","Flash Freeze","Get frozen by a winter bagel and thaw out within a minute.",()=>S.fth>=1);
 A("Bagels","wl20","Long Winter","Stay frozen for 20 minutes in a row.",()=>S.wlong>=1200);
 A("Bagels","wl60","Endless Winter","Stay frozen for a full hour in a row.",()=>S.wlong>=3600);
 [1,10,30,100].forEach(n=>A("Val’s RNGdle","rr"+n,n+" RNGdle rolls",`Make ${n} RNGdle roll${n>1?"s":""}.`,()=>S.rng.rolls>=n));
@@ -231,11 +232,17 @@ function resolveEv(ok){
 }
 
 /* ---------- 9. GOLDEN, COUNTERFEIT AND WINTER BAGELS ---------- */
+/* Bagel pictures are looked up ONCE at start-up (your PNG if it exists, otherwise the placeholder SVG) and decoded early, so a bagel appearing never waits on the network or on decoding a big image. */
+const BAGEL_SRC = {}, BAGEL_KEEP = [];
+const bagelSrc = f => BAGEL_SRC[f] || "img/"+f+"-bagel.png";
+(function preloadBagels(){ if (typeof Image === "undefined") return;
+  ["golden","wrath","winter"].forEach(f => { const done = i => { BAGEL_SRC[f] = i.src; BAGEL_KEEP.push(i); if (i.decode) i.decode().catch(()=>{}); };
+    const i = new Image(); i.decoding = "async"; i.onload = () => done(i); i.onerror = () => { const s = new Image(); s.decoding = "async"; s.onload = () => done(s); s.src = "img/"+f+"-bagel.svg"; }; i.src = "img/"+f+"-bagel.png"; }); })();
 function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". blessed: a wrath bagel that is secretly the good kind
   if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE*(1+fx("bless"));
   const g = document.createElement("button"), file = {gold:"golden",wrath:"wrath",ice:"winter"}[kind];
   g.className = "gold " + kind; g.setAttribute("aria-label", kind==="ice"?"Winter bagel":"Golden bagel");
-  g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="img/${file}-bagel.png" alt="" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">`;
+  g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="${bagelSrc(file)}" alt="" decoding="async" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">`;
   g.style.cssText = `left:${10+Math.random()*75}%;top:${20+Math.random()*55}%`;
   g.onclick = () => { g.remove(); act(); bagelEffect(kind, blessed); ui(); };
   document.body.appendChild(g); setTimeout(()=>g.remove(), (GOLD_SECONDS + fx("gbd"))*1000);
@@ -256,7 +263,7 @@ function bagelEffect(kind, blessed){
   else if (r < .85) { addStab(100); toast("Perfect connection!"); }
   else { S.secs += DAY*.25; S.best = Math.max(S.best, S.secs); toast("Time surge! +6 call hours"); }
 }
-function thaw(){ S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
+function thaw(){ if (S.frostT < 60) S.fth = 1; S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
 
 /* ---------- 10. VAL'S RNGdle ---------- */
 function rngRoll(src){                                  // src: "daily" or "event"

@@ -152,6 +152,7 @@ function trailerPlay(){
   TV[cuts[0].v].currentTime = cuts[0].s; tt = setTimeout(show,450);
 }
 $("tgo").onclick = trailerPlay; $("tsk").hidden = !S.trl; $("tsk").onclick = trailerEnd; $("tskip").onclick = trailerEnd;
+try { if (sessionStorage.getItem("bac-skip-intro")) { sessionStorage.removeItem("bac-skip-intro"); trailerEnd(); } } catch (e) {}   // came back from a login / cloud-save reload: go straight into the game
 $("trb").onclick = () => { if (!cutOn && !ended) { $("tst").style.display = "none"; trl.classList.add("show"); trailerPlay(); } };
 [1,2,3].forEach(n=>{ const v = document.createElement("video"); v.preload = "metadata"; v.src = vsrc(n); v.onloadedmetadata = () => { avail[n] = 1; Aud.status(); }; });
 setTimeout(()=>{ vchecked = true; Aud.status(); }, 4000);

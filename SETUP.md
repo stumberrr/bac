@@ -164,3 +164,20 @@ site. To also clear the old rows: `wrangler d1 execute bac-db --remote --command
 Take a D1 backup first (`npx wrangler d1 export bac-db --remote --output backup.sql`).
 
 **Automatic option:** you can skip the console steps. The first time anyone opens a leaderboard after the Worker is deployed, every old save (up to 40 per rebuild, repeated until none are left) is rebalanced and the boards update by themselves. The admin run above just does it all at once, with a dry run to preview.
+
+## Google login (for school Chromebooks where Discord is blocked)
+
+Players can add up to 3 Google accounts to their account (one Discord max). Google is only used to log in, and to borrow the profile picture when there is no Discord. The Google name is never stored or shown.
+
+1. Go to https://console.cloud.google.com and create a project (free).
+2. **APIs & Services > OAuth consent screen**: choose **External**, app name "BAC: Keep the Call Alive", your email for support/developer contact. Under scopes add `openid`, `email` and `profile` (these basic scopes need no Google review). Then press **Publish app** so anyone can log in (not only test users).
+3. **APIs & Services > Credentials > Create credentials > OAuth client ID**: type **Web application**. Under **Authorized redirect URIs** add exactly:
+   `https://bac-api.stumberrr.workers.dev/auth/google/callback`
+   (use your own Worker address if it differs). Create it and copy the **Client ID** and **Client secret**.
+4. In `server/wrangler.toml` set `GOOGLE_CLIENT_ID = "paste the client id"` (add the line if it is missing).
+5. From the `server` folder run `npx wrangler secret put GOOGLE_CLIENT_SECRET` and paste the secret, then `npx wrangler deploy`.
+6. Reload the game: the Account window now shows a "Log in with Google" button. Leave `GOOGLE_CLIENT_ID` empty to switch Google off.
+
+Heads-up: a school's Google Workspace admin can block students from using outside apps ("Access blocked"). If that happens on a school account, the school's IT has to allow the app; nothing in the game can get around it. Test with a real school account early.
+
+The new account tables (logins, merge backups, name columns) are created and upgraded by the Worker itself the first time it runs, so there is no SQL to run. When two accounts are combined (for example a school Google account links a Discord that already has a save), the save that is further ahead is kept and the other is stored in the `save_backups` table (latest 3 per account).

@@ -10,7 +10,11 @@ let upKey = "", achK = "", achN = -1, tcol = -1, selU = null, selN = null, botT 
 function toast(m){ const e=$("toast"); e.textContent=m; e.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove("show"),3200); }
 function say(t,e){ $("nt").textContent=t; const n=$("ne"), h=typeof Fx!=="undefined"?Fx.frame():""; if(h) n.innerHTML=h; else n.textContent=e||"🐢"; }
 function modal(e,h,p,b,cb){ $("mE").textContent=e; $("mH").textContent=h; $("mP").innerHTML=p; $("mB").textContent=b||"OK"; $("mB").style.display=b===""?"none":""; $("mB").onclick=()=>{ $("modal").classList.remove("show"); cb&&cb(); }; $("modal").classList.add("show"); }
-function fl(e,t,c){ const f=document.createElement("div"); f.className="fl"; f.textContent=t; if(c) f.style.color=c; f.style.left=(e.clientX-10)+"px"; f.style.top=(e.clientY-20)+"px"; document.body.appendChild(f); setTimeout(()=>f.remove(),800); }
+let flN = 0, flAt = 0;
+function fl(e,t,c){   // floating "+N": at most 10 alive and one per 45 ms, so spam clicking doesn't pile up animated elements
+  const now = performance.now(); if (flN >= 10 || now - flAt < 45) return; flAt = now; flN++;
+  const f=document.createElement("div"); f.className="fl"; f.textContent=t; if(c) f.style.color=c; f.style.left=(e.clientX-10)+"px"; f.style.top=(e.clientY-20)+"px";
+  f.addEventListener("animationend", () => { f.remove(); flN--; }, {once:true}); document.body.appendChild(f); }
 function botShow(){ $("botb").hidden=false; clearTimeout(botT); botT=setTimeout(()=>$("botb").hidden=true,3500); }
 
 /* ---------- Portraits (caller pictures with placeholder fallback) ----------
@@ -50,7 +54,7 @@ function showTip(t){ const text = TIPS[t.dataset.tip] || t.dataset.tip; tipEl.te
   const r = t.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
   tipEl.style.left = Math.max(8, Math.min(innerWidth-w-8, r.left + r.width/2 - w/2)) + "px";
   tipEl.style.top = (r.bottom + h + 12 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + "px"; }
-const hideTip = () => { tipEl.style.display = "none"; };
+const hideTip = () => { if (tipEl.style.display !== "none") tipEl.style.display = "none"; };
 document.addEventListener("mouseover", e => { if (touchy) return; const t = e.target.closest("[data-tip]"); t ? showTip(t) : hideTip(); });
 document.addEventListener("click", e => { const t = e.target.closest("[data-tip]"); if (t && touchy) { tipEl.style.display==="block" && tipEl.dataset.of===t.dataset.tip ? hideTip() : (tipEl.dataset.of=t.dataset.tip, showTip(t)); } else if (!t) hideTip(); }, true);
 
@@ -85,21 +89,25 @@ function renderRng(){
 }
 
 /* ---------- The main screen refresh (runs every tick) ---------- */
-function ui(){
+/* ui() only redraws once per animation frame (spam clicking used to redraw everything on every click) and every write below skips unchanged values. */
+let uiQ = 0;
+function ui(){ if (uiQ) return; uiQ = requestAnimationFrame(() => { uiQ = 0; uiNow(); }); }
+const sT = (e,t) => { if (e.__t !== t) { e.__t = t; e.textContent = t; } }, sH = (e,h) => { if (e.__h !== h) { e.__h = h; e.innerHTML = h; } };
+function uiNow(){
   logoTheme(); const d = String(Math.floor(S.secs/DAY));
-  $("av").textContent = d; fitText($("av"), d); $("av").classList.toggle("d", stab<25 && !frozen()); $("av").classList.toggle("ice", frozen());
-  $("clock").textContent = dur(S.secs);
-  $("sub2").innerHTML = `<span data-tip="commit">Commitment</span> <b>${nf(S.commit)}</b> · <span data-tip="cps">+${nf(cps())}/s</span><br><span data-tip="click">Hey, look! +${nf(clickV())}</span> · <span data-tip="speed">speed ${(speed()/CALL_SPEED).toFixed(2)}x</span>`;
+  sT($("av"), d); fitText($("av"), d); $("av").classList.toggle("d", stab<25 && !frozen()); $("av").classList.toggle("ice", frozen());
+  sT($("clock"), dur(S.secs));
+  sH($("sub2"), `<span data-tip="commit">Commitment</span> <b>${nf(S.commit)}</b> · <span data-tip="cps">+${nf(cps())}/s</span><br><span data-tip="click">Hey, look! +${nf(clickV())}</span> · <span data-tip="speed">speed ${(speed()/CALL_SPEED).toFixed(2)}x</span>`);
   $("stab").style.width = Math.max(0,stab)+"%"; $("stab").style.backgroundPosition = (100-stab)+"% 0"; $("stabbar").classList.toggle("ice", frozen());
-  $("afk").textContent = frozen() ? "❄️ Winter is coming… the call is frozen." : stab < 30 ? "⚠️ Connection dropping! Hey, look! to steady it." : "";
+  sT($("afk"), frozen() ? "❄️ Winter is coming… the call is frozen." : stab < 30 ? "⚠️ Connection dropping! Hey, look! to steady it." : "");
   const q = bq(); document.querySelectorAll("#bq [data-q]").forEach(b=>b.classList.toggle("on", +b.dataset.q === q));
   const un = unlockedN();                      // callers shown normally; the next one is a "???" row; the rest stay hidden
   document.querySelectorAll("#shop [data-b]").forEach(b=>{
     const i=+b.dataset.b, lock = i === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em");
     b.hidden = i > un; b.classList.toggle("lock", lock);
-    if (lock) { nm.textContent = "???"; ds.textContent = "Keep earning to meet the next caller."; em.textContent = "???"; b.disabled = true; return; }
-    const c = costN(i,q); nm.textContent = CALLERS[i].name; ds.textContent = CALLERS[i].desc; b.disabled = !(S.commit>=c);
-    em.textContent = `${q>1?"×"+q+" · ":""}${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`;
+    if (lock) { sT(nm,"???"); sT(ds,"Keep earning to meet the next caller."); sT(em,"???"); b.disabled = true; return; }
+    const c = costN(i,q); sT(nm,CALLERS[i].name); sT(ds,CALLERS[i].desc); b.disabled = !(S.commit>=c);
+    sT(em, `${q>1?"×"+q+" · ":""}${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`);
   });
   const ak = S.ach.length + "|" + un; if (ak !== achK) { achK = ak; achNames(un); }
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
@@ -107,7 +115,7 @@ function ui(){
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
   if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; }
   const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
-  $("legt").innerHTML = `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`;
+  if (!$("p-leg").hidden) sH($("legt"), `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`);
   $("pre").disabled = legGain() < 1;
   if ($("tree").classList.contains("show")) treeHead();
   if ($("stats").classList.contains("show")) statsRender();
@@ -230,7 +238,7 @@ $("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1
 treePointer();
 $("tree-open").onclick = () => { selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); ui(); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
