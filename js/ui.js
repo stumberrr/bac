@@ -60,7 +60,7 @@ document.addEventListener("click", e => { const t = e.target.closest("[data-tip]
 
 /* ---------- Building the static parts of the page ---------- */
 function build(){
-  $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em></div></button>`).join("");
+  $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
   let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small></div></div>`; });
   $("ach").innerHTML = h;
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
@@ -105,6 +105,7 @@ function renderRng(){
 let uiQ = 0;
 function ui(){ if (uiQ) return; uiQ = requestAnimationFrame(() => { uiQ = 0; uiNow(); }); }
 const sT = (e,t) => { if (e.__t !== t) { e.__t = t; e.textContent = t; } }, sH = (e,h) => { if (e.__h !== h) { e.__h = h; e.innerHTML = h; } };
+const pctStr = p => p <= 0 ? "0%" : p < .1 ? "<0.1%" : p < 10 ? p.toFixed(1)+"%" : Math.round(p)+"%";
 function uiNow(){
   logoTheme(); const d = String(Math.floor(S.secs/DAY));
   sT($("av"), d); fitText($("av"), d); $("av").classList.toggle("d", stab<25 && !frozen()); $("av").classList.toggle("ice", frozen());
@@ -113,13 +114,14 @@ function uiNow(){
   $("stab").style.width = Math.max(0,stab)+"%"; $("stab").style.backgroundPosition = (100-stab)+"% 0"; $("stabbar").classList.toggle("ice", frozen());
   sT($("afk"), frozen() ? "❄️ Winter is coming… the call is frozen." : stab < 30 ? "⚠️ Connection dropping! Hey, look! to steady it." : "");
   const q = bq(); document.querySelectorAll("#bq [data-q]").forEach(b=>b.classList.toggle("on", +b.dataset.q === q));
-  const un = unlockedN();                      // callers shown normally; the next one is a "???" row; the rest stay hidden
+  const un = unlockedN(), gl = glob(), cpsAll = cps();                      // callers shown normally; the next one is a "???" row; the rest stay hidden
   document.querySelectorAll("#shop [data-b]").forEach(b=>{
-    const i=+b.dataset.b, lock = i === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em");
+    const i=+b.dataset.b, lock = i === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em"), cx = b.querySelector(".cx");
     b.hidden = i > un; b.classList.toggle("lock", lock);
-    if (lock) { sT(nm,"???"); sT(ds,"Keep earning to meet the next caller."); sT(em,"???"); b.disabled = true; return; }
+    if (lock) { sT(nm,"???"); sT(ds,"Keep earning to meet the next caller."); sT(em,"???"); sT(cx,""); b.disabled = true; return; }
     const c = costN(i,q); sT(nm,CALLERS[i].name); sT(ds,CALLERS[i].desc); b.disabled = !(S.commit>=c);
     sT(em, `${q>1?"×"+q+" · ":""}${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`);
+    const per = S.own[i]*CPS[i]*2**TIER[i]*gl; sT(cx, S.own[i] ? `Earning ${nf(per)}/s · ${pctStr(cpsAll > 0 ? per/cpsAll*100 : 0)} of your income · ${nf(S.ce[i])} earned in total` : "");
   });
   const ak = S.ach.length + "|" + un; if (ak !== achK) { achK = ak; achNames(un); }
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();

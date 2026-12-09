@@ -26,7 +26,8 @@ function newSave(){ return {
   ver:DATA_VERSION, sv:SAVE_SCHEMA, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
   secs:0, best:0,                          // call seconds this call / best ever
   commit:0, tot:0, allTot:0,               // commitment: in bank / earned this call / earned ever
-  own:CALLERS.map(()=>0), up:[], ach:[],   // callers owned, upgrade ids, achievement ids
+  own:CALLERS.map(()=>0), ce:CALLERS.map(()=>0), up:[], ach:[],   // ce = lifetime commitment each caller has earned you
+     // callers owned, upgrade ids, achievement ids
   st:0, rs:-1, done:[], trl:0,             // story progress, finished videos, trailer seen
   leg:0, legBonus:0, tree:{}, resets:0, respec:0,   // Legacy points paid out (all time), compensation points, tree nodes, new calls started, tree refund used this call
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
@@ -43,7 +44,7 @@ function loadSave(){
     if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
       const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
-      s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); return s; } }
+      s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); s.ce = CALLERS.map((c,i) => Number.isFinite(s.ce && s.ce[i]) && s.ce[i] >= 0 ? s.ce[i] : 0); return s; } }
   } catch(e){}
   return newSave();
 }
@@ -351,12 +352,15 @@ function specials(now){                                   // clock-based achieve
   if (h >= 2 && h < 5) S.sd.owl = 1;
   if (h === 0 && d.getMinutes() < 5) S.sd.mid = 1;
 }
+function creditCallers(dt){                               // adds each caller's share of this second's passive income to its lifetime total
+  const g = glob(); for (let i = 0; i < S.own.length; i++) if (S.own[i]) S.ce[i] += S.own[i]*CPS[i]*2**TIER[i]*g*dt;
+}
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
   if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
-  pay(cps()*dt);
+  pay(cps()*dt); creditCallers(dt);
   // --- connection stability ---
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw

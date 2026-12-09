@@ -160,3 +160,5 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .apr.sec:not(.on){opacity:.75}
 
 .nudge{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:135;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--card);border:1px solid var(--pri);border-radius:14px;padding:10px 14px;max-width:min(560px,94vw);font-size:13px;box-shadow:var(--shadow)}.nudge span{flex:1 1 240px}
+
+.item .cx{font-size:11px;color:var(--muted);font-style:normal;font-weight:600}
