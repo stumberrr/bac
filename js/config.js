@@ -13,7 +13,7 @@
 /* ---------- 1. VERSION / WIPING SAVES ----------------------------------
    To WIPE EVERYONE'S DATA after a balance change, add 1 to DATA_VERSION.
    Old saves AND old backup files stop working automatically. */
-const DATA_VERSION = 4;
+const DATA_VERSION = 6;
 const SAVE_KEY = "bac-save-v" + DATA_VERSION;
 
 /* ---------- 1b. ACCOUNTS, CLOUD SAVES, LEADERBOARDS (optional) ---------
@@ -25,11 +25,9 @@ const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
-const AFK_GRACE = 300;           // seconds you can do nothing before the connection starts draining
-const DRAIN_BASE = 0.4;          // stability lost per second once you're AFK past the grace period...
-const DRAIN_PER_DAY = 0.01;      // ...plus this much per day the call has lasted (late game drains faster)
-const ACTIVE_REGEN = 0.5;        // stability regained per second while you're active
-const CLICK_HEAL = 5;            // stability gained by each "Hey, look!"
+const DRAIN_BASE = 0.25;         // stability lost per second, ALWAYS (there is no grace period)...
+const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted (late game drains faster)
+const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
 const PRESTIGE_DIVISOR = 1e13;   // Legacy points in total = cube root of (ALL commitment you have ever earned / this number)
 const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
@@ -72,6 +70,8 @@ const CALLERS = [
  {name:"Jakob",tag:"J",color:"#d98cff",img:"jakob",desc:"Half of a package deal.",up:[["Tech Support","Have you tried restarting?"],["Hot Takes","Spicy."],["Spreadsheet Wizard","Pivot tables for days."],["Debug Mode","Found the bug."],["Source Code","It was in the comments."]]},
  {name:"Intell",tag:"I",color:"#b07cd8",img:"intell",desc:"The other half of a package deal.",up:[["Inside Voice","Still audible."],["Big Brain Time","Galaxy-brained."],["Footnotes","Citations needed."],["Peer Review","Passed with notes."],["Intel Inside","Powered by thinking."]]},
  {name:"NameWhere",tag:"N",color:"#7be08a",img:"namewhere",desc:"Is anyone anywhere? NameWhere.",up:[["Is That Anyone?","Someone, probably."],["Somewhere-ish","Near enough."],["Anywhere Else","Also here."],["Name Here","Fill in the name."],["Everywhere at Once","Truly NameWhere."]]},
+ {name:"Mantatuber",tag:"Mt",color:"#2b9eb3",img:"mantatuber",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"kiqsk",tag:"Kq",color:"#8d99ae",img:"kiqsk",desc:"Australian Frew."},
  /* ---- new callers: placeholder descriptions, edit freely ---- */
  {name:"EthanChannel",tag:"EC",color:"#ff6b6b",img:"ethanchannel",desc:"Placeholder description. Edit me in js/config.js!"},
  {name:"Danchorno",tag:"Dn",color:"#5bc0eb",img:"danchorno",desc:"Placeholder description. Edit me in js/config.js!"},
@@ -86,7 +86,7 @@ const CALLERS = [
  {name:"Beaglez",tag:"Bz",color:"#ffb703",img:"beaglez",desc:"Placeholder description. Edit me in js/config.js!"}
 ];
 /* Base cost and commitment-per-second for each caller, IN THE SAME ORDER as CALLERS.
-   The first 20 follow Cookie Clicker's curve; any extra are generated (x14.5 cost, x8 output). */
+   The first 20 follow Cookie Clicker's curve; any extra are generated (x14.5 cost, x8 output). A caller's tier is its position in CALLERS, so moving a line moves its price. */
 const COSTS = [15,100,1100,12e3,13e4,14e5,2e7,33e7,51e8,75e9,1e12,14e12,17e13,21e14,26e15,31e16,71e18,12e21,19e23,54e25];
 const CPS   = [.1,1,8,47,260,1400,7800,44e3,26e4,16e5,1e7,65e6,43e7,29e8,21e9,15e10,11e11,83e11,64e12,51e13];
 while (COSTS.length < CALLERS.length) { COSTS.push(COSTS[COSTS.length-1]*14.5); CPS.push(CPS[CPS.length-1]*8); }
@@ -180,7 +180,7 @@ const RNG_BADGES = [
    The effect keys are explained in FX_TEXT; game.js reads them with fx("key"). */
 const TREE_COST = [1,2,4,8,16,32,64,128];   // Legacy points per tier
 const FX_TEXT = {
- spd:v=>`Call time passes ${Math.round(v*100)}% faster`, grace:v=>`+${v}s of AFK grace before the connection starts draining`,
+ spd:v=>`Call time passes ${Math.round(v*100)}% faster`,
  drain:v=>`Connection drains ${Math.round(-v*100)}% slower`, heal:v=>`Hey, look! restores ${v} extra stability`,
  revive:()=>`Once per call, a dropped connection revives at 50% instead of ending the call`,
  cps:v=>`+${Math.round(v*100)}% commitment from all callers`, click:v=>`Hey, look! is ${Math.round(v*100)}% stronger`,
@@ -194,7 +194,7 @@ const FX_TEXT = {
 };
 const BRANCHES = [
  {name:"Time",icon:"⏳",nodes:[["Faster Dial-Up","spd",.1],["Fiber Optic","spd",.1],["Overclocked Router","spd",.15],["Time Dilation Field","spd",.15],["Chrono Cables","spd",.2],["Temporal Headset","spd",.25],["Hourglass Heart","spd",.3],["Eternal Midnight","spd",.5]]},
- {name:"Stability",icon:"📶",nodes:[["Long Leash","grace",90],["Sturdy Cables","drain",-.1],["Backup Router","grace",120],["Mortimer’s Patience","drain",-.1],["Bagel Break","heal",3],["Fiber Backbone","grace",180],["Call Insurance","drain",-.15],["The Unending Call","revive",1]]},
+ {name:"Stability",icon:"📶",nodes:[["Long Leash","heal",1],["Sturdy Cables","drain",-.1],["Backup Router","heal",2],["Mortimer’s Patience","drain",-.1],["Bagel Break","heal",3],["Fiber Backbone","heal",2],["Call Insurance","drain",-.15],["The Unending Call","revive",1]]},
  {name:"Income",icon:"💰",nodes:[["Bagel Budget","cps",.1],["Cream Cheese Fund","cps",.1],["Sponsorship Deal","cps",.15],["Utensils Minus Contract","cps",.15],["Merch Table","cps",.2],["World Tour","cps",.25],["Streaming Rights","cps",.3],["Commit-onomy","cps",.5]]},
  {name:"Clicking",icon:"👆",nodes:[["Warm-Up Fingers","click",.5],["Ergonomic Mouse","click",.5],["Hey, Look Reflexes","click",1],["Drumroll","click",1],["Double-Click Dojo","click",2],["Carpal Tunnel Cure","click",3],["Mouse of Legend","click",5],["The Look","click",10]]},
  {name:"Luck",icon:"🍀",nodes:[["Bagel Radar","gbf",.2],["Slow-Motion Bagels","gbd",4],["Frenzy Fuel","frz",3],["Counterfeit Detector","wrath",-.3],["Bagel Bonanza","gbf",.3],["Sticky Bagels","gbd",6],["Mega Frenzy","frz",5],["Golden Era","lucky",2]]},
@@ -210,7 +210,7 @@ const TIPS = {
  commit:"Commitment is the money of this game. Callers and clicking earn it. You spend it on callers and upgrades.",
  cps:"Commitment per second, from all your callers combined, with every bonus included.",
  click:"How much commitment one Hey, look! gives. Click upgrades and Legacy make it stronger. Autoclickers are detected and punished!",
- stab:"Connection stability. Stay active and it refills. If you go idle past the grace period it drains, and at zero the call ends. Callers do NOT keep it up for you.",
+ stab:"Connection stability. It is always draining, and every Hey, look! refills some, so just keep clicking and it holds. The longer the call lasts, the faster it drains, and at zero the call ends. Callers do NOT keep it up for you.",
  speed:"How fast call time passes. The day counter drives reels, milestones and difficulty. Time upgrades and Legacy speed it up.",
  callers:"Callers make commitment every second. Each one you buy costs 15% more than the last. Upgrades appear as you own more of them.",
  upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets double Hey, look!. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
@@ -227,6 +227,5 @@ const TIPS = {
  real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
  playtime:"Time this page has been open and active.",
  progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
- events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever.",
- afk:"AFK means away from keyboard. You have a grace period of doing nothing before the connection starts to drain."
+ events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever."
 };

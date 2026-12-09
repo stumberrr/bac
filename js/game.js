@@ -8,11 +8,13 @@
 const $ = id => document.getElementById(id);
 
 /* ---------- Small helpers ---------- */
-const SUFFIX = ["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc"];
+const SUFFIX = ["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc","UDc","DDc","TDc","QaDc","QiDc","SxDc","SpDc","OcDc","NoDc"];
 function nf(n){                                   // 1234567 -> "1.23M"
-  if (n < 1e3) return n < 10 ? (Math.round(n*10)/10)+"" : Math.floor(n)+"";
-  let i = 0; while (n >= 1e3 && i < SUFFIX.length-1) { n /= 1e3; i++; }
-  return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + SUFFIX[i];
+  if (!(n >= 1e3)) return n < 10 ? (Math.round(n*10)/10)+"" : Math.floor(n)+"";
+  const last = SUFFIX.length-1, f = m => m.toFixed(m < 10 ? 2 : m < 100 ? 1 : 0), div = i => Number("1e"+3*i);
+  let i = Math.min(last, Math.floor(Math.log10(n)/3)), m = n/div(i);
+  if (+f(m) >= 1000 && i < last) { i++; m = n/div(i); }           // 999.9999 rounds up to the next name
+  return f(m) + SUFFIX[i];
 }
 const pad2 = n => String(Math.floor(n)).padStart(2,"0");
 const dur = s => `${Math.floor(s/DAY)}d ${Math.floor(s%DAY/3600)}h ${Math.floor(s%3600/60)}m ${Math.floor(s%60)}s`;
@@ -32,6 +34,7 @@ function newSave(){ return {
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
+  bq:1,                                    // how many callers one buy click gets (1, 10 or 100)
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
@@ -68,6 +71,8 @@ const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + .02*S.bossW) * (1 
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
+const bq = () => [1,10,100].includes(S.bq) ? S.bq : 1;
+const costN = (i,q) => { let t = 0; for (let k=0;k<q;k++) t += Math.ceil(COSTS[i] * COST_GROWTH**(S.own[i]+k) * Math.max(.35, 1 + fx("cost"))); return t; };   // total price of the next q callers
 const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
@@ -98,7 +103,7 @@ const upUnlocked = u => u.k==="b" ? S.own[u.i]>=u.need : u.k==="c" ? S.clicks>=u
 const ACH = [];
 const A = (cat,id,name,d,f) => ACH.push({cat,id,name,d,f});
 CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+" ×"+n,`Own ${n} ${c.name}${n>1?" at once":""}.`,()=>S.own[i]>=n)));
-[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33].forEach(n=>A("Commitment","t"+n,"Earned "+nf(n),`Earn ${nf(n)} commitment in total, across all calls.`,()=>S.allTot>=n));
+[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33,1e36,1e39].forEach(n=>A("Commitment","t"+n,"Earned "+nf(n),`Earn ${nf(n)} commitment in total, across all calls.`,()=>S.allTot>=n));
 [100,1e3,1e4,1e5].forEach(n=>A("Clicking","k"+n,nf(n)+" Hey, looks",`Click Hey, look! ${nf(n)} times by hand.`,()=>S.clicks>=n));
 [1,7,30,100,200,246,365,730,1000,1485].forEach(n=>A("Call length","d"+n,n+"-day call",`Keep one in-game call going for ${n} day${n>1?"s":""} without it ending.`,()=>S.best>=n*DAY));
 [25,50,75,100].forEach(p=>A("Upgrades","up"+p,p+"% of upgrades",`Own ${p}% of all ${UP.length} upgrades.`,()=>S.up.length>=Math.ceil(UP.length*p/100)));
@@ -152,7 +157,7 @@ function heyClick(e){
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const c = cost(i); if (!(S.commit >= c)) return; S.commit -= c; S.own[i]++; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i,q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
 function buyNode(id){ const [b,t] = id.split(".").map(Number); if (S.tree[id] || !treeOK(b,t) || legFree() < TREE_COST[t]) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 
@@ -237,8 +242,7 @@ function tick(){
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else if ((now-lastAct)/1e3 < AFK_GRACE + fx("grace")) addStab(ACTIVE_REGEN*dt);
-  else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);
+  } else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;

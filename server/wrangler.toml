@@ -4,7 +4,7 @@ compatibility_date = "2026-01-01"
 
 [vars]
 # Must match DATA_VERSION in js/config.js. If you wipe everyone by bumping it, bump this too and redeploy.
-DATA_VERSION = "4"
+DATA_VERSION = "6"
 # Your GitHub Pages address, no trailing slash and no path. Example: https://yourname.github.io
 SITE_ORIGIN = "https://stumberrr.github.io"
 # Where players land after logging in (the game's page). Example: https://yourname.github.io/bac-game/

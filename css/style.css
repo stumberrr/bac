@@ -99,3 +99,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .pf{display:flex;align-items:center;justify-content:center;gap:10px;font-size:20px;font-weight:800;margin:12px 0}
 .cw .tabs{flex-wrap:wrap;overflow:visible}
 .lbr .nm a{text-decoration:none}.lbr .nm a:hover{text-decoration:underline}
+
+.bq{display:flex;align-items:center;gap:6px;margin-bottom:4px}.bq span{font-weight:800;font-size:13px;color:var(--muted);margin-right:2px}
+.bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,#000,#2a2ad0);color:#fff}
+
+.item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:brightness(0)}.item.lock b{color:var(--muted)}

@@ -4,7 +4,7 @@
    Val's RNGdle card, hover tips, the Stats popup, light/dark theme.
    ========================================================================== */
 const touchy = matchMedia("(hover:none)").matches;       // true on phones and tablets
-let upKey = "", achN = -1, tcol = -1, selU = null, selN = null, botT = 0, statsTab = "stats", lastLogo = "", lastFit = "";
+let upKey = "", achK = "", achN = -1, tcol = -1, selU = null, selN = null, botT = 0, statsTab = "stats", lastLogo = "", lastFit = "";
 
 /* ---------- Pop-ups, toasts, floating numbers ---------- */
 function toast(m){ const e=$("toast"); e.textContent=m; e.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove("show"),3200); }
@@ -50,6 +50,12 @@ function build(){
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
   renderRng();
 }
+const unlockedN = () => { let n = 0; while (n < CALLERS.length && (n === 0 || S.own[n] > 0 || S.allTot >= COSTS[n]*.3)) n++; return n; };   // how many callers you have met
+const ACHM = Object.fromEntries(ACH.map(a=>[a.id,a]));
+function achNames(un){                          // achievements for callers you haven't met yet show ??? until you do
+  document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), hide = m && +m[1] >= un && !S.ach.includes(a.id);
+    e.querySelector("span").textContent = hide ? "???" : a.name; e.querySelector("small").textContent = hide ? "Meet this caller to find out." : a.d; });
+}
 function tiles(){ $("tiles").innerHTML = CALLERS.map((c,i)=>S.own[i]?`<span class="tile" title="${c.name}">${pw(i,32)}<b>${S.own[i]}</b></span>`:"").join(""); }
 
 /* ---------- Val's RNGdle tab ---------- */
@@ -73,9 +79,17 @@ function ui(){
   $("clock").textContent = dur(S.secs);
   $("sub2").innerHTML = `<span data-tip="commit">Commitment</span> <b>${nf(S.commit)}</b> · <span data-tip="cps">+${nf(cps())}/s</span><br><span data-tip="click">Hey, look! +${nf(clickV())}</span> · <span data-tip="speed">speed ${(speed()/CALL_SPEED).toFixed(2)}x</span>`;
   $("stab").style.width = Math.max(0,stab)+"%"; $("stab").style.backgroundPosition = (100-stab)+"% 0"; $("stabbar").classList.toggle("ice", frozen());
-  const afk = (Date.now()-lastAct)/1e3, gr = AFK_GRACE + fx("grace");
-  $("afk").textContent = frozen() ? "❄️ Winter is coming… the call is frozen." : afk<45 ? "" : afk<gr ? `Idle ${Math.floor(afk/60)}:${pad2(afk%60)} · the call holds for ${Math.ceil((gr-afk)/60)} more min` : "⚠ Connection draining! Do something to reconnect.";
-  document.querySelectorAll("#shop [data-b]").forEach(b=>{ const i=+b.dataset.b, c=cost(i); b.disabled = S.commit<c; b.querySelector("em").textContent = `${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`; });
+  $("afk").textContent = frozen() ? "❄️ Winter is coming… the call is frozen." : stab < 30 ? "⚠️ Connection dropping! Hey, look! to steady it." : "";
+  const q = bq(); document.querySelectorAll("#bq [data-q]").forEach(b=>b.classList.toggle("on", +b.dataset.q === q));
+  const un = unlockedN();                      // callers shown normally; the next one is a "???" row; the rest stay hidden
+  document.querySelectorAll("#shop [data-b]").forEach(b=>{
+    const i=+b.dataset.b, lock = i === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em");
+    b.hidden = i > un; b.classList.toggle("lock", lock);
+    if (lock) { nm.textContent = "???"; ds.textContent = "Keep earning to meet the next caller."; em.textContent = "???"; b.disabled = true; return; }
+    const c = costN(i,q); nm.textContent = CALLERS[i].name; ds.textContent = CALLERS[i].desc; b.disabled = !(S.commit>=c);
+    em.textContent = `${q>1?"×"+q+" · ":""}${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`;
+  });
+  const ak = S.ach.length + "|" + un; if (ak !== achK) { achK = ak; achNames(un); }
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
@@ -144,6 +158,7 @@ $("sclose").onclick = () => $("stats").classList.remove("show");
 
 /* ---------- Clicks and taps ---------- */
 $("hey").onclick = heyClick;
+$("bq").onclick = e => { const b = e.target.closest("[data-q]"); if (b) { S.bq = +b.dataset.q; save(); ui(); } };
 $("pre").onclick = () => { const b = $("pre"); if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again to confirm"; setTimeout(()=>{ b.dataset.c = ""; b.textContent = "New call at midnight"; },2500); return; } b.dataset.c = ""; b.textContent = "New call at midnight"; ascend(); };
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;

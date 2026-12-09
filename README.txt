@@ -22,12 +22,13 @@ EDITING THE GAME (no coding experience needed for most things)
 
 COMMON EDITS
   * Change a caller's description:   config.js, find the caller in CALLERS, edit desc:"..."
-  * Add a caller:                    add a line to CALLERS, add numbers to COSTS and CPS, add img/callers/<img>.png
-  * Make progress faster or slower:  config.js section 2 (CALL_SPEED, COST_GROWTH, AFK_GRACE ...)
+  * Add a caller:                    add a line to CALLERS, add numbers to COSTS and CPS, add img/callers/<img>.png.
+                                     A caller's tier (price) is its position in the list: move the line to move the tier.
+  * Make progress faster or slower:  config.js section 2 (CALL_SPEED, COST_GROWTH, DRAIN_BASE ...)
   * Add an RNGdle badge:             config.js, RNG_BADGES (copy a line and change the test)
   * Add a story mini event:          config.js, STORY_EVENTS
-  * WIPE EVERYONE'S SAVES:           add 1 to DATA_VERSION at the top of config.js. Old saves and old
-                                     backup files then stop working automatically.
+  * WIPE EVERYONE'S SAVES:           add 1 to DATA_VERSION at the top of config.js. Old saves then stop
+                                     working automatically. Bump DATA_VERSION in server/wrangler.toml too.
 Tip: after editing, refresh the page (Ctrl+F5). If something breaks, press F12 and look at the Console
 for a red error message; it names the file and line.
 
