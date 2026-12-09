@@ -72,7 +72,18 @@ function achNames(un){                          // achievements for callers you 
   document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), hide = m && +m[1] >= un && !S.ach.includes(a.id);
     e.querySelector("span").textContent = hide ? "???" : a.name; e.querySelector("small").textContent = hide ? "Meet this caller to find out." : a.d; });
 }
-function tiles(){ $("tiles").innerHTML = CALLERS.map((c,i)=>S.own[i]?`<span class="tile" title="${c.name}">${pw(i,32)}<b>${S.own[i]}</b></span>`:"").join(""); }
+/* The row of caller sprites is kept in place and only the counts change. Rebuilding it on every purchase reloaded every image, which made the sprites blank out and the page stutter. */
+const tileEl = [];
+function tiles(){
+  const box = $("tiles");
+  CALLERS.forEach((c,i)=>{
+    const n = S.own[i]|0; let el = tileEl[i];
+    if (!n) { if (el && el.parentNode === box) el.remove(); return; }
+    if (!el) { const d = document.createElement("div"); d.innerHTML = `<span class="tile" title="${c.name}">${pw(i,32)}<b></b></span>`; el = tileEl[i] = d.firstChild; }
+    if (el.parentNode !== box) { let nx = null; for (let j=i+1;j<CALLERS.length && !nx;j++) if (tileEl[j] && tileEl[j].parentNode === box) nx = tileEl[j]; box.insertBefore(el, nx); }   // keep the callers in order
+    const b = el.lastChild; if (b.__t !== n) { b.__t = n; b.textContent = n; }
+  });
+}
 
 /* ---------- Val's RNGdle tab ---------- */
 const bigNum = n => n.toLocaleString();
