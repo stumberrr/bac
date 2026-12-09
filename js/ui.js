@@ -17,11 +17,11 @@ function botShow(){ $("botb").hidden=false; clearTimeout(botT); botT=setTimeout(
    Tries img/callers/<name>.png, then .svg, then just the letters.            */
 function imgFb(i){ if(!i.dataset.t){ i.dataset.t=1; i.src=i.src.replace(/\.png(\?.*)?$/,".svg"); } else i.style.display="none"; }
 /* ---------- Legacy: how far away is the next point? ----------
-   Legacy in total = cube root of (lifetime commitment / PRESTIGE_DIVISOR), so point N needs N^3 x PRESTIGE_DIVISOR earned in total. */
+   Legacy gained = cube root of (commitment earned THIS call / PRESTIGE_DIVISOR), so point N needs N^3 x PRESTIGE_DIVISOR earned in one call. */
 function legNext(){
-  const have = S.leg + legGain(), at = (have+1)**3*PRESTIGE_DIVISOR, from = have**3*PRESTIGE_DIVISOR;
-  const need = Math.max(0, at-S.allTot), rate = cps();
-  return {at, need, pct: Math.max(0, Math.min(100, (S.allTot-from)/(at-from)*100)), eta: rate > 0 ? need/rate : Infinity};
+  const have = legGain(), at = (have+1)**3*PRESTIGE_DIVISOR, from = have**3*PRESTIGE_DIVISOR;
+  const need = Math.max(0, at-S.tot), rate = cps();
+  return {at, need, pct: Math.max(0, Math.min(100, (S.tot-from)/(at-from)*100)), eta: rate > 0 ? need/rate : Infinity};
 }
 function etaStr(sec){          // real seconds -> "about 2h 15m"
   if (!isFinite(sec)) return "once you start earning";
@@ -106,7 +106,7 @@ function ui(){
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
   if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; }
-  const L = legNext(); $("legt").innerHTML = `New call now: <b>+${legGain()} Legacy</b> (each +1% income). Resets callers, upgrades and commitment; keeps story, achievements, Val’s badges and the tree. Legacy: <b>${S.leg}</b> (${legFree()} to spend).<br>Legacy comes from everything you have ever earned (not just this call). Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`;
+  const L = legNext(); $("legt").innerHTML = `New call now: <b>+${legGain()} Legacy</b> (each +1% income). Resets callers, upgrades and commitment; keeps story, achievements, Val’s badges and the tree. Legacy: <b>${S.leg}</b> (${legFree()} to spend).<br>Next point at <b>${nf(L.at)}</b> earned this call: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`;
   $("pre").disabled = legGain() < 1;
   if ($("tree").classList.contains("show")) $("tleg").textContent = legFree()+" Legacy to spend";
   if ($("stats").classList.contains("show")) statsRender();
@@ -151,7 +151,7 @@ function statsHTML(){
     ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",Object.keys(S.evDone).length+"/"+STORY_EVENTS.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
     ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+S.ach.length*(.01+fx("achb"))),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(.01+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+.02*S.bossW),"boss")}${Row("Story events",bonus(1+.01*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
-    ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in",etaStr(legNext().eta))}
+    ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in (this call)",etaStr(legNext().eta))}
     ${Head("Val’s RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
   if (statsTab === "progress") { const c = completion(), all = Math.floor(c.reduce((a,x)=>a+Math.min(1,x[1]/x[2]),0)/c.length*100);
     return `<div class="bigp" data-tip="progress"><b>${all}%</b><span>overall completion</span></div>` + c.map(x=>Prog(x[0],x[1],x[2],x[3])).join("") + `<p class="small">Earning every achievement means you’ve maxed out the whole game.</p>`; }

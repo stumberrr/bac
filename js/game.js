@@ -80,7 +80,7 @@ const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // giv
 const calm = () => !boss && !catchC && !ev && !pickOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
 const legSpent = () => { let s=0; BRANCHES.forEach((B,b)=>B.nodes.forEach((n,t)=>{ if (S.tree[b+"."+t]) s += TREE_COST[t]; })); return s; };
 const legFree = () => S.leg - legSpent();
-const legGain = () => Math.max(0, Math.floor(Math.cbrt(S.allTot / PRESTIGE_DIVISOR)) - S.leg);   // lifetime-based: waiting longer pays more, restarting early does not
+const legGain = () => Math.floor(Math.cbrt(S.tot / PRESTIGE_DIVISOR));   // Legacy = cube root of what you earned THIS call
 const treeOK = (b,t) => (t===0 || S.tree[b+"."+(t-1)]) && (t<3 || S.tree[((b+1)%BRANCHES.length)+"."+(t-2)]);
 const realMs = () => Date.now() - REAL_START;
 const realDays = () => realMs() / 864e5;

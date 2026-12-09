@@ -30,7 +30,7 @@ const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has laste
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
-const PRESTIGE_DIVISOR = 1e13;   // Legacy points in total = cube root of (ALL commitment you have ever earned / this number)
+const PRESTIGE_DIVISOR = 2e8;    // Legacy points = cube root of (commitment earned THIS call / this number). Point N needs N^3 x this much in one call.
 const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
 const BOSS_HP_MAX = 120;         // Timrek never needs more clicks than this, so late fights stay beatable by hand
 const BLESSED_CHANCE = 0.07;     // chance that a counterfeit (red) bagel is secretly BLESSED: looks identical, hugely good
