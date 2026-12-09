@@ -33,6 +33,7 @@ function newSave(){ return {
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
+  bq:1,                                    // buy amount for callers: 1, 10 or 100
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
   theme:"", vol:8, mute:0, cvol:60 }; }
@@ -68,6 +69,9 @@ const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + .02*S.bossW) * (1 
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
+const bq = () => (S.bq === 10 || S.bq === 100) ? S.bq : 1;                       // current buy amount (x1 / x10 / x100)
+const costN = (i, q) => { const k = COSTS[i] * Math.max(.35, 1 + fx("cost")) * COST_GROWTH**S.own[i];   // price of the next q callers in one go
+  return q <= 1 ? cost(i) : Math.ceil(k * (COST_GROWTH**q - 1) / (COST_GROWTH - 1)); };
 const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
@@ -204,7 +208,7 @@ function heyClick(e){
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const c = cost(i); if (!(S.commit >= c)) return; S.commit -= c; S.own[i]++; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
 function buyNode(id){ const [b,t] = id.split(".").map(Number); if (S.tree[id] || !treeOK(b,t) || legFree() < TREE_COST[t]) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 
@@ -289,8 +293,7 @@ function tick(){
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else if ((now-lastAct)/1e3 < AFK_GRACE + fx("grace")) addStab(ACTIVE_REGEN*dt);
-  else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);
+  } else addStab(-(DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;
