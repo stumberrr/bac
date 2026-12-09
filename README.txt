@@ -42,3 +42,9 @@ BALANCE CHANGES (December 2026)
 - Rare blessed bagel: about 7% of red counterfeit bagels are secretly blessed. They look identical. Clicking one
   restores the connection, adds a call day, gives a 90s income frenzy, a 30s click frenzy and a big commitment payout.
   The rest are still counterfeit. There is a new achievement for finding one.
+
+LEGACY REWORK (this update)
+- Legacy is now a big web (93 nodes, 321 Legacy to buy everything) spent from the Legacy tab. Layout, costs and effects live in js/config.js, section 11.
+- Points come from LIFETIME earnings: floor(0.061 * log10(allTot / 1e10)^3). Restarting cannot farm them. Each point is +0.5% income whether spent or not.
+- Reel rewatching no longer pays anything.
+- js/migrate.js rebalances every old (save layout 1) save once: squashes lifetime totals on a log scale (leaderboard order stays), sets back callers/upgrades by how much the old Legacy helped, resets Legacy to what lifetime earnings are worth plus a beta bonus (max 25), and removes only the achievements that setback took away. server/src/migrate.js MUST stay identical to js/migrate.js.

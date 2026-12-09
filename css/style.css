@@ -104,3 +104,36 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,#000,#2a2ad0);color:#fff}
 
 .item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:brightness(0)}.item.lock b{color:var(--muted)}
+
+/* ---------- Legacy web (the colors follow the call-day gradient: --g1 / --g2 change every 100 days) ---------- */
+#tree{background:radial-gradient(1200px 800px at 50% 45%,color-mix(in srgb,var(--g2) 55%,transparent),transparent 70%),linear-gradient(160deg,var(--g1),color-mix(in srgb,var(--g2) 70%,#000) 85%);transition:background .6s}
+.tweb{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;background-image:radial-gradient(1.2px 1.2px at 12% 22%,#fff9,transparent),radial-gradient(1px 1px at 33% 71%,#fff7,transparent),radial-gradient(1.4px 1.4px at 58% 14%,#fffa,transparent),radial-gradient(1px 1px at 79% 63%,#fff8,transparent),radial-gradient(1.2px 1.2px at 91% 31%,#fff9,transparent),radial-gradient(1px 1px at 46% 88%,#fff7,transparent);background-size:340px 340px}
+.tweb:active{cursor:grabbing}#tsvg{width:100%;height:100%;display:block}
+.tzoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}.tzoom button{width:42px;height:42px;padding:0;font-size:20px;background:#0008;color:var(--gt);backdrop-filter:blur(6px)}
+.thint{position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--gt);opacity:.65;pointer-events:none}
+.le{stroke:var(--gt);stroke-opacity:.22;stroke-width:3;stroke-linecap:round}.le.can{stroke-opacity:.55;stroke-dasharray:2 7}.le.own{stroke:var(--warn);stroke-opacity:.95;stroke-width:4;filter:drop-shadow(0 0 5px var(--warn))}
+.arm{fill:var(--gt);fill-opacity:.55;font:800 22px var(--cs);text-anchor:middle;pointer-events:none}
+.nd{cursor:pointer}.nd .body{fill:#0b0d1acc;stroke:var(--gt);stroke-opacity:.35;stroke-width:3}.nd .halo{fill:none;stroke:none}
+.nd .em{text-anchor:middle;font-family:system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif}
+.nd .nm,.nd .cs{text-anchor:middle;fill:var(--gt);font:700 13px Nunito,system-ui,sans-serif;pointer-events:none;paint-order:stroke;stroke:#000a;stroke-width:3px}.nd .cs{font-size:12px;fill-opacity:.75}
+.tweb.far .nm,.tweb.far .cs{display:none}
+.nd.lock .body{stroke-opacity:.15;fill:#0b0d1a99}.nd.lock .em{opacity:.35;filter:grayscale(1)}.nd.lock .nm,.nd.lock .cs{fill-opacity:.4}
+.nd.can .body{stroke:var(--gt);stroke-opacity:.9;stroke-dasharray:5 5}.nd.can .em{opacity:.85}
+.nd.can.buy .body{stroke:var(--ok);stroke-opacity:1;stroke-dasharray:none;stroke-width:4}.nd.can.buy .halo{stroke:var(--ok);stroke-opacity:.35;stroke-width:6;animation:nodepulse 1.6s ease-in-out infinite}
+.nd.own .body{fill:color-mix(in srgb,var(--warn) 38%,#0b0d1a);stroke:var(--warn);stroke-opacity:1;stroke-width:4}.nd.own .halo{stroke:var(--warn);stroke-opacity:.35;stroke-width:8}
+.nd.cap .body,.nd.hub .body{stroke-width:5}.nd.cap:not(.lock) .halo{stroke:var(--warn);stroke-opacity:.25;stroke-width:10}
+.nd.sel .halo{stroke:#fff;stroke-opacity:.9;stroke-width:4;animation:none}
+@keyframes nodepulse{50%{stroke-opacity:.12;stroke-width:12}}
+.tiw{display:flex;gap:12px;align-items:center}.tie{font-size:38px;line-height:1}.tit{flex:1;min-width:0}.tiw .big{flex:none}
+#trefund{font-size:13px}
+@media(max-width:600px){.th #trefund{order:3;flex:1 1 100%}.tie{font-size:30px}}
+
+/* fog of war: unseen nodes are "?" ghosts, brand-new nodes pop in */
+.le.fog{stroke-opacity:.18;stroke-dasharray:3 9;stroke-width:2}
+.arm.dim{fill-opacity:.25}
+.nd.fogged{cursor:help}.nd.fogged .body{fill:#0b0d1a66;stroke:var(--gt);stroke-opacity:.25;stroke-dasharray:3 6;stroke-width:3}
+.nd.fogged .em{opacity:.5;font-weight:800;animation:fogbob 2.8s ease-in-out infinite}.nd.fogged .halo{stroke:var(--gt);stroke-opacity:.12;stroke-width:8;animation:nodepulse 3s ease-in-out infinite}
+@keyframes fogbob{50%{opacity:.2}}
+.nd.fresh{animation:ndin 1s ease-out both}
+@keyframes ndin{0%{opacity:0}40%{opacity:1;filter:drop-shadow(0 0 14px #fff)}100%{opacity:1}}
+.nd.fogged .em{fill:var(--gt);font-weight:900;font-family:Nunito,system-ui,sans-serif;opacity:.7}

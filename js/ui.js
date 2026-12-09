@@ -17,11 +17,11 @@ function botShow(){ $("botb").hidden=false; clearTimeout(botT); botT=setTimeout(
    Tries img/callers/<name>.png, then .svg, then just the letters.            */
 function imgFb(i){ if(!i.dataset.t){ i.dataset.t=1; i.src=i.src.replace(/\.png(\?.*)?$/,".svg"); } else i.style.display="none"; }
 /* ---------- Legacy: how far away is the next point? ----------
-   Legacy gained = cube root of (commitment earned THIS call / PRESTIGE_DIVISOR), so point N needs N^3 x PRESTIGE_DIVISOR earned in one call. */
+   Points come from LIFETIME earnings (see config.js section 11), so this looks at everything you have ever earned. */
 function legNext(){
-  const have = legGain(), at = (have+1)**3*PRESTIGE_DIVISOR, from = have**3*PRESTIGE_DIVISOR;
-  const need = Math.max(0, at-S.tot), rate = cps();
-  return {at, need, pct: Math.max(0, Math.min(100, (S.tot-from)/(at-from)*100)), eta: rate > 0 ? need/rate : Infinity};
+  const have = legFor(S.allTot), at = legAt(have+1), from = legAt(have);
+  const need = Math.max(0, at-S.allTot), rate = cps(), lo = Math.log10(from), hi = Math.log10(at);
+  return {at, need, pct: Math.max(0, Math.min(100, (Math.log10(Math.max(1,S.allTot))-lo)/(hi-lo)*100)), eta: rate > 0 ? need/rate : Infinity};
 }
 function etaStr(sec){          // real seconds -> "about 2h 15m"
   if (!isFinite(sec)) return "once you start earning";
@@ -106,22 +106,67 @@ function ui(){
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
   if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; }
-  const L = legNext(); $("legt").innerHTML = `New call now: <b>+${legGain()} Legacy</b> (each +1% income). Resets callers, upgrades and commitment; keeps story, achievements, Val’s badges and the tree. Legacy: <b>${S.leg}</b> (${legFree()} to spend).<br>Next point at <b>${nf(L.at)}</b> earned this call: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`;
+  const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
+  $("legt").innerHTML = `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`;
   $("pre").disabled = legGain() < 1;
-  if ($("tree").classList.contains("show")) $("tleg").textContent = legFree()+" Legacy to spend";
+  if ($("tree").classList.contains("show")) treeHead();
   if ($("stats").classList.contains("show")) statsRender();
 }
 function upInfo(id){ const u = UPM[id]; if (u) $("upi").innerHTML = `<b>${u.name}</b> · ${nf(u.cost)} commitment${touchy?" · tap again to buy":""}<br>${u.d} <i>${u.f}</i>`; }
 
-/* ---------- Legacy tree ---------- */
+/* ---------- Legacy web (pan with a drag, zoom with a pinch or the mouse wheel) ---------- */
+const LV = {x:0, y:0, k:.6, ready:false, drag:null, pts:new Map(), seen:null};
+const NS = "http://www.w3.org/2000/svg", NR = {hub:34, main:27, side:24, bridge:22, cap:33};
+function treeHead(){ const lb = S.leg*(LEG_POINT_BONUS+fx("legb")); $("tleg").innerHTML = `<b>${legFree()}</b> to spend · ${S.leg} total · +${(lb*100).toFixed(1)}% income`; $("trefund").disabled = !!S.respec || !Object.keys(S.tree).length; $("trefund").textContent = S.respec ? "↺ Refund used this call" : "↺ Refund all (free once per call)"; }
+function treeApply(){ $("tg").setAttribute("transform", `translate(${LV.x} ${LV.y}) scale(${LV.k})`); $("tweb").classList.toggle("far", LV.k < .45); }
+function treeFit(){ const r = $("tweb").getBoundingClientRect(); const ext = Math.max(...LEG_NODES.map(n => Math.max(Math.abs(n.x), Math.abs(n.y)))) + 120; LV.k = Math.max(.12, Math.min(1.1, Math.min(r.width, r.height)/(2*ext))); LV.x = r.width/2; LV.y = r.height/2; treeApply(); }
+function treeZoom(f, cx, cy){ const r = $("tweb").getBoundingClientRect(); cx = cx == null ? r.width/2 : cx - r.left; cy = cy == null ? r.height/2 : cy - r.top;
+  const k = Math.max(.18, Math.min(2.2, LV.k*f)); LV.x = cx - (cx-LV.x)*k/LV.k; LV.y = cy - (cy-LV.y)*k/LV.k; LV.k = k; treeApply(); }
+function nodeState(n){ return S.tree[n.id] ? "own" : treeOK(n.id) ? (legFree() >= n.cost ? "can buy" : "can") : "lock"; }
+/* Fog of war: you see a node once you own a neighbour. Nodes one step further show only as "?", everything beyond is hidden. */
+function nodeSeen(n){ return !!S.tree[n.id] || !n.req.length || n.req.some(r => S.tree[r]); }
+function nodeFog(n){ return !nodeSeen(n) && n.req.some(r => nodeSeen(LEG_BY_ID[r])); }
 function treeRender(){
-  $("tleg").textContent = legFree()+" Legacy to spend";
-  $("tb").innerHTML = BRANCHES.map((B,b)=>`<div class="tr"><div class="tt">${B.icon} ${B.name}</div>${B.nodes.map((n,t)=>{ const id=b+"."+t, own=S.tree[id], can=!own&&treeOK(b,t); return `<button class="tn ${own?"own":can?"can":"lock"}${selN===id?" sel":""}" data-n="${id}" aria-label="${n[0]}"><b>${B.icon}</b><small>${TREE_COST[t]}</small></button>`; }).join("")}</div>`).join("");
+  treeHead();
+  const el = (t, a) => { const e = document.createElementNS(NS, t); Object.keys(a||{}).forEach(k => e.setAttribute(k, a[k])); return e; };
+  const g = $("tg"); g.textContent = "";
+  const lines = el("g"), arms = el("g"), nodes = el("g"); g.append(lines, arms, nodes);
+  const seen = new Set(), fog = new Set(); LEG_NODES.forEach(n => { if (nodeSeen(n)) seen.add(n.id); else if (nodeFog(n)) fog.add(n.id); });
+  const first = !LV.seen, old = LV.seen || new Set(); LV.seen = new Set([...seen, ...fog]);
+  LEG_NODES.forEach(n => { if (!(seen.has(n.id) || fog.has(n.id))) return; n.req.forEach(rq => { if (!(seen.has(rq) || fog.has(rq))) return; const m = LEG_BY_ID[rq];
+    lines.append(el("line", {x1:m.x, y1:m.y, x2:n.x, y2:n.y, class:"le"+(fog.has(n.id) || fog.has(rq) ? " fog" : S.tree[n.id] && S.tree[rq] ? " own" : S.tree[rq] ? " can" : "")})); }); });
+  const NA = LEG_ARMS.length; LEG_ARMS.forEach((A,a) => { const ang = -Math.PI/2 + a*2*Math.PI/NA, r = 115+88*5+95, open = LEG_NODES.some(n => n.arm === A.name && seen.has(n.id)), t = el("text", {x:Math.cos(ang)*r, y:Math.sin(ang)*r, class:"arm"+(open ? "" : " dim")}); t.textContent = open ? A.icon+" "+A.name : "?"; arms.append(t); });
+  LEG_NODES.forEach(n => { const isFog = fog.has(n.id); if (!seen.has(n.id) && !isFog) return;
+    const st = isFog ? "fogged" : nodeState(n), R = NR[n.kind] || 26, fresh = !first && !old.has(n.id) ? " fresh" : "";
+    const c = el("g", {class:"nd "+n.kind+" "+st+(selN === n.id ? " sel" : "")+fresh, "data-n":n.id, transform:`translate(${n.x} ${n.y})`});
+    c.append(el("circle", {r:R+7, class:"halo"}), el("circle", {r:R, class:"body"}));
+    const em = el("text", {y:R*.34, class:"em", "font-size":Math.round(R*.95)}); em.textContent = isFog ? "?" : n.ic; c.append(em);
+    if (!isFog) { const nm = el("text", {y:R+16, class:"nm"}); nm.textContent = n.name; c.append(nm);
+      const cs = el("text", {y:R+31, class:"cs"}); cs.textContent = S.tree[n.id] ? "owned" : n.cost+" Legacy"; c.append(cs); }
+    nodes.append(c); });
 }
 function treeInfo(id){
-  const [b,t] = id.split(".").map(Number), n = BRANCHES[b].nodes[t], need = [];
-  if (t>0) need.push(BRANCHES[b].nodes[t-1][0]); if (t>=3) need.push(BRANCHES[(b+1)%BRANCHES.length].nodes[t-2][0]);
-  $("tinfo").innerHTML = `<b>${n[0]}</b> · ${TREE_COST[t]} Legacy${S.tree[id]?" · OWNED":""}<br>${FX_TEXT[n[1]](n[2])}<br><span class="small">Needs: ${need.join(" and ")||"nothing"}</span>`;
+  const n = LEG_BY_ID[id]; if (!n) { $("tinfo").textContent = "Tap a node to read what it does."; return; }
+  if (nodeFog(n)) { $("tinfo").innerHTML = `<div class="tiw"><div class="tie">?</div><div class="tit"><b>Unknown</b><br>Something is out there. Buy a node next to it to find out what.</div></div>`; return; }
+  const own = !!S.tree[id], names = n.req.map(r => LEG_BY_ID[r].name);
+  const need = !n.req.length ? "Nothing: this is where the web starts." : n.all ? "Both of: "+names.join(" and ") : names.length > 1 ? "Either of: "+names.join(" or ") : "Needs: "+names[0];
+  const can = treeOK(id), afford = legFree() >= n.cost;
+  const why = own ? "Owned." : !can ? "Locked. "+need : !afford ? `Not enough Legacy (${legFree()} of ${n.cost}).` : "";
+  $("tinfo").innerHTML = `<div class="tiw"><div class="tie">${n.ic}</div><div class="tit"><b>${n.name}</b> <span class="small">· ${n.arm || "Center"} · ${n.cost} Legacy</span><br>${FX_TEXT[n.key](n.amt)}<br><span class="small">${need}</span>${why ? `<br><span class="small" style="color:var(--warn)">${why}</span>` : ""}</div>${own ? "" : `<button class="big" data-buy="${id}" ${can && afford ? "" : "disabled"}>Buy · ${n.cost}</button>`}</div>`;
+}
+function treePointer(){
+  const web = $("tweb");
+  web.addEventListener("wheel", e => { e.preventDefault(); treeZoom(e.deltaY < 0 ? 1.12 : 1/1.12, e.clientX, e.clientY); }, {passive:false});
+  web.addEventListener("pointerdown", e => { if (e.target.closest(".tzoom")) return; LV.pts.set(e.pointerId, {x:e.clientX, y:e.clientY}); LV.drag = {sx:e.clientX, sy:e.clientY, ox:LV.x, oy:LV.y, moved:false, node:(e.target.closest("[data-n]")||{dataset:{}}).dataset.n, pd:null}; if (LV.pts.size === 2) { const [a,b] = [...LV.pts.values()]; LV.drag.pd = Math.hypot(a.x-b.x, a.y-b.y); LV.drag.moved = true; } });
+  web.addEventListener("pointermove", e => { if (!LV.pts.has(e.pointerId) || !LV.drag) return; LV.pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (LV.pts.size === 2) { const [a,b] = [...LV.pts.values()], d = Math.hypot(a.x-b.x, a.y-b.y); if (LV.drag.pd) treeZoom(d/LV.drag.pd, (a.x+b.x)/2, (a.y+b.y)/2); LV.drag.pd = d; LV.drag.sx = (a.x+b.x)/2; LV.drag.sy = (a.y+b.y)/2; LV.drag.ox = LV.x; LV.drag.oy = LV.y; return; }
+    const dx = e.clientX - LV.drag.sx, dy = e.clientY - LV.drag.sy;
+    if (!LV.drag.moved && Math.hypot(dx, dy) > 6) { LV.drag.moved = true; try { web.setPointerCapture(e.pointerId); } catch(_){} }
+    if (LV.drag.moved) { LV.x = LV.drag.ox + dx; LV.y = LV.drag.oy + dy; treeApply(); } });
+  const up = e => { const had = LV.pts.delete(e.pointerId); if (!had || !LV.drag) return; const d = LV.drag;
+    if (LV.pts.size === 0) { LV.drag = null; if (!d.moved && d.node) { selN = d.node; treeRender(); treeInfo(d.node); } }
+    else { const [r] = [...LV.pts.values()]; LV.drag = {sx:r.x, sy:r.y, ox:LV.x, oy:LV.y, moved:true, node:null, pd:null}; } };
+  web.addEventListener("pointerup", up); web.addEventListener("pointercancel", up);
 }
 
 /* ---------- Real call strip (header) ---------- */
@@ -137,7 +182,7 @@ function completion(){      // [label, have, total, tip] used by the Progress ta
   return [["Callers maxed (100 each)",CALLERS.reduce((a,c,i)=>a+Math.min(100,S.own[i]),0),CALLERS.length*100,"callers"],
     ["Upgrades",S.up.length,UP.length,"upgrades"],["Achievements",S.ach.length,ACH.length,"ach"],
     ["Reels unlocked",Math.max(0,Math.min(SEG.length,S.st-1)),SEG.length,"reels"],["Videos finished",S.done.length,3,"reels"],
-    ["Legacy tree nodes",Object.keys(S.tree).length,BRANCHES.length*8,"tree"],["RNGdle badges",Object.keys(S.rng.badges).length,RNG_BADGES.length,"val"],
+    ["Legacy tree nodes",Object.keys(S.tree).length,LEG_NODES.length,"tree"],["RNGdle badges",Object.keys(S.rng.badges).length,RNG_BADGES.length,"val"],
     ["Story events",Object.keys(S.evDone).length,STORY_EVENTS.length,"events"],["Longest call (to the record)",Math.min(S.best/DAY,WR_HOURS/24),WR_HOURS/24,"real"]];
 }
 function statsHTML(){
@@ -150,8 +195,8 @@ function statsHTML(){
     ${Head("Counters")}${Row("Hey, looks clicked",nf(S.clicks))}${Row("Golden bagels clicked",S.gold,"gold")}${Row("Winters survived",S.winters,"winter")}${Row("Longest freeze",clock(S.wlong),"winter")}
     ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",Object.keys(S.evDone).length+"/"+STORY_EVENTS.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
-    ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+S.ach.length*(.01+fx("achb"))),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(.01+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+.02*S.bossW),"boss")}${Row("Story events",bonus(1+.01*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
-    ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in (this call)",etaStr(legNext().eta))}
+    ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+S.ach.length*(.01+fx("achb"))),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(LEG_POINT_BONUS+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+(.02+fx("bossb"))*S.bossW),"boss")}${Row("Story events",bonus(1+(.01+fx("evw"))*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
+    ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in",etaStr(legNext().eta))}${Row("Lifetime needed for it",nf(legNext().at))}
     ${Head("Val’s RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
   if (statsTab === "progress") { const c = completion(), all = Math.floor(c.reduce((a,x)=>a+Math.min(1,x[1]/x[2]),0)/c.length*100);
     return `<div class="bigp" data-tip="progress"><b>${all}%</b><span>overall completion</span></div>` + c.map(x=>Prog(x[0],x[1],x[2],x[3])).join("") + `<p class="small">Earning every achievement means you’ve maxed out the whole game.</p>`; }
@@ -179,10 +224,27 @@ document.addEventListener("click", e => {
   if (b.id === "rollbtn") rngRoll("daily");
 });
 $("upg").onmouseover = $("upg").onfocusin = e => { const b = e.target.closest("[data-u]"); if (b) upInfo(b.dataset.u); };
-$("tb").onclick = e => { const bt = e.target.closest("[data-n]"); if (!bt) return; const id = bt.dataset.n; if (selN === id) buyNode(id); selN = id; treeRender(); treeInfo(id); ui(); };
-$("tree-open").onclick = () => { selN = null; $("tree").classList.add("show"); treeRender(); };
+$("tinfo").onclick = e => { const b = e.target.closest("[data-buy]"); if (b && buyNode(b.dataset.buy)) { treeRender(); treeInfo(b.dataset.buy); ui(); } };
+$("trefund").onclick = () => { const b = $("trefund"); if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Tap again: refund everything"; setTimeout(()=>{ b.dataset.c = ""; treeHead(); },3000); return; } b.dataset.c = ""; respecTree(); selN = null; treeRender(); treeInfo(null); };
+$("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1.3); $("tzfit").onclick = treeFit;
+treePointer();
+$("tree-open").onclick = () => { selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
 $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
+
+/* ---------- One-time "Legacy was reworked" announcement (shown after a save is migrated) ---------- */
+function migNotice(){
+  const m = S.mig; if (!m || $("modal").classList.contains("show") || $("tree").classList.contains("show")) return;
+  const f = x => x >= 1e6 ? nf(x) : String(x);
+  const lines = [
+    `<b>Legacy was reworked.</b> It is now a big web you spend points in (open it from the Legacy tab). Points come from <b>everything you have ever earned</b>, so restarting can’t farm them, and each point is a small +${(LEG_POINT_BONUS*100).toFixed(1)}% income. Reel rewatching no longer pays out, and every old tree and reel node is gone.`,
+    m.oldLeg > 0 ? `Your old <b>${m.oldLeg} Legacy</b> was reset. Your lifetime earnings are now worth <b>${m.earned} Legacy</b>${m.comp ? `, plus <b>${m.comp} bonus Legacy</b> as thanks for playing the beta` : ""}. All of it is free to spend in the new web.` : (m.comp ? `You get <b>${m.comp} bonus Legacy</b> as thanks for playing the beta.` : ""),
+    m.setback > 0 ? `The old Legacy was giving you about <b>×${m.boost}</b> income, so we set you back about <b>${m.setback}%</b> on callers and upgrades, and scaled your lifetime total down to ${f(m.newAll)}. Your place on the leaderboard is kept.` : "",
+    m.achRemoved > 0 ? `<b>${m.achRemoved}</b> achievements that depended on the old numbers were removed. You can earn them again.` : "",
+    `Sorry for the shake-up, and thank you for testing! 💛`
+  ].filter(Boolean).map(t => `<p style="margin:0 0 8px">${t}</p>`).join("");
+  modal("🌙", "Legacy has changed", `<div style="text-align:left;font-size:13px;line-height:1.45;max-height:55vh;overflow:auto">${lines}</div>`, "Open the Legacy web", () => { delete S.mig; save(); ui(); checkAch(); $("tree-open").click(); });
+}

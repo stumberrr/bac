@@ -151,3 +151,16 @@ site. To also clear the old rows: `wrangler d1 execute bac-db --remote --command
   folder should be a Git repository.
 - **Discord login:** the Redirect in the Discord developer portal must match
   `https://YOUR-WORKER.workers.dev/auth/callback` exactly. The Discord account you log in with must not be restricted.
+
+## Legacy rework: migrating everyone (do this once, right after deploying)
+
+1. Deploy the Worker (`cd server && npx wrangler deploy`) and push the game files to GitHub Pages.
+2. Put your own Discord user id in `ADMIN_IDS` in `server/wrangler.toml`, then deploy again. Log in on the game page once.
+3. Open the game page, press F12, open the Console and run a **dry run** (changes nothing, shows what would happen):
+   `fetch("https://bac-api.stumberrr.workers.dev/admin/migrate?dry=1",{method:"POST",headers:{Authorization:"Bearer "+localStorage["bac-token"]}}).then(r=>r.json()).then(console.log)`
+4. If it looks right, run the real one (remove `?dry=1`). It rebalances every old save in the database and updates the leaderboard numbers, even for players who never come back. Running it twice is harmless.
+5. Players who return later get their own migration and a one-time popup explaining what changed. Old cached copies of the game can no longer upload (the Worker answers "reload the page").
+
+Take a D1 backup first (`npx wrangler d1 export bac-db --remote --output backup.sql`).
+
+**Automatic option:** you can skip the console steps. The first time anyone opens a leaderboard after the Worker is deployed, every old save (up to 40 per rebuild, repeated until none are left) is rebalanced and the boards update by themselves. The admin run above just does it all at once, with a dry run to preview.

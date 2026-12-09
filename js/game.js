@@ -23,12 +23,12 @@ const todayKey = () => new Date().toLocaleDateString("en-CA");   // e.g. "2026-1
 /* ---------- 1. SAVE DATA ----------
    S is the whole save. Add a new field in newSave() and it saves automatically. */
 function newSave(){ return {
-  ver:DATA_VERSION, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
+  ver:DATA_VERSION, sv:SAVE_SCHEMA, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
   secs:0, best:0,                          // call seconds this call / best ever
   commit:0, tot:0, allTot:0,               // commitment: in bank / earned this call / earned ever
   own:CALLERS.map(()=>0), up:[], ach:[],   // callers owned, upgrade ids, achievement ids
   st:0, rs:-1, done:[], trl:0,             // story progress, finished videos, trailer seen
-  leg:0, tree:{}, resets:0,                // Legacy points earned, tree nodes, new calls started
+  leg:0, legBonus:0, tree:{}, resets:0, respec:0,   // Legacy points paid out (all time), compensation points, tree nodes, new calls started, tree refund used this call
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   winters:0, wlong:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
@@ -38,8 +38,9 @@ function newSave(){ return {
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
   theme:"", vol:8, mute:0, cvol:60 }; }
 function loadSave(){
-  try { const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (raw && raw.ver === DATA_VERSION) { const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
+  try { let raw = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
+      const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
       s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); return s; } }
   } catch(e){}
@@ -58,13 +59,13 @@ const buffs = {fr:0, cl:0, sp:0};                       // end-times of frenzy /
 /* ---------- 3. BONUSES & FORMULAS ---------- */
 let FX = {}, TIER = [], CLICKUPS = 0, TIMEUPS = 0;
 function recompute(){                                   // call after buying anything that changes bonuses
-  FX = {}; BRANCHES.forEach((B,b)=>B.nodes.forEach((n,t)=>{ if (S.tree[b+"."+t]) FX[n[1]] = (FX[n[1]]||0) + n[2]; }));
+  FX = {}; LEG_NODES.forEach(n=>{ if (S.tree[n.id]) FX[n.key] = (FX[n.key]||0) + n.amt; });
   TIER = CALLERS.map((c,i)=>S.up.filter(x=>x.startsWith("b"+i+"_")).length);
   CLICKUPS = S.up.filter(x=>x[0]==="c").length; TIMEUPS = S.up.filter(x=>x[0]==="t").length;
 }
 const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
-const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + .02*S.bossW) * (1 + .01*S.evW) * (1 + S.leg*(.01+fx("legb")))
+const glob = () => (1 + S.ach.length*(.01+fx("achb"))) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
   * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
@@ -78,10 +79,12 @@ const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // fr
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
 const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
 const calm = () => !boss && !catchC && !ev && !pickOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
-const legSpent = () => { let s=0; BRANCHES.forEach((B,b)=>B.nodes.forEach((n,t)=>{ if (S.tree[b+"."+t]) s += TREE_COST[t]; })); return s; };
+const legSpent = () => LEG_NODES.reduce((a,n)=>a + (S.tree[n.id] ? n.cost : 0), 0);
 const legFree = () => S.leg - legSpent();
-const legGain = () => Math.floor(Math.cbrt(S.tot / PRESTIGE_DIVISOR));   // Legacy = cube root of what you earned THIS call
-const treeOK = (b,t) => (t===0 || S.tree[b+"."+(t-1)]) && (t<3 || S.tree[((b+1)%BRANCHES.length)+"."+(t-2)]);
+const legFor = tot => tot > PRESTIGE_DIVISOR ? Math.floor(PRESTIGE_SCALE * Math.pow(Math.log10(tot / PRESTIGE_DIVISOR), PRESTIGE_POWER) + 1e-9) : 0;   // Legacy earned in total for a lifetime of `tot` commitment
+const legAt = n => PRESTIGE_DIVISOR * Math.pow(10, Math.pow(n / PRESTIGE_SCALE, 1 / PRESTIGE_POWER));                                                   // lifetime commitment needed to have n points
+const legGain = () => Math.max(0, legFor(S.allTot) + S.legBonus - S.leg);                                                                              // points a new call would pay out right now
+const treeOK = id => { const n = LEG_BY_ID[id]; return !!n && !S.tree[id] && (!n.req.length || (n.all ? n.req.every(r=>S.tree[r]) : n.req.some(r=>S.tree[r]))); };
 const realMs = () => Date.now() - REAL_START;
 const realDays = () => realMs() / 864e5;
 
@@ -106,7 +109,8 @@ CALLERS.forEach((c,i)=>[1,25,50,100].forEach(n=>A("Callers","b"+i+"_"+n,c.name+"
 [100,1e3,1e4,1e5].forEach(n=>A("Clicking","k"+n,nf(n)+" Hey, looks",`Click Hey, look! ${nf(n)} times by hand.`,()=>S.clicks>=n));
 [1,7,30,100,200,246,365,730,1000,1485].forEach(n=>A("Call length","d"+n,n+"-day call",`Keep one in-game call going for ${n} day${n>1?"s":""} without it ending.`,()=>S.best>=n*DAY));
 [25,50,75,100].forEach(p=>A("Upgrades","up"+p,p+"% of upgrades",`Own ${p}% of all ${UP.length} upgrades.`,()=>S.up.length>=Math.ceil(UP.length*p/100)));
-[10,36,72].forEach(n=>A("Legacy","tn"+n,n+" tree nodes",`Own ${n} nodes in the Legacy tree${n===72?" (all of them)":""}.`,()=>Object.keys(S.tree).length>=n));
+[10,25,50,LEG_NODES.length].forEach(n=>A("Legacy","tn"+n,n===LEG_NODES.length?"The whole web":n+" tree nodes",`Own ${n===LEG_NODES.length?"every one of the "+n+" nodes":n+" nodes"} in the Legacy tree.`,()=>Object.keys(S.tree).length>=n));
+[1,10,25,50,100,250].forEach(n=>A("Legacy","lp"+n,n+" Legacy",`Earn ${n} Legacy point${n>1?"s":""} in total.`,()=>S.leg>=n));
 [1,5,25].forEach(n=>A("Legacy","p"+n,"New call ×"+n,`Start a new call at midnight ${n} time${n>1?"s":""} using Legacy.`,()=>S.resets>=n));
 [10,25,50,SEG.length].forEach(n=>A("Story","v"+n,n+" reels",`Unlock ${n} video reels by lasting longer on the call.`,()=>S.st-1>=n));
 [1,2,3].forEach(n=>A("Story","done"+n,"Finished BAC "+n,`Unlock every reel of BAC ${n}.`,()=>S.done.includes(n)));
@@ -210,7 +214,8 @@ function heyClick(e){
 /* ---------- 7. BUYING ---------- */
 function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; S.commit -= c; S.own[i] += q; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); act(); recompute(); ui(); }
-function buyNode(id){ const [b,t] = id.split(".").map(Number); if (S.tree[id] || !treeOK(b,t) || legFree() < TREE_COST[t]) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
+function buyNode(id){ const n = LEG_BY_ID[id]; if (!n || !treeOK(id) || legFree() < n.cost) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
+function respecTree(){ if (S.respec || !Object.keys(S.tree).length) return false; S.tree = {}; S.respec = 1; recompute(); save(); ui(); return true; }   // one free refund per call
 
 /* ---------- 8. RANDOM EVENTS ---------- */
 function spawnEv(){ const e = EVENTS[Math.random()*EVENTS.length|0]; ev = {id:e.id,e,t:10}; nextEv = 40 + Math.random()*50; showEv(); }
@@ -227,7 +232,7 @@ function resolveEv(ok){
 
 /* ---------- 9. GOLDEN, COUNTERFEIT AND WINTER BAGELS ---------- */
 function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". blessed: a wrath bagel that is secretly the good kind
-  if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE;
+  if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE*(1+fx("bless"));
   const g = document.createElement("button"), file = {gold:"golden",wrath:"wrath",ice:"winter"}[kind];
   g.className = "gold " + kind; g.setAttribute("aria-label", kind==="ice"?"Winter bagel":"Golden bagel");
   g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="img/${file}-bagel.png" alt="" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">`;
@@ -270,12 +275,12 @@ function rngRoll(src){                                  // src: "daily" or "even
 /* ---------- 11. CALL ENDING, NEW CALL (LEGACY), RESET ---------- */
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
-  modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose half your commitment.`,"Start a new call",()=>{
-    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= .5; S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
+  modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose ${Math.round((.5-fx("kept"))*100)}% of your commitment.`,"Start a new call",()=>{
+    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
     say("We started a new call on New Year’s. We can only go up from here."); save(); ui(); });
 }
 function ascend(){                                        // "New call at midnight": the Legacy prestige
-  S.leg += legGain(); S.resets++; S.rs = 1; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
+  S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); Aud.bonus("sky",25); save(); checkAch(); ui();
 }
@@ -292,7 +297,7 @@ function tick(){
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
-    while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
+    while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE*(1+fx("wthaw"))) thaw(); }
   } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
@@ -301,8 +306,7 @@ function tick(){
   else if (catchC) { catchC.t -= dt; if (catchC.t <= 0) catchFail(); else showCatch(); }
   else if (ev) { ev.t -= dt; if (ev.t <= 0) resolveEv(false); else { const t = $("evt"); if (t) t.style.width = ev.t*10+"%"; } }
   else {
-    if (S.rs < S.st && S.secs >= STORY[S.rs].at && stab >= 15) { const k = S.rs++; pay(cps()*60*fx("rep")); cutOpen(k,true); }      // replay a reel after a new call
-    else if (S.rs >= S.st && S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // first-time reel
+    if (S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
     else if (calm()) {
       if (S.evPend.length && bossCd <= 0) startStoryEvent(S.evPend.shift());
       else if (S.nbd > 0 && S.best/DAY >= S.nbd) startTimrek();

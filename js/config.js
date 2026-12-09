@@ -15,6 +15,7 @@
    Old saves AND old backup files stop working automatically. */
 const DATA_VERSION = 6;
 const SAVE_KEY = "bac-save-v" + DATA_VERSION;
+const SAVE_SCHEMA = 2;           // save layout number. js/migrate.js upgrades older saves once. Only change it if you also write a migration.
 
 /* ---------- 1b. ACCOUNTS, CLOUD SAVES, LEADERBOARDS (optional) ---------
    Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
@@ -30,7 +31,6 @@ const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has laste
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
-const PRESTIGE_DIVISOR = 2e8;    // Legacy points = cube root of (commitment earned THIS call / this number). Point N needs N^3 x this much in one call.
 const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
 const BOSS_HP_MAX = 120;         // Timrek never needs more clicks than this, so late fights stay beatable by hand
 const BLESSED_CHANCE = 0.07;     // chance that a counterfeit (red) bagel is secretly BLESSED: looks identical, hugely good
@@ -176,10 +176,24 @@ const RNG_BADGES = [
  {id:"triplet",name:"Triplet",desc:"Three of the same digit in a row.",test:d=>/(\d)\1\1/.test(d)}
 ];
 
-/* ---------- 11. LEGACY TREE ----------------------------------------------
-   9 branches x 8 tiers. Each node is [name, effect key, amount].
-   The effect keys are explained in FX_TEXT; game.js reads them with fx("key"). */
-const TREE_COST = [1,2,4,8,16,32,64,128];   // Legacy points per tier
+/* ---------- 11. LEGACY ---------------------------------------------------
+   HOW LEGACY IS EARNED (the Cookie Clicker idea: based on LIFETIME earnings):
+     orders = log10( everything you have EVER earned / PRESTIGE_DIVISOR )          (0 until you pass the divisor)
+     Legacy earned in total = PRESTIGE_SCALE x orders ^ PRESTIGE_POWER, rounded down.
+   "New call at midnight" pays out the points you have not been paid yet. Restarting calls again and again
+   can't farm it, and because this game's income grows ten-fold every few hours, a straight root (like
+   Cookie Clicker's cube root) would hand out more and more points as time goes on. Counting orders of
+   magnitude keeps the pace steady: roughly the same number of points per hour early and late.
+   Each point is worth LEG_POINT_BONUS of income, spent or not. */
+const PRESTIGE_DIVISOR = 1e10;   // lifetime commitment where "orders" starts counting
+const PRESTIGE_SCALE = 0.061;    // points per (order of magnitude)^PRESTIGE_POWER
+const PRESTIGE_POWER = 3;        // above 1 = later orders of magnitude are worth more, which offsets the economy slowing down late on
+const LEG_POINT_BONUS = 0.005;   // every Legacy point gives +0.5% income (spent or not)
+
+/* THE LEGACY WEB. Eight arms around a hub, plus bridges between neighbouring arms and capstones far out.
+   An arm is: main = a chain of 6, side1 = grows off main[2], side2 = grows off main[4].
+   Each node is [name, emoji, effect key, amount]. A node can be bought when you own ANY of the nodes it
+   hangs off (capstones need ALL of theirs). Costs and positions are worked out below. */
 const FX_TEXT = {
  spd:v=>`Call time passes ${Math.round(v*100)}% faster`,
  drain:v=>`Connection drains ${Math.round(-v*100)}% slower`, heal:v=>`Hey, look! restores ${v} extra stability`,
@@ -188,22 +202,64 @@ const FX_TEXT = {
  gbf:v=>`Golden bagels appear ${Math.round(v*100)}% more often`, gbd:v=>`Golden bagels stay ${v}s longer`,
  frz:v=>`Frenzy multiplier +${v}x`, wrath:v=>`${Math.round(-v*100)}% fewer counterfeit bagels`, lucky:v=>`Lucky bagels pay ${v+1}x`,
  cost:v=>`Callers cost ${Math.round(-v*100)}% less`, start:v=>`Every new call starts with ${v>=1e3?v.toLocaleString():v} commitment`,
- rep:v=>`Each reel replay after a new call pays ${v} minutes of income`,
  bhp:v=>`Timrek has ${Math.round(-v*100)}% less health`, bt:v=>`+${v}s to beat Timrek`, brw:v=>`Boss rewards ${v+1}x`,
  luck:v=>`Val’s rolls skew ${Math.round(v*100)}% luckier`, rwd:v=>`Val’s roll rewards ${v+1}x`,
- gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(1)}% more income`
+ gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(2)}% more income`,
+ bless:v=>`Blessed counterfeit bagels are ${Math.round(v*100)}% more common`, wthaw:v=>`Winter freezes thaw ${Math.round(v*100)}% faster`,
+ evw:v=>`Each story event win gives +${(v*100).toFixed(1)}% more income`, bossb:v=>`Each Timrek defeat gives +${(v*100).toFixed(1)}% more income`,
+ kept:v=>`When a call ends you keep ${Math.round(v*100)}% more of your commitment`
 };
-const BRANCHES = [
- {name:"Time",icon:"⏳",nodes:[["Faster Dial-Up","spd",.1],["Fiber Optic","spd",.1],["Overclocked Router","spd",.15],["Time Dilation Field","spd",.15],["Chrono Cables","spd",.2],["Temporal Headset","spd",.25],["Hourglass Heart","spd",.3],["Eternal Midnight","spd",.5]]},
- {name:"Stability",icon:"📶",nodes:[["Long Leash","heal",1],["Sturdy Cables","drain",-.1],["Backup Router","heal",2],["Mortimer’s Patience","drain",-.1],["Bagel Break","heal",3],["Fiber Backbone","heal",2],["Call Insurance","drain",-.15],["The Unending Call","revive",1]]},
- {name:"Income",icon:"💰",nodes:[["Bagel Budget","cps",.1],["Cream Cheese Fund","cps",.1],["Sponsorship Deal","cps",.15],["Utensils Minus Contract","cps",.15],["Merch Table","cps",.2],["World Tour","cps",.25],["Streaming Rights","cps",.3],["Commit-onomy","cps",.5]]},
- {name:"Clicking",icon:"👆",nodes:[["Warm-Up Fingers","click",.5],["Ergonomic Mouse","click",.5],["Hey, Look Reflexes","click",1],["Drumroll","click",1],["Double-Click Dojo","click",2],["Carpal Tunnel Cure","click",3],["Mouse of Legend","click",5],["The Look","click",10]]},
- {name:"Luck",icon:"🍀",nodes:[["Bagel Radar","gbf",.2],["Slow-Motion Bagels","gbd",4],["Frenzy Fuel","frz",3],["Counterfeit Detector","wrath",-.3],["Bagel Bonanza","gbf",.3],["Sticky Bagels","gbd",6],["Mega Frenzy","frz",5],["Golden Era","lucky",2]]},
- {name:"Callers",icon:"📞",nodes:[["Group Discount","cost",-.05],["Bulk Invites","cost",-.05],["Head Start","start",5e4],["Friend of a Friend","cost",-.1],["Cheap Headsets","cost",-.1],["Free Trial","start",5e6],["Loyalty Program","cost",-.1],["Everyone’s Invited","cost",-.1]]},
- {name:"Reels",icon:"🎞️",nodes:[["Rewatch Rewards","rep",5],["Director’s Commentary","rep",10],["Deleted Scenes","rep",20],["Bonus Features","rep",40],["Collector’s Edition","rep",80],["Blu-ray Box Set","rep",160],["Festival Screening","rep",320],["Premiere Night","rep",640]]},
- {name:"Timrek and Val",icon:"🎩",nodes:[["Timrek Repellent","bhp",-.1],["Extra Time","bt",4],["Spoils of War","brw",1],["Val’s Lucky Dice","luck",.1],["Timrek’s Weakness","bhp",-.15],["Victory Parade","brw",2],["Roll Jackpot","rwd",2],["Legendary Luck","luck",.2]]},
- {name:"Mastery",icon:"⭐",nodes:[["Veteran","gl",.05],["Collector","gl",.05],["Completionist","achb",.005],["Old Reliable","gl",.1],["Legacy Echo","legb",.01],["Overachiever","achb",.005],["Grand Master","gl",.25],["Back And Committed","gl",.5]]}
+const LEG_ARMS = [
+ {id:"tm",name:"Time",icon:"⏳",
+  main:[["Faster Dial-Up","📡","spd",.08],["Fiber Optic","🔌","spd",.08],["Overclocked Router","⚙️","spd",.1],["Time Dilation Field","🌀","spd",.12],["Chrono Cables","🧵","spd",.15],["Temporal Headset","🎧","spd",.2]],
+  side1:[["Night Owl","🦉","spd",.07],["Insomnia","😵","drain",-.05]], side2:[["Hourglass Heart","⌛","spd",.1],["Eternal Midnight","🕛","spd",.2]]},
+ {id:"sb",name:"Stability",icon:"📶",
+  main:[["Long Leash","🪢","heal",1],["Sturdy Cables","🔗","drain",-.08],["Backup Router","🛜","heal",1],["Mortimer’s Patience","🐢","drain",-.08],["Bagel Break","🥯","heal",2],["Call Insurance","📜","drain",-.1]],
+  side1:[["Deep Breaths","🌬️","heal",1],["Calm Server","🧘","drain",-.05]], side2:[["Fiber Backbone","🦴","heal",1],["The Unending Call","♾️","revive",1]]},
+ {id:"in",name:"Income",icon:"💰",
+  main:[["Bagel Budget","💵","cps",.08],["Cream Cheese Fund","🧀","cps",.08],["Sponsorship Deal","🤝","cps",.1],["Utensils Minus Contract","🍴","cps",.12],["Merch Table","👕","cps",.15],["World Tour","🌍","cps",.2]],
+  side1:[["Tip Jar","🫙","cps",.05],["Patreon Page","🎨","cps",.1]], side2:[["Streaming Rights","📺","cps",.15],["Commit-onomy","🏦","cps",.3]]},
+ {id:"ck",name:"Clicking",icon:"👆",
+  main:[["Warm-Up Fingers","✋","click",.5],["Ergonomic Mouse","🖱️","click",.5],["Hey, Look Reflexes","⚡","click",1],["Drumroll","🥁","click",1],["Double-Click Dojo","🥋","click",1.5],["Carpal Tunnel Cure","🩹","click",2]],
+  side1:[["Mechanical Switches","⌨️","click",.5],["Stronger Heals","💪","heal",1]], side2:[["Mouse of Legend","🐭","click",3],["The Look","👀","click",5]]},
+ {id:"lk",name:"Bagel Luck",icon:"🍀",
+  main:[["Bagel Radar","🔭","gbf",.15],["Slow-Motion Bagels","🐌","gbd",3],["Frenzy Fuel","🔥","frz",2],["Counterfeit Detector","🔍","wrath",-.25],["Bagel Bonanza","🎁","gbf",.25],["Sticky Bagels","🍯","gbd",5]],
+  side1:[["Lucky Seven","7️⃣","lucky",1],["Four-Leaf Clover","☘️","lucky",1]], side2:[["Mega Frenzy","💥","frz",4],["Golden Era","👑","lucky",2]]},
+ {id:"cl",name:"Callers",icon:"📞",
+  main:[["Group Discount","🏷️","cost",-.04],["Bulk Invites","📨","cost",-.04],["Head Start","🏁","start",5e4],["Friend of a Friend","👥","cost",-.06],["Cheap Headsets","🔈","cost",-.06],["Free Trial","🎟️","start",5e7]],
+  side1:[["Referral Bonus","📣","cost",-.04],["Group Chat","💬","start",5e5]], side2:[["Loyalty Program","💳","cost",-.06],["Everyone’s Invited","🎉","cost",-.08]]},
+ {id:"tv",name:"Timrek and Val",icon:"🎩",
+  main:[["Timrek Repellent","🧴","bhp",-.08],["Extra Time","⏱️","bt",4],["Spoils of War","⚔️","brw",1],["Val’s Lucky Dice","🎲","luck",.1],["Timrek’s Weakness","🎯","bhp",-.12],["Victory Parade","🎺","brw",2]],
+  side1:[["Pocket Sand","🏖️","bhp",-.05],["Boss Bonus","🏅","bossb",.01]], side2:[["Roll Jackpot","🎰","rwd",2],["Legendary Luck","🌈","luck",.2]]},
+ {id:"ms",name:"Mastery",icon:"⭐",
+  main:[["Veteran","🎖️","gl",.04],["Collector","🗃️","gl",.04],["Completionist","✅","achb",.004],["Old Reliable","🧰","gl",.08],["Legacy Echo","🔔","legb",.002],["Overachiever","🏆","achb",.004]],
+  side1:[["Story Buff","📖","evw",.01],["Event Planner","🗓️","evw",.01]], side2:[["Grand Master","🥇","gl",.15],["Back And Committed","🪩","gl",.3]]}
 ];
+/* One-offs: bridges sit between two neighbouring arms (buy either side to reach them). Capstones are far out and need BOTH tips. */
+const LEG_HUB = ["Midnight","🌙","gl",.02];
+const LEG_BRIDGES = [   // between arm i and arm i+1
+ ["Hold Music","🎼","kept",.15], ["Winter Coat","🧥","wthaw",1], ["Hey, Look Merch","🧢","click",1], ["Counterfeit Whisperer","🕯️","bless",.5],
+ ["Rolodex","📒","start",5e8], ["Hired Muscle","🦾","bhp",-.1], ["Cutscene Pass","🎬","evw",.02], ["Midnight Oil","🛢️","legb",.002]];
+const LEG_CAPS = [      // each needs the side2 tips of two neighbouring arms
+ ["Perfect Connection","💎","drain",-.1], ["Golden Ratio","🪙","gl",.15], ["Lucky Break","🎆","kept",.2], ["The Last Call","☎️","gl",.25]];
+const LEG_COSTS = {hub:1, main:[1,1,2,3,4,6], side1:[1,2], side2:[3,5], bridge:4, cap:16};
+
+const LEG_NODES = [], LEG_BY_ID = {};
+(function buildLegacyWeb(){
+  const add = (id, n, cost, req, all, r, ang, kind, arm) => { const o = {id, name:n[0], ic:n[1], key:n[2], amt:n[3], cost, req, all:!!all, x:Math.round(r*Math.cos(ang)), y:Math.round(r*Math.sin(ang)), kind, arm}; LEG_NODES.push(o); LEG_BY_ID[id] = o; };
+  const N = LEG_ARMS.length, ang = a => -Math.PI/2 + a*2*Math.PI/N, R0 = 115, STEP = 88, OFF = .3;
+  add("hub", LEG_HUB, LEG_COSTS.hub, [], false, 0, 0, "hub", "");
+  LEG_ARMS.forEach((A,a)=>{
+    A.main.forEach((n,i)=>add(A.id+i, n, LEG_COSTS.main[i], [i ? A.id+(i-1) : "hub"], false, R0+STEP*i, ang(a), "main", A.name));
+    A.side1.forEach((n,i)=>add(A.id+"a"+i, n, LEG_COSTS.side1[i], [i ? A.id+"a0" : A.id+"2"], false, R0+STEP*2+STEP*(i+1), ang(a)-OFF, "side", A.name));
+    A.side2.forEach((n,i)=>add(A.id+"b"+i, n, LEG_COSTS.side2[i], [i ? A.id+"b0" : A.id+"4"], false, R0+STEP*4+STEP*(i+1), ang(a)+OFF, "side", A.name));
+  });
+  LEG_BRIDGES.forEach((n,a)=>{ const b = (a+1)%N, A = LEG_ARMS[a], B = LEG_ARMS[b], mid = ang(a) + Math.PI/N;
+    add("br"+a, n, LEG_COSTS.bridge, [A.id+"1", B.id+"1"], false, R0+STEP*1+42, mid, "bridge", A.name+" / "+B.name); });
+  LEG_CAPS.forEach((n,c)=>{ const a = c*2, b = a+1, A = LEG_ARMS[a], B = LEG_ARMS[b];
+    add("cp"+c, n, LEG_COSTS.cap, [A.id+"b1", B.id+"b1"], true, R0+STEP*6+90, (ang(a)+OFF + ang(b)+OFF)/2, "cap", A.name+" + "+B.name); });
+})();
+const LEG_TOTAL_COST = LEG_NODES.reduce((a,n)=>a+n.cost, 0);
 
 /* ---------- 12. HOVER / TAP EXPLANATIONS ----------------------------------
    Put data-tip="key" on any HTML element and the matching text shows up on hover (or tap on phones). */
@@ -215,8 +271,8 @@ const TIPS = {
  speed:"How fast call time passes. The day counter drives reels, milestones and difficulty. Time upgrades and Legacy speed it up.",
  callers:"Callers make commitment every second. Each one you buy costs 15% more than the last. Upgrades appear as you own more of them.",
  upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets double Hey, look!. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
- legacy:"Legacy is prestige. Starting a NEW CALL resets your callers, upgrades and commitment, but pays out Legacy points based on what you earned. Each point is +1% income forever, and you spend points in the Legacy tree.",
- tree:"The Legacy tree. Each node needs the one before it in its row, and from the fourth tier on it also needs a node from the next row. Tap once to read, tap again to buy.",
+ legacy:"Legacy is prestige. Starting a NEW CALL resets your callers, upgrades and commitment, and pays out the Legacy points your lifetime earnings have earned so far (so restarting over and over does not help, and points keep getting harder to earn). Every point gives a small permanent income bonus, spent or not, and you also spend points in the Legacy web.",
+ tree:"The Legacy web. Start at the Midnight node in the center and grow outward along the arms. A node needs ANY node it is attached to; the far capstones need BOTH of theirs. Drag to pan, pinch or scroll to zoom, tap a node to read it, then press Buy. You can refund the whole web once per call.",
  val:"Val’s RNGdle! You get one roll a day, plus bonus rolls from Val’s random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",
  rarity:"Rarity depends on how big your number is out of 10 billion: bottom 50% is Common, up to 78% Uncommon, 93% Rare, 99% Epic, and the top 1% is Legendary.",
  streak:"Roll on consecutive real days to build a streak.",

@@ -6,6 +6,8 @@
    phones and Safari, which block cross-site cookies).
    ========================================================================== */
 
+import BACMigrate from "./migrate.js";   // the same file the game uses (js/migrate.js): rebalances old saves once
+
 const DAY = 864e5;
 const SESSION_DAYS = 90;
 const MAX_SAVE_CHARS = 150000;      // a normal save is a few KB; this just blocks abuse
@@ -118,6 +120,7 @@ function checkSave(text, env, now) {
   let s; try { s = JSON.parse(text); } catch { return { error: "Save is not valid JSON." }; }
   if (!s || typeof s !== "object") return { error: "Bad save." };
   if (s.ver !== Number(env.DATA_VERSION)) return { error: "Save is from a different game version.", code: "version" };
+  if (s.sv !== BACMigrate.SCHEMA) return { error: "Save is from before the Legacy rework.", code: "version" };
   if (!Array.isArray(s.own) || !Array.isArray(s.ach) || !s.own.every(n => num(n, 1e6))) return { error: "Bad save contents." };
   const t0 = s.t0;
   if (!num(t0, now + 60000) || t0 < 1.7e12) return { error: "Bad save start time." };
@@ -126,8 +129,24 @@ function checkSave(text, env, now) {
   if (s.best > 1e9) return { error: "Implausible call length." };
   if (s.play > (now - t0) / 1000 + 3600) return { error: "Play time is longer than the time since the game started." };
   if (s.allTot < s.tot - 1) return { error: "Inconsistent totals." };
+  // Legacy can only come from lifetime earnings (plus the one-time beta bonus), so refuse a save that claims more.
+  const legBonus = Number(s.legBonus) || 0;
+  if (legBonus < 0 || legBonus > 25) return { error: "Implausible Legacy bonus." };
+  if (s.leg > BACMigrate.legFor(s.allTot) + legBonus + 2) return { error: "Implausible Legacy." };
   return { stats: { all_tot: s.allTot, best: s.best, leg: Math.floor(s.leg), ach: s.ach.length, boss_w: Math.floor(s.bossW), ev_w: Math.floor(s.evW), resets: Math.floor(s.resets), play: s.play, ends: Math.floor(s.ends), winters: Math.floor(s.winters) } };
 }
+
+/** Rebalances one old-format save row (no-op for new ones). Keeps rev, so players don't get a false sync conflict. */
+function migrateRow(row) {
+  let raw; try { raw = JSON.parse(row.data); } catch { return null; }
+  const out = BACMigrate.migrate(raw);
+  if (!out.changed) return null;
+  const s = out.save;
+  return { data: JSON.stringify(s), st: { all_tot: s.allTot, best: s.best, leg: Math.floor(s.leg), ach: s.ach.length, boss_w: Math.floor(s.bossW), ev_w: Math.floor(s.evW), resets: Math.floor(s.resets), play: s.play, ends: Math.floor(s.ends), winters: Math.floor(s.winters) }, mig: s.mig };
+}
+const migStmt = (env, uid, rev, m) => env.DB.prepare(
+  "UPDATE saves SET data=?, all_tot=?, best=?, leg=?, ach=?, boss_w=?, ev_w=?, resets=?, play=?, ends=?, winters=? WHERE user_id=? AND rev=?"
+).bind(m.data, m.st.all_tot, m.st.best, m.st.leg, m.st.ach, m.st.boss_w, m.st.ev_w, m.st.resets, m.st.play, m.st.ends, m.st.winters, uid, rev);
 
 async function putSave(req, env, user) {
   let body; try { body = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
@@ -158,6 +177,19 @@ async function putSave(req, env, user) {
 }
 
 /* ---------- public data ---------- */
+/** Rebalances any saves still in the old layout (up to 40 per call). Runs when the leaderboard is rebuilt, so players who never come back still get set back
+    and the boards show the new numbers by themselves. Once everyone is migrated this finds nothing. Returns how many it changed. */
+async function migrateOld(env, url) {
+  const { results } = await env.DB.prepare("SELECT user_id, rev, data FROM saves WHERE data NOT LIKE '%\"sv\":2%' LIMIT 40").all();
+  const stmts = [];
+  for (const row of results) { const mg = migrateRow(row); if (mg) stmts.push(migStmt(env, row.user_id, row.rev, mg)); }
+  if (stmts.length) {
+    await env.DB.batch(stmts);
+    await Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b))));
+  }
+  return stmts.length;
+}
+
 async function leaderboard(req, env, url, ctx) {
   const board = url.searchParams.get("board") || "tot";
   const col = BOARDS[board];
@@ -167,6 +199,7 @@ async function leaderboard(req, env, url, ctx) {
   let payload;
   if (hit) payload = await hit.text();
   else {
+    await migrateOld(env, url);
     const rows = await env.DB.prepare(
       `SELECT u.id, u.name, u.avatar, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 ORDER BY s.${col} DESC LIMIT 50`
     ).all();
@@ -220,7 +253,10 @@ export default {
       }
       if (path === "/save" && m === "GET") {
         const c = await env.DB.prepare("SELECT data, " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
-        return c ? json(req, env, { data: c.data, cloud: meta(c) }) : fail(req, env, 404, "No cloud save yet.");
+        if (!c) return fail(req, env, 404, "No cloud save yet.");
+        const mg = migrateRow(c);                       // an old save is rebalanced the first time it is read
+        if (mg) { await migStmt(env, user.id, c.rev, mg).run(); Object.assign(c, { data: mg.data }, mg.st); ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b))))); }
+        return json(req, env, { data: c.data, cloud: meta(c) });
       }
       if (path === "/save" && m === "PUT") return putSave(req, env, user);
       if (path === "/save" && m === "DELETE") {          // "Reset all progress": drop the save so the leaderboards forget the old numbers
@@ -246,6 +282,22 @@ export default {
         const t = /^Bearer (\S+)$/.exec(req.headers.get("Authorization") || "")[1];
         await env.DB.prepare("DELETE FROM sessions WHERE hash = ?").bind(await sha256(t)).run();
         return json(req, env, { ok: true });
+      }
+      if (path === "/admin/migrate" && m === "POST") {   // rebalance EVERY old save now (so the leaderboards update for people who haven't come back). ?dry=1 only reports.
+        if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+        const dry = url.searchParams.get("dry") === "1";
+        const { results } = await env.DB.prepare("SELECT user_id, rev, data FROM saves").all();
+        const report = [], stmts = [];
+        for (const row of results) {
+          const mg = migrateRow(row); if (!mg) continue;
+          report.push({ id: row.user_id, ...mg.mig, newLeg: mg.st.leg, newAll: mg.st.all_tot });
+          stmts.push(migStmt(env, row.user_id, row.rev, mg));
+        }
+        if (!dry) {
+          for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
+          ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b)))));
+        }
+        return json(req, env, { dry, total: results.length, migrated: report.length, report });
       }
       if (path === "/admin/ban" && m === "POST") {
         if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
