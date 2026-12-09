@@ -158,3 +158,5 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .apt{margin-top:7px;border-top:1px solid var(--line);padding-top:5px}.apt div{display:flex;gap:7px;padding:3px 0;font-size:12px;opacity:.55}.apt div.on{opacity:1}.apt b{width:14px;color:var(--ok)}.apt small,.apr small{display:block;color:var(--muted);font-size:11px}
 .aps{margin-top:8px}.apr{display:flex;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13px;opacity:.6;align-items:flex-start}.apr.on{opacity:1}.apr>b{width:18px;text-align:center;color:var(--muted)}.apr.on>b{color:var(--ok)}.apr>span{flex:1}.apv{font-style:normal;font-size:11px;color:var(--muted);white-space:nowrap}
 .apr.sec:not(.on){opacity:.75}
+
+.nudge{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:135;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--card);border:1px solid var(--pri);border-radius:14px;padding:10px 14px;max-width:min(560px,94vw);font-size:13px;box-shadow:var(--shadow)}.nudge span{flex:1 1 240px}

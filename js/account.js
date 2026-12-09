@@ -13,6 +13,22 @@ if (!API) { btn.hidden = true; lbBtn.hidden = true; return; }
 const TK = "bac-token", NK = "bac-nonce", UK = "bac-uid", RV = "bac-rev-" + DATA_VERSION;
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* ---------- Gentle "log in" reminder ----------
+   Shown to logged-out players: the first time after about 5 minutes of play, then again after every further hour of play.
+   It is a small bar at the bottom (never a popup), skipped while anything else is on screen, and "Not now" closes it. */
+const NUDGE_KEY = "bac-nudge", NUDGE_FIRST = 300, NUDGE_EVERY = 3600;
+function nudgeBlocked() { return document.hidden || cutOn || ended || boss || catchC || ev || pickOpen || $("modal").classList.contains("show") || $("amodal").classList.contains("show") || document.querySelector(".tree.show") || document.querySelector(".trl.show,.cut.show"); }
+function nudgeCheck() {
+  if (!loggedOut || user || $("nudge") || nudgeBlocked()) return;
+  const last = LS.get(NUDGE_KEY), due = last === null || isNaN(+last) ? NUDGE_FIRST : +last + NUDGE_EVERY;
+  if (S.play < due) return;
+  LS.set(NUDGE_KEY, String(Math.floor(S.play)));
+  const n = document.createElement("div"); n.id = "nudge"; n.className = "nudge";
+  n.innerHTML = '<span>☁️ <b>Log in</b> to keep your save safe across devices and show up on the leaderboards.</span><button class="big" data-n="go">Log in</button><button data-n="no">Not now</button>';
+  n.onclick = e => { const b = e.target.closest("button"); if (!b) return; n.remove(); if (b.dataset.n === "go") openPanel(); };
+  document.body.appendChild(n); setTimeout(() => n.remove(), 30000);
+}
+setInterval(nudgeCheck, 15000);
 const BOARDS = { tot: ["Total commitment", nf], best: ["Longest call", dur], leg: ["Legacy", nf], ach: ["Achievements", v => v], boss: ["Timrek defeats", v => v], play: ["Time played", clock] };
 const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login check failed. Try again.", expired: "That login took too long. Try again.", discord_token: "Discord didn’t accept the login. Try again.", discord_user: "Couldn’t read your Discord profile. Try again.",
   google_token: "Google didn’t accept the login. Try again.", google_user: "Couldn’t read your Google profile. Try again.", banned: "This account can’t be used here.",
@@ -22,6 +38,7 @@ const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); }
 const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
 
 let user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
+let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 
 /* ---------- 1. Did we just come back from Discord / Google? ---------- */
@@ -56,9 +73,9 @@ const localMeta = () => ({ allTot: S.allTot, best: S.best, leg: S.leg, ach: S.ac
 async function init() {
   try { const m = sessionStorage.getItem("bac-note"); if (m) { sessionStorage.removeItem("bac-note"); toast(m); } } catch (e) {}
   api("/providers").then(r => { if (r.ok) { prov = r.j; render(); } });
-  if (!LS.get(TK)) { render(); if (openOnce) openPanel(); return; }
+  if (!LS.get(TK)) { loggedOut = true; render(); if (openOnce) openPanel(); return; }
   const r = await api("/me");
-  if (!r.ok) { if (r.status !== 401) syncNote = "Can’t reach the server right now."; render(); return; }
+  if (!r.ok) { if (r.status === 401) loggedOut = true; else syncNote = "Can’t reach the server right now."; render(); return; }
   user = r.j.user; ids = r.j.identities || []; cloud = r.j.cloud; if (typeof see === "function") see("login");
   if (LS.get(UK) !== user.id) { rev = 0; LS.del(RV); LS.set(UK, user.id); }   // a different account on this device
   render(); reconcile();
