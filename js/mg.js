@@ -1,9 +1,10 @@
 /* ==========================================================================
-   mg.js  |  MINIGAME FRAMEWORK, STORY OFFERS, REWARDS AND THE ARCADE TAB
+   mg.js  |  MINIGAME FRAMEWORK, OPT-IN OFFERS, REWARDS AND THE ARCADE TAB
    The games themselves are in mgames1.js / mgames2.js / mgames3.js (MGI[id] = M => game).
    A game is { upd(dt), drw(c), ptr(type,x,y), key(down,code) } and calls M.end(score) when it is over.
-   Story mode: first win = permanent bonus + commitment; later calls = medal rewards (once per medal per call).
-   Arcade mode: high scores and leaderboards only. Nothing there gives any reward or achievement.
+   The game window is a small docked panel (not full screen) and the call keeps running behind it (on hold: nothing drains).
+   Each game is OFFERED once, when the story reaches it (Play / No thanks). After that it lives in the Arcade tab.
+   Rewards: each medal of each game pays out ONCE EVER (a little income + a short boost); the first clear adds a small permanent bonus.
    ========================================================================== */
 const MGI = {};
 window.ArcadeNet = { on:false, submit:async()=>null, top:async()=>null };   // account.js fills these in when the server is on
@@ -12,27 +13,32 @@ const MEDALS = ["Bronze","Silver","Gold","Platinum"], MEDAL_IC = ["🥉","🥈",
 const CI = name => CALLERS.findIndex(c=>c.name===name);
 const reelOf = g => STORY.findIndex(s=>s.t===g.after);
 const medalOf = (g,sc) => g.tiers.filter(t=>sc>=t).length-1;
-const mgLater = {}; let mgAcc = 0;
+let mgAcc = 0;
 const mgImgs = {};
 function mgImg(ci){ if (!mgImgs[ci]) { const im = new Image(); im.src = "img/callers/"+CALLERS[ci].img+".png"; mgImgs[ci] = im; } return mgImgs[ci]; }
 
-/* ---------- 1. Offering games in the story ---------- */
+/* ---------- 1. Offering games in the story (once each, never forced) ---------- */
 function mgQueue(dt){                                    // every few seconds: has the call reached a reel that has a game?
   mgAcc += dt; if (mgAcc < 4) return; mgAcc = 0;
-  for (const g of MINIGAMES) { const ri = reelOf(g); if (ri < 0 || S.gO[g.id] || S.gP.includes(g.id)) continue;
-    if (S.st > ri && S.secs >= STORY[ri].at) { S.gO[g.id] = 1; S.gS[g.id] = 1; S.gP.push(g.id); } }
-  const now = Date.now(); for (const id in mgLater) if (mgLater[id] <= now) { delete mgLater[id]; if (!S.gP.includes(id)) S.gP.push(id); }
+  for (const g of MINIGAMES) { const ri = reelOf(g); if (ri < 0 || S.gS[g.id] || S.gP.includes(g.id)) continue;
+    if (S.st > ri && S.secs >= STORY[ri].at) { S.gS[g.id] = 1; S.gP.push(g.id); } }          // gS = seen: from now on it is in the Arcade whatever you answer
 }
-function mgOffer(id){ if (!MGM[id] || mgOpen) return; mgPlay(id, true); }
+const mgOff = document.createElement("div"); mgOff.className = "mgoff"; mgOff.hidden = true; document.body.appendChild(mgOff); let mgOffT = 0, mgOffId = null;
+function mgOffer(id){ if (!MGM[id] || mgOpen) return; if (!mgOff.hidden) { S.gP.unshift(id); return; } const g = MGM[id]; mgOffId = id;
+  mgOff.innerHTML = `<div class="mgot"><span class="mgi2">${g.icon}</span><div><b>New minigame: ${g.name}</b><small>${g.how.split(". ")[0].replace(/\.$/,"")}. Earn a few minutes of income and a short boost if you do well. It is also in the Arcade tab.</small></div></div><div class="mgob"><button class="big" data-o="go">▶ Play</button><button data-o="no">No thanks</button></div>`;
+  mgOff.hidden = false; mgOffT = Date.now()+30000; save(); }
+function mgOffHide(){ mgOff.hidden = true; mgOffId = null; save(); }
+mgOff.onclick = e => { const b = e.target.closest("[data-o]"); if (!b) return; const id = mgOffId; mgOffHide(); if (b.dataset.o === "go" && id && !mgOpen && !ended && !cutOn) mgPlay(id); };
+setInterval(() => { if (!mgOff.hidden && (Date.now() > mgOffT || mgOpen)) mgOffHide(); }, 1000);
 
 /* ---------- 2. The game window ---------- */
 const mg = document.createElement("div"); mg.className = "mg"; mg.id = "mg";
-mg.innerHTML = '<div class="mgb"><div class="mgh"><b id="mgt"></b><span id="mgs"></span><span id="mgm"></span><button id="mgq" aria-label="Close">✕</button></div><div class="mgw" id="mgw"><canvas id="mgc"></canvas><div class="mgo" id="mgo"></div></div><div class="mgf" id="mgf"></div></div>';
+mg.innerHTML = '<div class="mgb"><div class="mgh"><b id="mgt"></b><span id="mgs"></span><span id="mgm"></span><button id="mgmin" aria-label="Minimise" title="Minimise">—</button><button id="mgq" aria-label="Close">✕</button></div><div class="mgw" id="mgw"><canvas id="mgc"></canvas><div class="mgo" id="mgo"></div></div><div class="mgf" id="mgf"></div></div>';
 document.body.appendChild(mg);
 const mgc = $("mgc"), mgx = mgc.getContext("2d"), mgo = $("mgo");
 let G = null;                                            // the running game: {g, M, obj, story, state, raf, last}
 const DPR = Math.min(2, window.devicePixelRatio || 1);
-function mgFit(){ if (!G) return; const [w,h] = G.size, s = Math.max(.3, Math.min((innerWidth-16)/w, (innerHeight-120)/h));
+function mgFit(){ if (!G) return; const [w,h] = G.size, small = innerWidth < 700, maxW = small ? innerWidth-12 : 384, maxH = small ? innerHeight*.56 : innerHeight-150, s = Math.max(.3, Math.min(maxW/w, maxH/h));
   mgc.style.width = Math.floor(w*s)+"px"; mgc.style.height = Math.floor(h*s)+"px"; $("mgw").style.width = Math.floor(w*s)+"px"; $("mgw").style.height = Math.floor(h*s)+"px"; }
 addEventListener("resize", mgFit);
 function mgSize(w,h){ G.size = [w,h]; mgc.width = w*DPR; mgc.height = h*DPR; mgFit(); }
@@ -44,7 +50,7 @@ function mgMake(g, story){
   M.set = n => { M.score = Math.floor(n); $("mgs").textContent = "Score "+nf(M.score); mgMedalBar(); };
   M.add = n => M.set(M.score+n);
   M.rnd = (a,b) => a + Math.random()*(b-a); M.ri = (a,b) => Math.floor(M.rnd(a,b+1)); M.pick = a => a[Math.floor(Math.random()*a.length)];
-  M.flag = k => { if (story) S.gX[k] = 1; };               // one-off achievements: Story mode only
+  M.flag = () => {};                                        // (the one-off minigame achievements were removed)
   M.end = (sc, note) => { if (G && G.M === M) mgEnd(sc === undefined ? M.score : sc, note); };      // a late timer from a game you already left does nothing
   M.face = (ci,x,y,r,ring) => { const c = mgx, cl = CALLERS[ci], im = mgImg(ci); c.save(); c.beginPath(); c.arc(x,y,r,0,7); c.closePath(); c.fillStyle = cl.color; c.fill();
     if (im.complete && im.naturalWidth) { c.clip(); c.drawImage(im,x-r,y-r,r*2,r*2); } else { c.fillStyle = "#fff"; c.font = "bold "+Math.round(r)+"px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(cl.tag,x,y+1); }
@@ -63,30 +69,30 @@ function mgBeep(f,d,type,v){ try { if (!mgAC) mgAC = new (window.AudioContext||w
 function mgMedalBar(){ if (!G) return; const g = G.g, sc = G.M.score, m = medalOf(g,sc);
   $("mgm").textContent = (m >= 0 ? MEDAL_IC[m]+" "+MEDALS[m] : "—")+(m < 3 ? "  ·  next "+nf(g.tiers[m+1])+" "+MEDAL_IC[m+1] : ""); }
 
-/* start a game. story = true: it was offered by the story (first time it starts straight away, later it asks). */
-function mgPlay(id, story){
+/* open a game in the docked window (from the offer card or from the Arcade tab) */
+function mgPlay(id){
   const g = MGM[id]; if (!g || !MGI[id] || mgOpen) return;
-  const beaten = !!S.gD[id]; mgOpen = id; G = {g, story:!!story, size:[480,540], state:"intro", beaten, offered:!!story};
+  mgOpen = id; G = {g, size:[480,540], state:"intro", beaten:!!S.gD[id]}; mgOffHide();
   Fx.hide && Fx.hide(); act();
-  mg.classList.add("show"); $("mgt").textContent = g.icon+" "+g.name; $("mgs").textContent = ""; $("mgm").textContent = ""; mgSize(480,540);
+  mg.classList.remove("min"); mg.classList.add("show"); $("mgw").hidden = false; $("mgt").textContent = g.icon+" "+g.name; $("mgs").textContent = ""; $("mgm").textContent = ""; mgSize(480,540);
   mgx.setTransform(DPR,0,0,DPR,0,0); mgx.clearRect(0,0,480,540);
   Aud.game(g.music[0], g.music[1]); mgIntro();
 }
+const rwTxt = t => { const b = GAME_TIER_BUFF[t]; return "+"+GAME_TIER_MIN[t]+" min income"+(b ? " and ×"+b[0]+" for "+(b[1] >= 60 ? Math.round(b[1]/60)+" min" : b[1]+"s") : ""); };
 function mgIntro(){
-  const g = G.g, story = G.story, tier = g.tiers.map((t,i)=>`<span>${MEDAL_IC[i]} ${nf(t)}</span>`).join("");
+  const g = G.g, got = S.gM[g.id] === undefined ? -1 : S.gM[g.id];
+  const tier = g.tiers.map((t,i)=>`<span class="${i <= got ? "got" : ""}" title="${rwTxt(i)}">${MEDAL_IC[i]} ${nf(t)}${i <= got ? " ✓" : ""}</span>`).join("");
   let h = `<div class="mgc"><div class="mgi">${g.icon}</div><h3>${g.name}</h3><p>${g.how}</p><div class="mgtiers">${tier}</div>`;
-  if (!story) h += `<p class="small">Arcade: high scores only. Nothing here gives rewards or achievements.</p><button class="big" data-m="go">▶ Play</button><button data-m="x">Back</button>`;
-  else if (!G.beaten) h += `<p class="small">Reach ${MEDAL_IC[0]} Bronze (${nf(g.tiers[0])}) to beat it: <b>+${(GAME_WIN_BONUS*100).toFixed(1)}% income forever</b> and an achievement. Higher medals pay commitment and a short boost.</p><button class="big" data-m="go">▶ Start</button><button data-m="x">Not now</button>`;
-  else { const c = S.gT[g.id] === undefined ? -1 : S.gT[g.id]; h += `<p class="small">You have beaten this one. Medals pay out once per call${c >= 0 ? ` (you have ${MEDAL_IC[c]} ${MEDALS[c]} this call)` : ""}.</p><button class="big" data-m="go">▶ Play</button><button data-m="later">Later</button><button data-m="skip">Skip</button>`; }
-  mgo.innerHTML = h+"</div>"; mgo.hidden = false;
+  h += `<p class="small">${S.gD[g.id] ? "" : `First clear (${MEDAL_IC[0]}): <b>+${(GAME_WIN_BONUS*100).toFixed(1)}% income forever</b>. `}Each medal pays once, ever: ${MEDAL_IC.map((ic,i)=>i <= got ? "" : ic+" "+rwTxt(i)).filter(Boolean).join(" · ") || "you have them all"}.</p>`;
+  mgo.innerHTML = h+`<button class="big" data-m="go">▶ Start</button><button data-m="x">Back</button></div>`; mgo.hidden = false;
 }
-mgo.onclick = e => { const b = e.target.closest("[data-m]"); if (!b || !G) return; const m = b.dataset.m;
-  if (m === "go") mgBegin(); else if (m === "again") mgBegin(); else if (m === "x") mgClose();
-  else if (m === "later") { mgLater[G.g.id] = Date.now()+300000; mgClose(true); } else if (m === "skip") mgClose(true); };
+mgo.onclick = e => { const b = e.target.closest("[data-m]"); if (!b || !G) return; const m = b.dataset.m; if (m === "go" || m === "again") mgBegin(); else if (m === "x") mgClose(); };
 $("mgq").onclick = () => mgClose();
+$("mgmin").onclick = () => { if (!G) return; const m = !mg.classList.contains("min"); mg.classList.toggle("min", m); $("mgw").hidden = m; $("mgmin").textContent = m ? "▢" : "—";
+  if (G.state === "run") { if (m) { G.paused = true; cancelAnimationFrame(G.raf); } else if (G.paused) { G.paused = false; G.last = performance.now(); G.raf = requestAnimationFrame(mgLoop); } } };
 
 function mgBegin(){
-  const g = G.g, M = mgMake(g, G.story); G.M = M; G.state = "run"; G.played = true; mgo.hidden = true; M.size(480,540); mgx.setTransform(DPR,0,0,DPR,0,0);
+  const g = G.g, M = mgMake(g, false); G.M = M; G.state = "run"; G.played = true; mgo.hidden = true; M.size(480,540); mgx.setTransform(DPR,0,0,DPR,0,0);
   M.set(0); try { G.obj = MGI[g.id](M); } catch (e) { console.error(e); mgClose(); return; }
   Aud.game(g.music[0], g.music[1], true); G.last = performance.now(); cancelAnimationFrame(G.raf); G.raf = requestAnimationFrame(mgLoop);
 }
@@ -96,35 +102,28 @@ function mgLoop(now){
   if (G && G.state === "run") G.raf = requestAnimationFrame(mgLoop);
 }
 function mgEnd(score, note){
-  if (!G || G.state !== "run") return; G.state = "over"; cancelAnimationFrame(G.raf); score = Math.max(0, Math.floor(score)); const g = G.g, M = G.M, story = G.story;
-  const m = medalOf(g,score), lines = []; let won = false;
-  M.set(score);
-  if (story && m >= 0) {                                  // ---- story rewards ----
-    const first = !S.gD[g.id]; won = true;
-    if (first) { S.gD[g.id] = 1; const v = cps()*60*GAME_WIN_MIN+500; pay(v); lines.push(`🎉 First clear! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever and +${nf(v)} commitment.`); say(`${g.name} beaten! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever.`, g.icon); toast("🕹️ Minigame beaten: "+g.name); }
-    S.gM[g.id] = Math.max(S.gM[g.id] === undefined ? -1 : S.gM[g.id], m);
-    const had = S.gT[g.id] === undefined ? -1 : S.gT[g.id];
+  if (!G || G.state !== "run") return; G.state = "over"; cancelAnimationFrame(G.raf); score = Math.max(0, Math.floor(score)); const g = G.g, M = G.M;
+  const m = medalOf(g,score), lines = []; M.set(score);
+  if (m >= 0) {                                           // ---- rewards: every medal of every game pays once, ever ----
+    if (!S.gD[g.id]) { S.gD[g.id] = 1; const v = cps()*60*GAME_WIN_MIN+500; pay(v); lines.push(`🎉 First clear! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever and +${nf(v)} commitment.`); say(`${g.name} beaten! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever.`, g.icon); }
+    const had = S.gM[g.id] === undefined ? -1 : S.gM[g.id];
     if (m > had) { let tot = 0, buff = null; for (let t = had+1; t <= m; t++) { tot += cps()*60*GAME_TIER_MIN[t]; if (GAME_TIER_BUFF[t]) buff = GAME_TIER_BUFF[t]; }
       pay(tot); const parts = [`+${nf(tot)} commitment`];
       if (buff) { const on = Date.now() < buffs.gm; buffs.gx = on ? Math.max(buffs.gx,buff[0]) : buff[0]; buffs.gm = Math.max(on ? buffs.gm : 0, Date.now()+buff[1]*1000); parts.push(`income ×${buff[0]} for ${buff[1]>=60 ? Math.round(buff[1]/60)+" min" : buff[1]+"s"}`); }
-      S.gT[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal: ${parts.join(" and ")}.`); }
-    else lines.push(`${MEDAL_IC[m]} ${MEDALS[m]}. You already collected this medal's reward in this call.`);
-    S.gS[g.id] = 1; Aud.bonus("cheer", 8);
-  } else if (story) lines.push(`Not quite. Reach ${MEDAL_IC[0]} ${nf(g.tiers[0])} to beat it.`);
-  else lines.push("Arcade run (no rewards).");
+      S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); Aud.bonus("cheer", 8); }
+    else lines.push(`${MEDAL_IC[m]} ${MEDALS[m]}. This medal's reward is already collected.`);
+  } else lines.push(`Reach ${MEDAL_IC[0]} Bronze (${nf(g.tiers[0])}) for a reward.`);
   const old = S.arc[g.id] || 0, best = score > old; S.arc[g.id] = Math.max(old,score); S.gS[g.id] = 1;
   if (score > 0 && typeof ArcadeNet !== "undefined") ArcadeNet.submit(g.id, score).then(r => { if (r && r.rank && G && G.g === g) { const e = $("mgrk"); if (e) e.textContent = "🌍 Leaderboard rank #"+r.rank; } });
   save(); checkAch(); ui();
-  const lose = story && !won && !G.beaten;
-  mgo.innerHTML = `<div class="mgc"><div class="mgi">${m >= 0 ? MEDAL_IC[m] : "💭"}</div><h3>${m >= 0 ? MEDALS[m]+"!" : "Run over"}</h3><p class="mgbig">Score ${nf(score)}</p>${note ? `<p>${note}</p>` : ""}<p class="small">${best ? "🏆 New personal best! " : ""}Best: ${nf(S.arc[g.id])}</p>${lines.map(l=>`<p class="small">${l}</p>`).join("")}<p class="small" id="mgrk"></p><button class="big" data-m="again">↻ ${story && !lose && won ? "Play again" : "Try again"}</button><button data-m="x">${story && lose ? "Give up for now" : "Close"}</button></div>`;
+  mgo.innerHTML = `<div class="mgc"><div class="mgi">${m >= 0 ? MEDAL_IC[m] : "💭"}</div><h3>${m >= 0 ? MEDALS[m]+"!" : "Run over"}</h3><p class="mgbig">Score ${nf(score)}</p>${note ? `<p>${note}</p>` : ""}<p class="small">${best ? "🏆 New personal best! " : ""}Best: ${nf(S.arc[g.id])}</p>${lines.map(l=>`<p class="small">${l}</p>`).join("")}<p class="small" id="mgrk"></p><button class="big" data-m="again">↻ Play again</button><button data-m="x">Close</button></div>`;
   mgo.hidden = false;
+  if (mg.classList.contains("min")) $("mgmin").click();
 }
-function mgClose(dismiss){
-  if (!G) return; const g = G.g, story = G.story, won = !!S.gD[g.id]; cancelAnimationFrame(G.raf); if (G.state === "run") G.state = "over";
-  mg.classList.remove("show"); mgo.hidden = true; const id = g.id; G = null; mgOpen = null; Aud.game(null);
-  if (story && !won && !dismiss) { if (!S.gP.includes(id)) S.gP.push(id); }   // first time and not beaten yet: it comes back in a bit
-  if (story) bossCd = Math.max(bossCd, won || dismiss ? 45 : 90);
-  save(); ui(); if ($("p-arc") && !$("p-arc").hidden) renderArc();
+function mgClose(){
+  if (!G) return; cancelAnimationFrame(G.raf); if (G.state === "run") G.state = "over";
+  mg.classList.remove("show","min"); mgo.hidden = true; G = null; mgOpen = null; $("mgmin").textContent = "—"; Aud.game(null);
+  bossCd = Math.max(bossCd, 20); save(); ui(); if ($("p-arc") && !$("p-arc").hidden) renderArc();
 }
 /* ---------- 3. Input ---------- */
 const mgPt = e => { const r = mgc.getBoundingClientRect(); return [(e.clientX-r.left)*G.M.w/r.width, (e.clientY-r.top)*G.M.h/r.height]; };
@@ -141,7 +140,7 @@ addEventListener("blur", () => { if (G && G.M) G.M.keys = {}; });
 let arcOpen = null, arcRows = {};
 function renderArc(){
   const box = $("arcb"); if (!box) return; const seen = MINIGAMES.filter(g=>S.gS[g.id] || S.gD[g.id]);
-  let h = `<p class="small">High scores and leaderboards only. Nothing here gives rewards or achievements. Games appear as you meet them in the story (${seen.length}/${MINIGAMES.length}).</p><div class="arcg">`;
+  let h = `<p class="small">Optional extras. Each medal pays a small reward once, ever; after that it is high scores and leaderboards. Games unlock as you meet them in the story (${seen.length}/${MINIGAMES.length}).</p><div class="arcg">`;
   h += MINIGAMES.map(g => { const ok = S.gS[g.id] || S.gD[g.id];
     return ok ? `<button class="arcc ${arcOpen===g.id?"on":""}" data-g="${g.id}"><span class="mgi2">${g.icon}</span><b>${g.name}</b><small>${S.arc[g.id] ? "Best "+nf(S.arc[g.id])+" "+(medalOf(g,S.arc[g.id])>=0?MEDAL_IC[medalOf(g,S.arc[g.id])]:"") : "Not played yet"}</small></button>`
       : `<button class="arcc lock" disabled><span class="mgi2">❔</span><b>???</b><small>Not seen yet</small></button>`; }).join("")+"</div>";
@@ -152,5 +151,5 @@ function renderArc(){
 }
 const esc2 = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 if ($("arcb")) $("arcb").onclick = e => { const p = e.target.closest("[data-p]"), c = e.target.closest("[data-g]");
-  if (p) { if (!mgOpen && !ended && !cutOn) { mgPlay(p.dataset.p, false); } return; }
+  if (p) { if (!mgOpen && !ended && !cutOn) { mgPlay(p.dataset.p); } return; }
   if (c) { arcOpen = c.dataset.g === arcOpen ? null : c.dataset.g; renderArc(); if (arcOpen && typeof ArcadeNet !== "undefined") { const id = arcOpen; ArcadeNet.top(id).then(r => { arcRows[id] = r; renderArc(); }); } } };

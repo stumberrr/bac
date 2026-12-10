@@ -170,16 +170,21 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .vmn{font-size:12px;color:var(--warn);margin:8px 0}
 
 /* ---------- minigames and the Arcade tab ---------- */
-.mg{position:fixed;inset:0;z-index:190;background:#05060ccc;display:none;align-items:center;justify-content:center;padding:6px;backdrop-filter:blur(3px)}.mg.show{display:flex}
-.mgb{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:100%}
-.mgh{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;color:#fff;font-size:15px;max-width:96vw}.mgh b{font-size:17px}.mgh span{color:#cfd3ee;font-size:13px}.mgh button{padding:4px 10px}
-.mgw{position:relative;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px #000a;touch-action:none}.mgw canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.mg{position:fixed;right:12px;bottom:12px;z-index:190;display:none;pointer-events:none;max-width:calc(100vw - 12px)}.mg.show{display:block}
+.mgb{pointer-events:auto;display:flex;flex-direction:column;align-items:stretch;gap:6px;background:var(--card);border:1px solid #ffffff1c;border-radius:16px;padding:8px;box-shadow:0 12px 40px #000b}
+.mgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#fff;font-size:14px}.mgh b{font-size:15px;margin-right:auto}.mgh span{color:#cfd3ee;font-size:12px}.mgh button{padding:3px 9px;flex:none}.mg.min .mgh span{display:none}
+.mgoff{position:fixed;right:12px;bottom:12px;z-index:185;width:min(340px,calc(100vw - 24px));background:var(--card);border:1px solid #ffffff22;border-radius:16px;padding:12px;box-shadow:0 12px 40px #000b;animation:mgin .35s ease}.mgoff[hidden]{display:none}@keyframes mgin{from{transform:translateY(20px);opacity:0}}
+.mgot{display:flex;gap:10px;align-items:flex-start}.mgot b{display:block;font-size:14px}.mgot small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.mgob{display:flex;gap:8px;margin-top:10px}.mgob button{flex:1}
+@media(max-width:700px){.mg{right:6px;left:6px;bottom:6px}.mgb{align-items:center}.mgoff{right:6px;bottom:6px;width:calc(100vw - 12px)}}
+.mgw{position:relative;background:#000;border-radius:12px;overflow:hidden;touch-action:none;align-self:center}.mgw canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
 .mgo{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0a0b18e6;padding:12px;overflow:auto}.mgo[hidden]{display:none}
 .mgc{text-align:center;color:#fff;max-width:340px}.mgc h3{font-size:22px;margin:4px 0}.mgc p{margin:6px 0;font-size:14px;color:#dfe2f7}.mgc .small{font-size:12px;color:#aab}.mgc .mgbig{font-size:26px;font-weight:900;color:#ffd84a}.mgc button{margin:4px}
-.mgi{font-size:54px;line-height:1}.mgtiers{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-size:13px;margin:8px 0}.mgtiers span{background:#ffffff14;border-radius:8px;padding:3px 8px}
+.mgi{font-size:54px;line-height:1}.mgtiers{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-size:13px;margin:8px 0}.mgtiers span{background:#ffffff14;border-radius:8px;padding:3px 8px}.mgtiers span.got{background:#3ddc9733}
 .arcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0}.arcc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;text-align:center;border-radius:14px}.arcc b{font-size:13px}.arcc small{color:var(--muted);font-size:11px}.arcc.on{outline:2px solid var(--pri)}.arcc.lock{opacity:.5;cursor:default}.mgi2{font-size:28px}
 .arcd{background:var(--card2);border-radius:14px;padding:10px;margin-top:6px}.arcd h3{margin:0 0 4px}.arcd h4{margin:10px 0 4px}.arcl{margin:0;padding-left:22px}.arcl li{display:list-item;padding:3px 0}.arcl li span{display:inline-block;max-width:70%}.arcl li b{float:right}
 
 /* achievement rarity tags */
 .rar{font-style:normal;font-size:11px;font-weight:800;padding:1px 7px;border-radius:8px;background:var(--card2);color:var(--muted);margin-left:auto;white-space:nowrap;align-self:center;flex:none}.rr{margin-left:auto;align-self:center;flex:none}
 .rar.r2{color:#5aa9ff}.rar.r3{color:#b27bff}.rar.r4{color:#e8a800;background:#ffd84a22}
+
+.rar{cursor:help}.rar.r0{color:#ff7a8a;background:#ff5d7322;box-shadow:inset 0 0 0 1px #ff5d7355}

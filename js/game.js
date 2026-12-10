@@ -52,6 +52,7 @@ function loadSave(){
 /* The winter achievements used to share the ids "w1" with the Timrek ones. Give them their own ids once (nobody loses or gains a slot, except one that was hidden behind the clash). */
 function fixAch(s){
   if (s.ach.includes("w5")) s.ach[s.ach.indexOf("w5")] = "wn5";
+  s.ach = s.ach.filter(id => !/^(mg_|gx_|mgn\d|mgp\d)/.test(id));       // the minigame achievements were removed: they vanish from old saves (no compensation)
   if (s.ach.includes("w1")) { if (s.winters >= 1 && !s.ach.includes("wn1")) s.ach.push("wn1"); if (!(s.bossW >= 1)) s.ach.splice(s.ach.indexOf("w1"), 1); }
   return s;
 }
@@ -138,17 +139,6 @@ L("Legacy","np","New calls started","🌙",()=>S.resets,nf,[1,5,25].map(n=>({id:
 L("Story","reels","Reels unlocked","🎬",()=>S.st-1,nf,[10,25,50,SEG.length].map(n=>({id:"v"+n,n,name:n+" reels",d:`Unlock ${n} video reels by lasting longer on the call.`})));
 [1,2,3].forEach(n=>A("Story","done"+n,"Finished BAC "+n,`Unlock every reel of BAC ${n}.`,()=>S.done.includes(n)));
 L("Story","ev","Story events won","🎭",evCount,v=>v+"/"+STORY_EVENTS.length,[1,4,STORY_EVENTS.length].map(n=>({id:"ev"+n,n,name:n+" story events",d:`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`})));
-// Minigames: one win achievement per game, a few one-offs (flags are set by the games, only in story mode), and lines for beating them all / platinum medals
-MINIGAMES.forEach(g=>A("Minigames","mg_"+g.id,g.name+" cleared",`Beat the ${g.name} minigame.`,()=>!!S.gD[g.id],{nw:1}));
-[["brk_clean","Bagel Untouched","brk","Clear Bagel Cracker without dropping the bagel."],["mole_clean","Wrath Avoider","mole","Reach Bronze in Whack-a-Caller without hitting the wrath bagel."],["simon_16","Elephant Memory","simon","Reach round 16 in Run It Back."],
- ["hang_perfect","Flawless Words","hang","Solve a word in Name That Caller with no mistakes."],["chess_fast","Checkmate In A Hurry","chess","Beat Mortimer at chess in 25 of your moves or fewer."],["snake_30","Anaconda Call","snake","Grow The Long Call to 30 callers."],
- ["dino_duck","Duck And Cover","dino","Duck under 10 flying ads in one Four Million Seconds run."],["dash_clear","Dash Clear","dash","Reach the end of the level in Geometry Dash-In."],["flap_30","Two Birds, One Stone","flap","Fly through 30 gaps in a single Two Birds run."],
- ["mem_pro","Photographic Memory","mem","Finish Too Incredible Match in 11 tries or fewer."],["c4_fast","Fourth Wall","c4","Beat Mortimer at Connect Four in 8 of your moves or fewer."],["cross_100","Chicken Of The Road","cross","Cross 100 lanes in Crossy Call."],
- ["uno_called","UNO! (Said It)","uno","Win BAC Cards after pressing the UNO! button."],["m3_chain","Chain Reaction","m3","Trigger a 5-step chain in Fruit Loops Crush."],["mine_fast","Bomb Squad","mine","Beat Do Not Use If Glowing in under 60 seconds."],
- ["pong_shutout","Timrek Shutout","pong","Beat Timrek 7-0."],["inv_clean","Perfect Defence","inv","Clear every wave of Octopus Invaders without losing a life."],["rhy_combo","Rhythm Machine","rhy","Hit 100 notes in a row in Best Day Rhythm."]
-].forEach(([k,n,g,d])=>A("Minigames","gx_"+k,n,d,()=>!!S.gX[k],{nw:1,sec:0}));
-L("Minigames","mgn","Minigames beaten","🕹️",gCount,v=>v+"/"+MINIGAMES.length,[1,6,12,MINIGAMES.length].map(n=>({id:"mgn"+n,n,o:NW,name:n===MINIGAMES.length?"Game Over (Won All)":n+" minigame"+(n>1?"s":"")+" beaten",d:`Beat ${n===MINIGAMES.length?"every":n} minigame${n>1?"s":""}.`})));
-L("Minigames","mgp","Platinum medals","🏅",()=>MINIGAMES.filter(g=>S.gM[g.id]>=3).length,v=>v+"/"+MINIGAMES.length,[1,6,12,MINIGAMES.length].map(n=>({id:"mgp"+n,n,o:NW,name:n===MINIGAMES.length?"Platinum Everything":"Platinum ×"+n,d:`Earn a Platinum medal in ${n===MINIGAMES.length?"every":n} minigame${n>1?"s":""}.`})));
 L("Bosses","boss","Timrek defeated","🎩",()=>S.bossW,nf,[[1],[3],[7],[15],[30,NW]].map(([n,o])=>({id:"w"+n,n,o,name:"Timrek defeated ×"+n,d:`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`})));
 L("Bagels","gold","Golden bagels clicked","🥯",()=>S.gold,nf,[[1],[7],[27],[77],[277],[777,NW]].map(([n,o])=>({id:"g"+n,n,o,name:n+" golden bagels",d:`Click ${n} golden bagel${n>1?"s":""}.`})));
 L("Bagels","wrath","Counterfeit bagels clicked","🙃",()=>S.wr,nf,[[1,"Fooled Once"],[10,"Fooled Ten Times"],[25,"Counterfeit Collector"]].map(([n,nm])=>({id:"wr"+n,n,o:NW,name:nm,d:`Click ${n} counterfeit bagel${n>1?"s":""} (the ones that look slightly off).`})));
@@ -346,11 +336,11 @@ function rngRoll(src){                                  // src: "daily" or "even
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
   modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose ${Math.round((.5-fx("kept"))*100)}% of your commitment.`,"Start a new call",()=>{
-    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; S.gO = {}; S.gT = {}; $("ev").hidden = true; act();
+    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
     say("We started a new call on New Year’s. We can only go up from here."); save(); ui(); });
 }
 function ascend(){                                        // "New call at midnight": the Legacy prestige
-  S.leg += legGain(); S.resets++; S.rs = S.st; S.gO = {}; S.gT = {}; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
+  S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); (Math.random() < .6 ? Aud.bonus("fire",60,"intro") : Aud.bonus("sky",30)); save(); checkAch(); ui();
 }
@@ -373,9 +363,10 @@ function creditCallers(dt){                               // adds each caller's 
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
-  if (cutOn || ended || pickOpen || mgOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
+  if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
+  if (mgOpen) return;                                                    // a minigame is open: the call is on hold (income still runs, nothing drains or interrupts)
   // --- connection stability ---
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
