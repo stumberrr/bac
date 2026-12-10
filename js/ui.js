@@ -237,7 +237,7 @@ function completion(){      // [label, have, total, tip] used by the Progress ta
     ["Upgrades",S.up.length,UP.length,"upgrades"],["Achievements",S.ach.length,ACH.length,"ach"],
     ["Reels unlocked",Math.max(0,Math.min(SEG.length,S.st-1)),SEG.length,"reels"],["Videos finished",S.done.length,3,"reels"],
     ["Legacy tree nodes",Object.keys(S.tree).length,LEG_NODES.length,"tree"],["RNGdle badges",Object.keys(S.rng.badges).length,RNG_BADGES.length,"val"],
-    ["Story events",Object.keys(S.evDone).length,STORY_EVENTS.length,"events"],["Longest call (to the record)",Math.min(S.best/DAY,WR_HOURS/24),WR_HOURS/24,"real"]];
+    ["Story events",evCount(),STORY_EVENTS.length,"events"],["Minigames beaten",gCount(),MINIGAMES.length,"events"],["Longest call (to the record)",Math.min(S.best/DAY,WR_HOURS/24),WR_HOURS/24,"real"]];
 }
 function statsHTML(){
   const bonus = x => "+"+((x-1)*100).toFixed(1)+"%";
@@ -247,7 +247,7 @@ function statsHTML(){
     ${Row("Current call",dur(S.secs))}${Row("Longest call ever",dur(S.best))}${Row("This call started",dateStr(S.runStart))}
     ${Row("Time played (all time)",clock(S.play),"playtime")}${Row("Time played this call",clock(S.runPlay),"playtime")}${Row("Game started",dateStr(S.t0))}
     ${Head("Counters")}${Row("Hey, looks clicked",nf(S.clicks))}${Row("Golden bagels clicked",S.gold,"gold")}${Row("Winters survived",S.winters,"winter")}${Row("Longest freeze",clock(S.wlong),"winter")}
-    ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",Object.keys(S.evDone).length+"/"+STORY_EVENTS.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
+    ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",evCount()+"/"+STORY_EVENTS.length,"events")}${Row("Minigames beaten",gCount()+"/"+MINIGAMES.length,"events")}${Row("Minigame medals",MINIGAMES.reduce((a,g)=>a+(S.gM[g.id]>=0?S.gM[g.id]+1:0),0)+"/"+MINIGAMES.length*4,"events")}${Row("Platinum medals",MINIGAMES.filter(g=>S.gM[g.id]>=3).length+"/"+MINIGAMES.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
     ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+achBoost()),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(LEG_POINT_BONUS+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+(.02+fx("bossb"))*S.bossW),"boss")}${Row("Story events",bonus(1+(.01+fx("evw"))*S.evW),"events")}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
     ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in",etaStr(legNext().eta))}${Row("Lifetime needed for it",nf(legNext().at))}
@@ -284,7 +284,7 @@ $("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1
 treePointer();
 $("tree-open").onclick = () => { see("web"); selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); ui(); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); if (b.dataset.t === "arc") renderArc(); ui(); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br><br><br><b>Music</b><br>Danse Morialta, Monkeys Spinning Monkeys and Crisis by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0). Terry And June by John Lloyd Shakespeare. Story of My Life by Arlo Young. Moon Men by Jake Chudnow. Firework, Sweet Caroline, Best Day Of My Life, Mr. Blue Sky, Hey Jude, We Are The Champions and others belong to their artists.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });

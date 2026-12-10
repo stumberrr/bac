@@ -133,7 +133,6 @@ const SFX_CLIPS = [[2,56,62],[1,0,3],[1,3,8],[3,154,160],[3,684,688],[1,41,46],[
    type    = "pick" (multiple choice) | "mash" (click Hey, look! fast) | "catch" (click targets)
    Finishing one permanently adds +1% income.                                   */
 const STORY_EVENTS = [
- {id:"smudge",after:"Terms of Service",type:"pick",icon:"📜",title:"The Smudged Words",text:"The terms of service have a smudged line. What could you make out?",options:[["“10,000 and Mortimer”",1],["“Free bagels forever”",0],["“Timrek is host”",0]]},
  {id:"hours",after:"The Call Has Ended",type:"pick",icon:"📵",title:"How Long Did It Last?",text:"The old call finally ended. How long did it run?",options:[["143 days, or 3,440 hours",1],["About two hours",0],["Just a long time, man",0]]},
  {id:"waiting",after:"Timrek Waits",type:"catch",icon:"⏳",title:"The Waiting Game",text:"Timrek is waiting around. Catch the passing seconds!",emoji:"⏳",count:6,time:15},
  {id:"around",after:"246 Days",type:"pick",icon:"🧮",title:"Somewhere Around There",text:"How long did the call take to hit 246 days?",options:[["Somewhere around there",1],["Exactly 246.000 days",0],["Nobody was counting",0]]},
@@ -141,6 +140,37 @@ const STORY_EVENTS = [
  {id:"goober",after:"Goober",type:"catch",icon:"🤪",title:"Goober Whack",text:"Everyone is a goober. Click every goober!",emoji:"🤪",count:10,time:15},
  {id:"hearts",after:"Octopus Hearts",type:"catch",icon:"🐙",title:"Grow Three Hearts",text:"Octopi start with zero hearts. Catch them all!",emoji:"❤️",count:3,time:12},
  {id:"badgequiz",after:"RNG Roll",type:"pick",icon:"🎲",title:"Val’s Badge Quiz",text:"What does the Horshad badge mean?",options:[["Divisible by its own digit sum",1],["Contains a horse",0],["Ends in 800",0]]}
+];
+
+/* ---------- 9b. MINIGAMES -------------------------------------------------
+   Classic games with a BAC spin. Each one is offered after the reel named in `after`, in every new call.
+   tiers = score needed for Bronze / Silver / Gold / Platinum. Bronze (the first tier) beats the game.
+   First win: a one-time permanent bonus (GAME_WIN_BONUS income each) + commitment. Replays in later calls only pay the tier rewards
+   (no permanent bonus), once per tier per call. music = [song, part] (see audio.js).
+   The code for each game lives in mgames*.js (keyed by id); the framework is mg.js.                         */
+const GAME_WIN_BONUS = 0.005;                         // +0.5% income for each minigame beaten (permanent)
+const GAME_WIN_MIN = 2;                                // first win pays this many minutes of income
+const GAME_TIER_MIN = [1, 2, 4, 6];                    // minutes of income paid the first time you reach Bronze / Silver / Gold / Platinum in a call
+const GAME_TIER_BUFF = [null, [1.5, 60], [2, 120], [2, 180]];   // [income multiplier, seconds] for Silver / Gold / Platinum (the buffs don't stack: the better one wins)
+const MINIGAMES = [
+ {id:"brk",name:"Bagel Cracker",icon:"🥯",after:"Bagel Cracker",tiers:[150,300,440,580],music:["fire","chorus"],how:"Drag or use ← → to move the paddle. Crack every caller with the bagel. 3 lives."},
+ {id:"mole",name:"Hey, Look! Whack-a-Caller",icon:"🔨",after:"Hey, Look",tiers:[150,280,400,520],music:["monk","hot"],how:"Tap the callers as they pop up (30 seconds). Don't hit the wrath bagel!"},
+ {id:"simon",name:"Run It Back",icon:"🎶",after:"Run It Back",tiers:[5,8,11,14],music:["terry"],how:"Watch the order the callers join, then repeat it. Each round adds one."},
+ {id:"hang",name:"Name That Caller",icon:"🔤",after:"Welcome In, Mortimer",tiers:[300,500,700,850],music:["moon"],how:"Hangman. Guess the word before the call drops (6 mistakes). 5 words."},
+ {id:"chess",name:"Mortimer’s Chess",icon:"♟️",after:"Self-Reflection",tiers:[600,700,800,870],music:["story"],how:"Beat Mortimer at chess (you are white). Tap a piece, then where it goes. Faster wins score higher."},
+ {id:"snake",name:"The Long Call",icon:"🐍",after:"46 Days",tiers:[100,200,300,420],music:["sky"],how:"Steer the call with the arrows or by swiping. Collect callers, don't hit yourself."},
+ {id:"dino",name:"Four Million Seconds",icon:"🦖",after:"Four Million Seconds",tiers:[300,600,1000,1500],music:["crisis"],how:"Tap, Space or ↑ to jump, hold ↓ to duck. Dodge the ads and the lag."},
+ {id:"dash",name:"Geometry Dash-In",icon:"🔷",after:"Music I",tiers:[150,300,450,600],music:["monk","dash"],how:"Tap or press Space to jump on the beat. Callers are the spikes, one hit and you restart."},
+ {id:"flap",name:"Two Birds",icon:"🐦",after:"Two Birds",tiers:[50,100,200,300],music:["best"],how:"Tap or press Space to flap. Fly through the gaps."},
+ {id:"mem",name:"Too Incredible Match",icon:"🃏",after:"Too Incredible",tiers:[300,500,650,780],music:["terry"],how:"Flip two cards to find the matching callers. Fewer flips and less time is better."},
+ {id:"c4",name:"Connect Four, Mortimer",icon:"🔴",after:"Take It Away",tiers:[400,470,540,600],music:["story"],how:"Drop discs into the columns. Connect four before Mortimer does."},
+ {id:"cross",name:"Crossy Call",icon:"🚦",after:"Morning Coffee",tiers:[15,30,50,80],music:["monk","hot"],how:"Swipe or use arrow keys to hop across the lanes. Don't get hit by lag spikes. Go as far as you can."},
+ {id:"uno",name:"BAC Cards",icon:"🂡",after:"The BAC Guarantee",tiers:[500,570,640,700],music:["sky"],how:"Match the colour or number. First out wins. Press UNO! when you have one card left."},
+ {id:"m3",name:"Fruit Loops Crush",icon:"🍩",after:"Fruit Loops",tiers:[2500,5000,8500,13000],music:["cheer"],how:"Swap neighbours to match three or more. 60 seconds. Chains score big."},
+ {id:"mine",name:"Do Not Use If Glowing",icon:"💥",after:"Do Not Use If Glowing",tiers:[300,500,700,850],music:["crisis"],how:"Minesweeper. Tap to dig, use the flag button to mark glowing spots. Avoid all 10."},
+ {id:"pong",name:"Pong With Timrek",icon:"🏓",after:"Timrek Arrives",tiers:[400,450,550,650],music:["boss","a"],how:"Move the paddle by dragging or with ↑ ↓. First to 7 beats Timrek."},
+ {id:"inv",name:"Octopus Invaders",icon:"🐙",after:"Octopus Hearts",tiers:[400,800,1200,1800],music:["boss","b"],how:"Move with ← → or drag, shoot with Space or tap. Stop the octopi. 3 lives."},
+ {id:"rhy",name:"Best Day Rhythm",icon:"🎵",after:"Best Day of My Life",tiers:[11000,19000,27000,33000],music:["best","rhy"],how:"Press D F J K (or tap the lanes) as the notes reach the line. Notes follow the real song."}
 ];
 
 /* ---------- 10. VAL’S RNGdle -------------------------------------------
@@ -277,6 +307,7 @@ const TIPS = {
  val:"Val’s RNGdle! You get one roll a day, plus bonus rolls from Val’s random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",
  rarity:"Rarity depends on how big your number is out of 10 billion: bottom 50% is Common, up to 78% Uncommon, 93% Rare, 99% Epic, and the top 1% is Legendary.",
  streak:"Roll on consecutive real days to build a streak.",
+ arc:"The Arcade: replay any minigame you have met in the story for a high score and a spot on its leaderboard. Nothing here gives rewards or achievements.",
  ach:"Achievements. Each one adds +1% to all income. Getting every single one means you have maxed out the whole game.",
  reels:"Clips from the three BAC videos. They unlock as your call gets longer. Finish all the reels of a video to unlock the full video.",
  boss:"Timrek the Terrible tries to take the host chair. Mash Hey, look! before time runs out. He comes back every 40 call days, and tougher each time.",

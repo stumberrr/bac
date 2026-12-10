@@ -17,7 +17,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
    Shown to logged-out players: the first time after about 5 minutes of play, then again after every further hour of play.
    It is a small bar at the bottom (never a popup), skipped while anything else is on screen, and "Not now" closes it. */
 const NUDGE_KEY = "bac-nudge", NUDGE_FIRST = 300, NUDGE_EVERY = 3600;
-function nudgeBlocked() { return document.hidden || cutOn || ended || boss || catchC || ev || pickOpen || $("modal").classList.contains("show") || $("amodal").classList.contains("show") || document.querySelector(".tree.show") || document.querySelector(".trl.show,.cut.show"); }
+function nudgeBlocked() { return document.hidden || cutOn || ended || boss || catchC || ev || pickOpen || mgOpen || $("modal").classList.contains("show") || $("amodal").classList.contains("show") || document.querySelector(".tree.show") || document.querySelector(".trl.show,.cut.show"); }
 function nudgeCheck() {
   if (!loggedOut || user || $("nudge") || nudgeBlocked()) return;
   const last = LS.get(NUDGE_KEY), due = last === null || isNaN(+last) ? NUDGE_FIRST : +last + NUDGE_EVERY;
@@ -67,6 +67,11 @@ async function api(path, opts = {}) {
     return { ok: r.ok, status: r.status, j };
   } catch (e) { return { ok: false, status: 0, j: {} }; }
 }
+
+/* Arcade (minigame) high scores: sent only when logged in, read by anyone */
+ArcadeNet.on = true;
+ArcadeNet.submit = async (game, score) => { if (!LS.get(TK)) return null; const r = await api("/arcade", { method: "POST", body: JSON.stringify({ game, score }) }); return r.ok ? r.j : null; };
+ArcadeNet.top = async game => { const r = await api("/arcade?game=" + encodeURIComponent(game)); return r.ok ? r.j.rows : null; };
 
 /* ---------- 3. Sync ---------- */
 const localMeta = () => ({ allTot: S.allTot, best: S.best, leg: S.leg, ach: S.ach.length, play: S.play, resets: S.resets });

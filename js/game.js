@@ -32,6 +32,7 @@ function newSave(){ return {
   leg:0, legBonus:0, tree:{}, resets:0, respec:0,   // Legacy points paid out (all time), compensation points, tree nodes, new calls started, tree refund used this call
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
+  gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bq:1,                                    // buy amount for callers: 1, 10 or 100
@@ -59,10 +60,10 @@ let blockSave = false;                                  // true while wiping/imp
 const save = () => { if (blockSave) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch(e){} };
 
 /* ---------- 2. RUNTIME STATE (not saved) ---------- */
-let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false;
+let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false, mgOpen = null;
 let bossCd = 0, nextEv = 45, nextGold = 100, nextWinter = 600 + Math.random()*1200, nextSfx = 70, frostAcc = 0;
 let lastAct = Date.now(), lastTick = Date.now(), lastSave = 0, botN = 0, cutOn = false;
-const buffs = {fr:0, cl:0, sp:0};                       // end-times of frenzy / click frenzy / spoon
+const buffs = {fr:0, cl:0, sp:0, gm:0, gx:1};                       // end-times of frenzy / click frenzy / spoon
 
 /* ---------- 3. BONUSES & FORMULAS ---------- */
 let FX = {}, TIER = [], CLICKUPS = 0, TIMEUPS = 0;
@@ -73,8 +74,8 @@ function recompute(){                                   // call after buying any
 }
 const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
-const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
-  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1);
+const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
+  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
@@ -86,7 +87,9 @@ const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
 const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
-const calm = () => !boss && !catchC && !ev && !pickOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
+const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigames beaten
+const evCount = () => STORY_EVENTS.filter(e => S.evDone[e.id]).length;   // classic story events done
+const calm = () => !boss && !catchC && !ev && !pickOpen && !mgOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
 const legSpent = () => LEG_NODES.reduce((a,n)=>a + (S.tree[n.id] ? n.cost : 0), 0);
 const legFree = () => S.leg - legSpent();
 const legFor = tot => tot > PRESTIGE_DIVISOR ? Math.floor(PRESTIGE_SCALE * Math.pow(Math.log10(tot / PRESTIGE_DIVISOR), PRESTIGE_POWER) + 1e-9) : 0;   // Legacy earned in total for a lifetime of `tot` commitment
@@ -134,7 +137,18 @@ L("Legacy","lp","Legacy earned","✨",()=>S.leg,nf,[1,10,25,50,100,250].map(n=>(
 L("Legacy","np","New calls started","🌙",()=>S.resets,nf,[1,5,25].map(n=>({id:"p"+n,n,name:"New call ×"+n,d:`Start a new call at midnight ${n} time${n>1?"s":""} using Legacy.`})));
 L("Story","reels","Reels unlocked","🎬",()=>S.st-1,nf,[10,25,50,SEG.length].map(n=>({id:"v"+n,n,name:n+" reels",d:`Unlock ${n} video reels by lasting longer on the call.`})));
 [1,2,3].forEach(n=>A("Story","done"+n,"Finished BAC "+n,`Unlock every reel of BAC ${n}.`,()=>S.done.includes(n)));
-L("Story","ev","Story events won","🎭",()=>Object.keys(S.evDone).length,v=>v+"/"+STORY_EVENTS.length,[1,4,STORY_EVENTS.length].map(n=>({id:"ev"+n,n,name:n+" story events",d:`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`})));
+L("Story","ev","Story events won","🎭",evCount,v=>v+"/"+STORY_EVENTS.length,[1,4,STORY_EVENTS.length].map(n=>({id:"ev"+n,n,name:n+" story events",d:`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`})));
+// Minigames: one win achievement per game, a few one-offs (flags are set by the games, only in story mode), and lines for beating them all / platinum medals
+MINIGAMES.forEach(g=>A("Minigames","mg_"+g.id,g.name+" cleared",`Beat the ${g.name} minigame.`,()=>!!S.gD[g.id],{nw:1}));
+[["brk_clean","Bagel Untouched","brk","Clear Bagel Cracker without dropping the bagel."],["mole_clean","Wrath Avoider","mole","Reach Bronze in Whack-a-Caller without hitting the wrath bagel."],["simon_16","Elephant Memory","simon","Reach round 16 in Run It Back."],
+ ["hang_perfect","Flawless Words","hang","Solve a word in Name That Caller with no mistakes."],["chess_fast","Checkmate In A Hurry","chess","Beat Mortimer at chess in 25 of your moves or fewer."],["snake_30","Anaconda Call","snake","Grow The Long Call to 30 callers."],
+ ["dino_duck","Duck And Cover","dino","Duck under 10 flying ads in one Four Million Seconds run."],["dash_clear","Dash Clear","dash","Reach the end of the level in Geometry Dash-In."],["flap_30","Two Birds, One Stone","flap","Fly through 30 gaps in a single Two Birds run."],
+ ["mem_pro","Photographic Memory","mem","Finish Too Incredible Match in 11 tries or fewer."],["c4_fast","Fourth Wall","c4","Beat Mortimer at Connect Four in 8 of your moves or fewer."],["cross_100","Chicken Of The Road","cross","Cross 100 lanes in Crossy Call."],
+ ["uno_called","UNO! (Said It)","uno","Win BAC Cards after pressing the UNO! button."],["m3_chain","Chain Reaction","m3","Trigger a 5-step chain in Fruit Loops Crush."],["mine_fast","Bomb Squad","mine","Beat Do Not Use If Glowing in under 60 seconds."],
+ ["pong_shutout","Timrek Shutout","pong","Beat Timrek 7-0."],["inv_clean","Perfect Defence","inv","Clear every wave of Octopus Invaders without losing a life."],["rhy_combo","Rhythm Machine","rhy","Hit 100 notes in a row in Best Day Rhythm."]
+].forEach(([k,n,g,d])=>A("Minigames","gx_"+k,n,d,()=>!!S.gX[k],{nw:1,sec:0}));
+L("Minigames","mgn","Minigames beaten","🕹️",gCount,v=>v+"/"+MINIGAMES.length,[1,6,12,MINIGAMES.length].map(n=>({id:"mgn"+n,n,o:NW,name:n===MINIGAMES.length?"Game Over (Won All)":n+" minigame"+(n>1?"s":"")+" beaten",d:`Beat ${n===MINIGAMES.length?"every":n} minigame${n>1?"s":""}.`})));
+L("Minigames","mgp","Platinum medals","🏅",()=>MINIGAMES.filter(g=>S.gM[g.id]>=3).length,v=>v+"/"+MINIGAMES.length,[1,6,12,MINIGAMES.length].map(n=>({id:"mgp"+n,n,o:NW,name:n===MINIGAMES.length?"Platinum Everything":"Platinum ×"+n,d:`Earn a Platinum medal in ${n===MINIGAMES.length?"every":n} minigame${n>1?"s":""}.`})));
 L("Bosses","boss","Timrek defeated","🎩",()=>S.bossW,nf,[[1],[3],[7],[15],[30,NW]].map(([n,o])=>({id:"w"+n,n,o,name:"Timrek defeated ×"+n,d:`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`})));
 L("Bagels","gold","Golden bagels clicked","🥯",()=>S.gold,nf,[[1],[7],[27],[77],[277],[777,NW]].map(([n,o])=>({id:"g"+n,n,o,name:n+" golden bagels",d:`Click ${n} golden bagel${n>1?"s":""}.`})));
 L("Bagels","wrath","Counterfeit bagels clicked","🙃",()=>S.wr,nf,[[1,"Fooled Once"],[10,"Fooled Ten Times"],[25,"Counterfeit Collector"]].map(([n,nm])=>({id:"wr"+n,n,o:NW,name:nm,d:`Click ${n} counterfeit bagel${n>1?"s":""} (the ones that look slightly off).`})));
@@ -332,11 +346,11 @@ function rngRoll(src){                                  // src: "daily" or "even
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
   modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose ${Math.round((.5-fx("kept"))*100)}% of your commitment.`,"Start a new call",()=>{
-    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
+    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; S.gO = {}; S.gT = {}; $("ev").hidden = true; act();
     say("We started a new call on New Year’s. We can only go up from here."); save(); ui(); });
 }
 function ascend(){                                        // "New call at midnight": the Legacy prestige
-  S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
+  S.leg += legGain(); S.resets++; S.rs = S.st; S.gO = {}; S.gT = {}; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); (Math.random() < .6 ? Aud.bonus("fire",60,"intro") : Aud.bonus("sky",30)); save(); checkAch(); ui();
 }
@@ -359,7 +373,7 @@ function creditCallers(dt){                               // adds each caller's 
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
-  if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
+  if (cutOn || ended || pickOpen || mgOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   // --- connection stability ---
@@ -372,6 +386,7 @@ function tick(){
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;
+  mgQueue(dt);
   if (boss) { boss.t -= dt; if (boss.t <= 0) loseBoss(); else showBoss(); }
   else if (catchC) { catchC.t -= dt; if (catchC.t <= 0) catchFail(); else showCatch(); }
   else if (ev) { ev.t -= dt; if (ev.t <= 0) resolveEv(false); else { const t = $("evt"); if (t) t.style.width = ev.t*10+"%"; } }
@@ -379,6 +394,7 @@ function tick(){
     if (S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
     else if (calm()) {
       if (S.evPend.length && bossCd <= 0) startStoryEvent(S.evPend.shift());
+      else if (S.gP.length && bossCd <= 0) mgOffer(S.gP.shift());
       else if (S.nbd > 0 && S.best/DAY >= S.nbd) startTimrek();
       else if ((nextEv -= dt) <= 0) spawnEv();
       else if ((nextGold -= dt) <= 0) { nextGold = (70+Math.random()*80)/(1+fx("gbf")); spawnGold(Math.random() < .2*Math.max(0,1+fx("wrath")) ? "wrath" : "gold"); }

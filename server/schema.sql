@@ -60,3 +60,13 @@ CREATE TABLE IF NOT EXISTS save_backups (
   why TEXT
 );
 -- (The Worker also creates/upgrades all of this by itself the first time it runs, so running this file again is optional.)
+
+-- Arcade (minigame) high scores: one row per player per game. Created automatically by the Worker; listed here for reference.
+CREATE TABLE IF NOT EXISTS arcade (
+  game TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  PRIMARY KEY (game, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC);

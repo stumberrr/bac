@@ -193,3 +193,17 @@ Players from before the accounts update only get their Discord username shown af
 4. Open the leaderboard a few times (it refreshes every 60 seconds). Five names are filled in per refresh until none are left.
 
 The bot needs no permissions and does not have to join any server. It only reads each user's public username by their ID. Without the secret nothing happens and nothing breaks.
+
+## Minigames and the Arcade (new Worker version)
+
+The Worker now also serves Arcade high scores (`GET /arcade?game=ID`, `POST /arcade`). **Nothing to set up by hand:** the `arcade` table is created automatically the first time the new Worker runs (it is also listed at the bottom of `schema.sql` for reference). Just redeploy the Worker:
+
+```
+cd server
+npx wrangler deploy
+```
+
+If you skip the redeploy the game still works completely; the Arcade tab just shows no leaderboard until you deploy.
+
+The 18 games live in `js/mgames1.js`, `js/mgames2.js` and `js/mgames3.js`; their names, reels, medal scores and music are listed in `MINIGAMES` in `js/config.js`. The rhythm game and Geometry Dash-In use note charts measured from the real songs (`js/charts.js`), so if you ever replace Best Day Of My Life or Monkeys Spinning Monkeys with a different edit, their notes will no longer line up with the music.
+

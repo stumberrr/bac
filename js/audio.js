@@ -14,7 +14,7 @@ const Aud=(()=>{
 // A scene uses its cue, else its loop, else its base region, and repeats it until the scene is over.
 const TR={
  moon:{f:"moon-men",n:"Moon Men (Jake Chudnow)",base:[3,88,-9.5]},
- best:{f:"best-day-of-my-life",n:"Best Day Of My Life",base:[3,190,-6.0]},
+ best:{f:"best-day-of-my-life",n:"Best Day Of My Life",base:[3,190,-6.0],cues:{rhy:[3,190,-6.0]}},
  sky:{f:"mr-blue-sky",n:"Mr. Blue Sky",base:[6,258,-11.3]},
  cheer:{f:"sweet-caroline",n:"Sweet Caroline",cues:{a:[54,84,-14.1],b:[132,168,-15.2],c:[168,198,-14.5]}},          // very dynamic song, so only its loud chorus parts are used
  tim:{f:"sunshine-lollipops-rainbows",n:"Sunshine, Lollipops and Rainbows",loop:[4,83,-11.3]},
@@ -23,7 +23,7 @@ const TR={
  sad:{f:"undertale-fallen-down",n:"Fallen Down (rainy)",loop:[2,201,-18.0]},
  danse:{f:"danse-morialta",n:"Danse Morialta (Kevin MacLeod)",base:[0,57,-15.9],loop:[0,219,-13.3],cues:{climax:[78,138,-10.6]}},   // calm first act in the playlist, whole piece in winter, loud climax for Mortimer
  fire:{f:"firework",n:"Firework",base:[6,222,-11.2],cues:{intro:[6,50,-13.6],chorus:[54,84,-10.5],final:[120,180,-10.2]}},
- monk:{f:"monkeys-spinning-monkeys",n:"Monkeys Spinning Monkeys (Kevin MacLeod)",base:[2,124,-17.3],cues:{hot:[72,124,-15.5]}},
+ monk:{f:"monkeys-spinning-monkeys",n:"Monkeys Spinning Monkeys (Kevin MacLeod)",base:[2,124,-17.3],cues:{hot:[72,124,-15.5],dash:[2,74,-17.3]}},
  story:{f:"story-of-my-life",n:"Story of My Life (Arlo Young)",base:[6,120,-8.5]},
  crisis:{f:"crisis",n:"Crisis (Kevin MacLeod)",loop:[6,57.9,-17.7]},                                                    // loops before its closing flourish
  terry:{f:"terry-and-june",n:"Terry And June (John Lloyd Shakespeare)",base:[2,52,-15.3]}};
@@ -61,13 +61,14 @@ function pool(){const d=S.secs/DAY;return d<30?["moon","best","terry","monk"]:d<
 function baseTrack(){const P=pool(),ok=P.filter(k=>el[k]&&TR[k].base),pl=ok.length?ok:P.filter(k=>TR[k].base);
  if(!baseKey||baseDone||!pl.includes(baseKey)){let c=pl.filter(k=>!recent.includes(k));if(!c.length)c=pl.filter(k=>k!==baseKey);if(!c.length)c=pl;baseKey=c[Math.random()*c.length|0];recent=[baseKey,...recent].slice(0,2)}
  return baseKey}
-let baseKey=null;
+let baseKey=null,gm=null;
 const tab=()=>{const b=document.querySelector("#tabs .on");return b?b.dataset.t:""},isOpen=i=>{const e=$(i);return e&&e.classList.contains("show")};
 // What is happening right now decides the song: [song, cue or null, asBase]. Earlier lines win.
 function scene(){
   if(isOpen("achp"))return["fire","chorus"];if(isOpen("lbd"))return["boss"];if(isOpen("stats"))return["monk"];if(isOpen("tree"))return["story"];
   const t=tab();return t==="reels"?["terry"]:t==="val"?["sky"]:t==="leg"?["story"]:null}
 function pick(){
+  if(gm)return[gm[0],gm[1]];                          // a minigame is open: its own song
   if(ended){if(!endK)endK=Math.random()<.35?"story":"sad";return[endK]}endK=null;
   if(boss&&boss.main)return["boss"];
   if(stab<25){if(!panK)panK=Math.random()<.55?"crisis":"panic";return[panK]}if(stab>=32)panK=null;
@@ -93,4 +94,4 @@ $("mute").onclick=$("vmm").onclick=()=>{S.mute=S.mute?0:1;setVol()};
 addEventListener("pointerdown",()=>{if(!go0){go0=1;auto()}},{once:true});
 setInterval(auto,500);                       // notice windows and tabs quickly (the 2 second wait starts when you open them)
 setVol();
-return{auto,busy:()=>Date.now()<until||cur=="tim",bonus(k,s,cue){if(!TR[k])return;bk=k;bkCue=cue||null;until=Date.now()+s*1000;auto()},hold(b){held=b;if(b){if(cur){stopCur()}}else auto()},status,setVol,now:()=>cur,reg:()=>curReg,want:()=>pick()[0],wantFull:pick,tracks:TR,trim,loaded:()=>Object.keys(el)}})();
+return{game(k,cue,restart){if(!k){gm=null;stopCur();auto();return}gm=[k,cue||null];if(restart&&cur===k&&el[k]){const T=TR[k];let reg=(cue&&T.cues&&T.cues[cue])||T.loop||T.base;if(!reg&&T.cues)reg=Object.values(T.cues)[0];curReg=reg;curCue=cue||null;curBase=false;baseDone=false;el[k].currentTime=reg[0];el[k].play().catch(()=>{});return}auto()},pos:()=>cur&&el[cur]&&!el[cur].paused?el[cur].currentTime:-1,auto,busy:()=>Date.now()<until||cur=="tim",bonus(k,s,cue){if(!TR[k])return;bk=k;bkCue=cue||null;until=Date.now()+s*1000;auto()},hold(b){held=b;if(b){if(cur){stopCur()}}else auto()},status,setVol,now:()=>cur,reg:()=>curReg,want:()=>pick()[0],wantFull:pick,tracks:TR,trim,loaded:()=>Object.keys(el)}})();

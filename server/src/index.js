@@ -77,6 +77,8 @@ function ensureSchema(env) {
     await env.DB.batch([
       env.DB.prepare("CREATE TABLE IF NOT EXISTS identities (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, provider TEXT NOT NULL, sub TEXT NOT NULL, email TEXT, picture TEXT, created INTEGER NOT NULL, UNIQUE (provider, sub))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS arcade (game TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (game, user_id))"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -395,6 +397,30 @@ async function leaderboard(req, env, url, ctx) {
   return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
 }
 
+/* ---------- Arcade high scores (minigames; nothing here counts toward anything real) ---------- */
+const ARCADE_MAX = { brk: 5000, mole: 3000, simon: 60, hang: 2000, snake: 4000, dino: 100000, flap: 5000, mem: 2000, c4: 2000, cross: 5000, uno: 2000, m3: 100000, mine: 2000, pong: 500, inv: 20000, rhy: 100000, dash: 5000, chess: 2000 };   // sanity caps per game
+async function arcadeTop(req, env, url) {
+  const g = url.searchParams.get("game");
+  if (!ARCADE_MAX[g]) return fail(req, env, 400, "Unknown game.");
+  const rows = (await env.DB.prepare(
+    "SELECT u.id, u.name, u.avatar, u.discord_name AS d, a.score AS v FROM arcade a JOIN users u ON u.id = a.user_id WHERE a.game = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) ORDER BY a.score DESC, a.updated ASC LIMIT 25"
+  ).bind(g).all()).results;
+  return json(req, env, { game: g, rows });
+}
+async function arcadeSubmit(req, env, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
+  const g = String(b.game || ""), sc = Math.floor(Number(b.score));
+  if (!ARCADE_MAX[g]) return fail(req, env, 400, "Unknown game.");
+  if (!Number.isFinite(sc) || sc < 0 || sc > ARCADE_MAX[g]) return fail(req, env, 400, "That score is out of range.");
+  const old = await env.DB.prepare("SELECT score FROM arcade WHERE game = ? AND user_id = ?").bind(g, user.id).first();
+  if (!old) await env.DB.prepare("INSERT OR IGNORE INTO arcade (game, user_id, score, updated) VALUES (?, ?, ?, ?)").bind(g, user.id, sc, Date.now()).run();
+  else if (sc > old.score) await env.DB.prepare("UPDATE arcade SET score = ?, updated = ? WHERE game = ? AND user_id = ?").bind(sc, Date.now(), g, user.id).run();
+  const best = Math.max(sc, old ? old.score : 0);
+  const named = !!(user.name_custom || user.discord_id);
+  const r = await env.DB.prepare("SELECT COUNT(*) + 1 AS rank FROM arcade a JOIN users u ON u.id = a.user_id WHERE a.game = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) AND a.score > ?").bind(g, best).first();
+  return json(req, env, { best, rank: user.public && named ? r.rank : null });
+}
+
 async function myRank(req, env, url, user) {
   const col = BOARDS[url.searchParams.get("board") || "tot"];
   if (!col) return fail(req, env, 400, "Unknown board.");
@@ -432,6 +458,7 @@ export default {
       if (path === "/auth/google/login" && m === "GET") return handleLogin(req, env, url, "google");
       if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
+      if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
@@ -462,6 +489,7 @@ export default {
       if (path === "/me/avatar" && m === "POST") return setAvatar(req, env, user);
       const im = /^\/identity\/(\d+)$/.exec(path);
       if (im && m === "DELETE") return unlinkIdentity(req, env, user, Number(im[1]));
+      if (path === "/arcade" && m === "POST") return arcadeSubmit(req, env, user);
       if (path === "/rank" && m === "GET") return myRank(req, env, url, user);
       if (path === "/settings" && m === "POST") {
         const b = await req.json().catch(() => ({}));
