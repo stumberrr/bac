@@ -51,6 +51,7 @@ function loadSave(){
 }
 /* The winter achievements used to share the ids "w1" with the Timrek ones. Give them their own ids once (nobody loses or gains a slot, except one that was hidden behind the clash). */
 function fixAch(s){
+  if (s.arcV !== 2) { s.arc = {}; s.arcV = 2; }                              // one-time: the minigames were reworked, so everyone's old Arcade bests are cleared
   if (s.ach.includes("w5")) s.ach[s.ach.indexOf("w5")] = "wn5";
   s.ach = s.ach.filter(id => !/^(mg_|gx_|mgn\d|mgp\d)/.test(id));       // the minigame achievements were removed: they vanish from old saves (no compensation)
   if (s.ach.includes("w1")) { if (s.winters >= 1 && !s.ach.includes("wn1")) s.ach.push("wn1"); if (!(s.bossW >= 1)) s.ach.splice(s.ach.indexOf("w1"), 1); }
