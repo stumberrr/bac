@@ -61,7 +61,7 @@ document.addEventListener("click", e => { const t = e.target.closest("[data-tip]
 /* ---------- Building the static parts of the page ---------- */
 function build(){
   $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
-  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small></div></div>`; });
+  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small></div><span class="rr"></span></div>`; });
   $("ach").innerHTML = h;
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
   renderRng();
@@ -137,6 +137,21 @@ function uiNow(){
 }
 function upInfo(id){ const u = UPM[id]; if (u) $("upi").innerHTML = `<b>${u.name}</b> · ${nf(u.cost)} commitment${touchy?" · tap again to buy":""}<br>${u.d} <i>${u.f}</i>`; }
 
+/* ---------- Achievement rarity: the % of logged-in players who have each one (from the server, refreshed at most every 10 minutes) ---------- */
+const ARS = {n:0, c:{}, at:0, busy:false};
+function arsLoad(){
+  if (typeof ACCOUNT_API !== "string" || !ACCOUNT_API || ARS.busy || Date.now()-ARS.at < 3e5) return;
+  ARS.busy = true;
+  fetch(ACCOUNT_API.replace(/\/+$/,"")+"/achstats").then(r => r.ok ? r.json() : null).then(j => { ARS.busy = false; ARS.at = Date.now();
+    if (j && j.c && j.n > 0) { ARS.n = j.n; ARS.c = j.c; apLast = ""; lastAch = ""; if ($("achp").classList.contains("show")) apRender(); achRarity(); } }).catch(() => { ARS.busy = false; ARS.at = Date.now()-2.5e5; });
+}
+let lastAch = "";
+const rarPct = id => ARS.n > 0 ? (ARS.c[id]||0)/ARS.n*100 : null;
+const rarTxt = p => p === null ? "" : p === 0 ? "0%" : ARS.n < 100 ? Math.round(p)+"%" : p < .1 ? "<0.1%" : p < 10 ? p.toFixed(1)+"%" : Math.round(p)+"%";   // with few players, decimals would be fake precision
+const rarCls = p => p === null ? "" : p < 10 ? "r4" : p < 25 ? "r3" : p < 50 ? "r2" : "r1";                  // thresholds suit a small community: under 10% = rarest
+const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="rar ${rarCls(p)}" title="${(ARS.c[id]||0)} of ${ARS.n} logged-in players have this">${rarTxt(p)}</i>`; };
+setInterval(() => { if (!document.hidden && ($("achp").classList.contains("show") || !$("p-ach").hidden)) arsLoad(); }, 60000);   // keeps the numbers fresh while you are looking at them
+function achRarity(){ document.querySelectorAll("#ach .ar").forEach(e => { const t = e.querySelector(".rr"); if (t) t.innerHTML = rarTag(e.dataset.a); }); }
 /* ---------- Achievement progress window: one card per line (bar with a tick for every tier), one row per one-off ---------- */
 const apOpen = {}; let apLast = "";
 const apOwn = a => S.ach.includes(a.id);
@@ -147,24 +162,24 @@ function apCard(ln, un){
   const head = ln.caller !== undefined ? `<span class="apic">${pw(ln.caller,26)}</span>` : `<span class="apic">${ln.ic}</span>`;
   const ticks = t.map((a,i)=>`<u class="${own[i]?"on":""}" style="left:${(i+1)/t.length*100}%"></u>`).join("");
   const info = masked ? "Meet this caller to find out." : all ? "Every tier earned ✓" : `Next: <b>${t[nx].name}</b> · ${ln.fmt(cur)} / ${ln.fmt(t[nx].n)}`;
-  const rows = ex ? `<div class="apt">${t.map((a,i)=>`<div class="${own[i]?"on":""}"><b>${own[i]?"✓":"○"}</b><span>${masked?"???":a.name}<small>${masked?"":a.d+" · "+ln.fmt(a.n)}</small></span></div>`).join("")}</div>` : "";
+  const rows = ex ? `<div class="apt">${t.map((a,i)=>`<div class="${own[i]?"on":""}"><b>${own[i]?"✓":"○"}</b><span>${masked?"???":a.name}<small>${masked?"":a.d+" · "+ln.fmt(a.n)}</small></span>${rarTag(a.id)}</div>`).join("")}</div>` : "";
   return `<div class="apc${all?" full":""}" data-k="${k}"><div class="aph">${head}<b>${masked?"???":ln.title}</b><em>${masked?"":ln.fmt(cur)}</em></div><div class="apbar"><i style="width:${w}%"></i>${ticks}</div><div class="apn"><span>${info}</span> <span class="apx">${ex?"▲":"▼"} ${done}/${t.length}</span></div>${rows}</div>`;
 }
 function apRow(a, open){
   const own = apOwn(a), hide = a.sec && !own && !open, pr = !own && !hide && a.prog ? a.prog() : null;
   const bar = pr ? `<div class="apbar sm"><i style="width:${Math.max(0,Math.min(100,pr[0]/pr[1]*100))}%"></i></div>` : "";
-  return `<div class="apr${own?" on":""}${a.sec?" sec":""}"><b>${own?"✓":a.sec?"🤫":"○"}</b><span>${hide?"???":a.name}<small>${hide?"A secret achievement. Earn all the others to see its hint.":(a.sec&&!own?"Hint: ":"")+a.d}</small>${bar}</div>${pr?`<em class="apv">${nf(pr[0])} / ${nf(pr[1])}</em>`:""}</div>`;
+  return `<div class="apr${own?" on":""}${a.sec?" sec":""}"><b>${own?"✓":a.sec?"🤫":"○"}</b><span>${hide?"???":a.name}<small>${hide?"A secret achievement. Earn all the others to see its hint.":(a.sec&&!own?"Hint: ":"")+a.d}</small>${bar}</div>${pr?`<em class="apv">${nf(pr[0])} / ${nf(pr[1])}</em>`:""}${rarTag(a.id)}</div>`;
 }
 function apHTML(){
   const un = unlockedN(), open = secretsOpen(), n = S.ach.length;
-  let h = `<div class="apsum"><b>${n}/${ACH.length}</b> achievements · <b>+${(achBoost()*100).toFixed(1)}%</b> income<div class="bar"><i style="width:${n/ACH.length*100}%;background:var(--warn)"></i></div></div>`;
+  let h = `<div class="apsum"><b>${n}/${ACH.length}</b> achievements · <b>+${(achBoost()*100).toFixed(1)}%</b> income<div class="bar"><i style="width:${n/ACH.length*100}%;background:var(--warn)"></i></div>${ARS.n ? `<div class="small">The % tags show how many of the ${nf(ARS.n)} logged-in players have each achievement (updated every few minutes).</div>` : ""}</div>`;
   const cats = []; ACH.forEach(a => { if (!cats.includes(a.cat)) cats.push(a.cat); });
   cats.forEach(c => { const lines = LINES.filter(l => l.cat === c), singles = ACH.filter(a => a.cat === c && !a.line);
     h += `<h3 class="ah">${c}</h3>` + (lines.length ? `<div class="apg">${lines.map(l=>apCard(l,un)).join("")}</div>` : "") + (singles.length ? `<div class="aps">${singles.map(a=>apRow(a,open)).join("")}</div>` : ""); });
   return h;
 }
 function apRender(){ const h = apHTML(); if (h !== apLast) { const b = $("apbody"), y = b.scrollTop; apLast = h; b.innerHTML = h; b.scrollTop = y; } }
-$("achp-open").onclick = () => { see("achp"); $("achp").classList.add("show"); apLast = ""; apRender(); };
+$("achp-open").onclick = () => { arsLoad(); see("achp"); $("achp").classList.add("show"); apLast = ""; apRender(); };
 $("apclose").onclick = () => $("achp").classList.remove("show");
 $("apbody").onclick = e => { const c = e.target.closest(".apc"); if (c) { apOpen[c.dataset.k] = !apOpen[c.dataset.k]; apLast = ""; apRender(); } };
 
@@ -284,7 +299,7 @@ $("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1
 treePointer();
 $("tree-open").onclick = () => { see("web"); selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); if (b.dataset.t === "arc") renderArc(); ui(); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); if (b.dataset.t === "arc") renderArc(); if (b.dataset.t === "ach") arsLoad(); ui(); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br><br><br><b>Music</b><br>Danse Morialta, Monkeys Spinning Monkeys and Crisis by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0). Terry And June by John Lloyd Shakespeare. Story of My Life by Arlo Young. Moon Men by Jake Chudnow. Firework, Sweet Caroline, Best Day Of My Life, Mr. Blue Sky, Hey Jude, We Are The Champions and others belong to their artists.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });

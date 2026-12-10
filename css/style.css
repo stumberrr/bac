@@ -179,3 +179,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .mgi{font-size:54px;line-height:1}.mgtiers{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-size:13px;margin:8px 0}.mgtiers span{background:#ffffff14;border-radius:8px;padding:3px 8px}
 .arcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0}.arcc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;text-align:center;border-radius:14px}.arcc b{font-size:13px}.arcc small{color:var(--muted);font-size:11px}.arcc.on{outline:2px solid var(--pri)}.arcc.lock{opacity:.5;cursor:default}.mgi2{font-size:28px}
 .arcd{background:var(--card2);border-radius:14px;padding:10px;margin-top:6px}.arcd h3{margin:0 0 4px}.arcd h4{margin:10px 0 4px}.arcl{margin:0;padding-left:22px}.arcl li{display:list-item;padding:3px 0}.arcl li span{display:inline-block;max-width:70%}.arcl li b{float:right}
+
+/* achievement rarity tags */
+.rar{font-style:normal;font-size:11px;font-weight:800;padding:1px 7px;border-radius:8px;background:var(--card2);color:var(--muted);margin-left:auto;white-space:nowrap;align-self:center;flex:none}.rr{margin-left:auto;align-self:center;flex:none}
+.rar.r2{color:#5aa9ff}.rar.r3{color:#b27bff}.rar.r4{color:#e8a800;background:#ffd84a22}

@@ -397,6 +397,21 @@ async function leaderboard(req, env, url, ctx) {
   return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
 }
 
+/* ---------- Achievement rarity: how many logged-in players have each achievement (recounted at most every 5 minutes) ---------- */
+async function achStats(req, env, ctx) {
+  const cache = caches.default, key = new Request(new URL(req.url).origin + "/achstats");
+  const hit = await cache.match(key); let payload;
+  if (hit) payload = await hit.text();
+  else {
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM saves s JOIN users u ON u.id = s.user_id WHERE u.banned = 0 AND s.play >= 300").first()).n;   // players who actually played (5+ minutes)
+    const rows = (await env.DB.prepare("SELECT j.value AS id, COUNT(*) AS c FROM saves s JOIN users u ON u.id = s.user_id, json_each(s.data, '$.ach') j WHERE u.banned = 0 AND s.play >= 300 GROUP BY j.value").all()).results;
+    const c = {}; for (const r of rows) if (typeof r.id === "string" && r.id.length < 40) c[r.id] = r.c;
+    payload = JSON.stringify({ n, c, t: Date.now() });
+    ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=300" } })));
+  }
+  return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
+}
+
 /* ---------- Arcade high scores (minigames; nothing here counts toward anything real) ---------- */
 const ARCADE_MAX = { brk: 5000, mole: 3000, simon: 60, hang: 2000, snake: 4000, dino: 100000, flap: 5000, mem: 2000, c4: 2000, cross: 5000, uno: 2000, m3: 100000, mine: 2000, pong: 500, inv: 20000, rhy: 100000, dash: 5000, chess: 2000 };   // sanity caps per game
 async function arcadeTop(req, env, url) {
@@ -459,6 +474,7 @@ export default {
       if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
+      if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
