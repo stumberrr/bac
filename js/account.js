@@ -37,7 +37,7 @@ const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login chec
 const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); } catch (e) {} };   // after a login/sync reload, don’t show the title screen again
 const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
 
-let picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
+let pwOpen = "", pwMsg = "", pwName = "", picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 
@@ -155,6 +155,29 @@ const iniSpan = (u, sz) => `<span class="ini" style="width:${sz}px;height:${sz}p
 const pic = (u, sz = 28) => u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="${sz}" height="${sz}" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer" onerror="this.outerHTML=this.dataset.f" data-f="${esc(iniSpan(u, sz))}">` : iniSpan(u, sz);   // if the picture is blocked (school networks block Discord's CDN) show the initial instead of an empty image
 const who = u => `${pic(u)}${esc(u.name)}`;
 const handleTag = r => r.d ? `<span class="dh"> · Discord @${esc(r.d)}</span>` : "";   // shown when the leaderboard name isn’t their Discord name, so nobody can pass as someone else
+/* Username + password: the password is stretched HERE (PBKDF2, salted with the username) and only the resulting key is sent, never the password. */
+const USER_OK = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,18}[A-Za-z0-9]$/, WEAK = ["password", "12345678", "123456789", "1234567890", "qwertyui", "iloveyou", "password1", "11111111", "abcdefgh", "baconbrother", "keepthecall"];
+async function deriveKey(name, pass) {
+  const te = new TextEncoder(), k = await crypto.subtle.importKey("raw", te.encode(pass.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode("bac-login-v1:" + name.toLowerCase()), iterations: 210000 }, k, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function pwProblem(name, pass, checkPass = true) {
+  if (!USER_OK.test(name)) return "A username is 3 to 20 letters, numbers, dots, dashes or underscores.";
+  if (!checkPass) return "";
+  if (pass.length < 8) return "Use at least 8 characters for the password.";
+  if (pass.length > 100) return "That password is too long.";
+  if (pass.toLowerCase() === name.toLowerCase() || WEAK.includes(pass.toLowerCase())) return "That password is too easy to guess. Pick another.";
+  return "";
+}
+const pwWhy = `<p class="small">No email is used, so there is <b>no password reset</b>: write it down, or add Discord or Google to this account as a backup. Your password never leaves this device; only a scrambled key made from it is sent.</p>`;
+const pwErr = () => pwMsg ? `<p class="small" style="color:var(--bad)">⚠ ${esc(pwMsg)}</p>` : "";
+function pwRow(rm) {
+  const pi = ids.find(i => i.provider === "password");
+  if (pi) return `<div class="lgr"><span>🔒 Username · <b>${esc(pi.email)}</b></span><span><button data-a="pwopen" data-m="chg">Change password</button> ${rm(pi)}</span></div>${pwOpen === "chg" ? `<div class="pwf"><div class="mrow"><input id="pwc" type="password" autocomplete="current-password" placeholder="Current password" style="flex:1;min-width:140px"><input id="pwp" type="password" autocomplete="new-password" placeholder="New password" style="flex:1;min-width:140px"><button class="big" data-a="pwsave">Save</button></div>${pwErr()}</div>` : ""}`;
+  const sug = (user && user.name || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 20);
+  return `<div class="lgr"><span>🔒 Username & password · not set</span><button data-a="pwopen" data-m="add">Add one</button></div>${pwOpen === "add" ? `<div class="pwf"><p class="small">Handy when Discord and Google are blocked or need approval, like on a school computer. It logs into this same account and save.</p><div class="mrow"><input id="pwu" maxlength="20" autocomplete="username" value="${esc(pwName || sug)}" placeholder="Username" style="flex:1;min-width:120px"><input id="pwp" type="password" autocomplete="new-password" placeholder="Password (8+ characters)" style="flex:1;min-width:140px"><button class="big" data-a="pwsave">Save</button></div>${pwWhy}${pwErr()}</div>` : ""}`;
+}
 function loginButtons() {
   return `<button class="big" data-a="login" data-p="discord">Log in with Discord</button>${prov.google ? ` <button class="big" data-a="login" data-p="google" style="background:#fff;color:#222">Log in with Google</button>` : ""}`;
 }
@@ -163,6 +186,8 @@ function accountHTML() {
   if (!user) return `${msg}<h3 class="ah">Log in to sync and compete</h3>
     <p class="small">Keep one save across your phone and computer, show up on the leaderboards and view other players’ profiles. Playing without an account still works exactly as before.</p>
     <div class="mrow">${loginButtons()}</div>
+    <div class="mrow"><button data-a="pwopen" data-m="out">🔑 Use a username and password instead</button></div>
+    ${pwOpen === "out" ? `<div class="pwf"><p class="small">For computers where Discord and Google are blocked or need an administrator’s approval. Pick a username and a password: new here? Press Create account. Already made one? Log in.</p><div class="mrow"><input id="pwu" maxlength="20" autocomplete="username" value="${esc(pwName)}" placeholder="Username" style="flex:1;min-width:120px"><input id="pwp" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" style="flex:1;min-width:140px"></div><div class="mrow"><button class="big" data-a="pwgo" data-m="login">Log in</button><button class="big" data-a="pwgo" data-m="register">Create account</button></div>${pwWhy}${pwErr()}</div>` : ""}
     <p class="small">${prov.google ? "Discord is blocked where you are, like on a school Chromebook? Use Google. You can add Discord to the same account later, and the other way around. " : ""}What’s stored: your login’s ID, your Discord name and picture (or your Google email and picture, never your Google name), plus your game save. You can hide yourself from leaderboards or delete everything at any time.</p>
     <h3 class="ah">Reset progress</h3><button id="ares" data-a="reset">Reset all progress</button>
     <p class="small">Erases everything on this device and starts over from zero.</p>`;
@@ -180,6 +205,7 @@ function accountHTML() {
     <h3 class="ah">Logins on this account</h3>
     <div class="lg">${dc ? `<div class="lgr"><span>🎮 Discord · <b>@${esc(user.discord.name || user.discord.display)}</b></span>${rm(dc)}</div>` : prov.discord ? `<div class="lgr"><span>🎮 Discord · not linked</span><button data-a="link" data-p="discord">Link Discord</button></div>` : ""}
     ${gs.map(g => `<div class="lgr"><span>🔑 Google · ${esc(g.email || "account")}</span><span>${!dc && gs.length > 1 ? `<button data-a="pic" data-i="${g.id}">Use its picture</button> ` : ""}${rm(g)}</span></div>`).join("")}
+    ${pwRow(rm)}
     ${prov.google ? `<div class="lgr"><span>${gs.length}/3 Google accounts</span><button data-a="link" data-p="google" ${gs.length >= 3 ? "disabled" : ""}>+ Add a Google account</button></div>` : ""}</div>
     <p class="small">Any of these logs into this same account and save. Google accounts only log you in (and lend a picture when there’s no Discord); your Google name is never shown, and others never see your email. ${dc ? "Your name and picture come from Discord unless you pick your own name." : "Linking Discord later makes your picture (and, if you want, name) come from Discord."} If a login you add already has its own account, the two are combined and the save that’s further ahead is kept (the other is backed up).</p>
     <p class="small">${esc(syncNote || "Your save syncs to the cloud every 5 minutes while this page is open, and when you leave the page.")}</p>
@@ -251,6 +277,27 @@ $("abody").onclick = async e => {
   if (act === "dname") { const r = await api("/me/name", { method: "POST", body: JSON.stringify({ name: null }) }); if (r.ok) { nameMsg = ""; await refreshMe(); } else { nameMsg = r.j.error || "Couldn’t do that."; render(); } }
   if (act === "upl") { $("apic").click(); }
   if (act === "dpic") { const r = await api("/me/avatar/upload", { method: "POST", body: JSON.stringify({ data: null }) }); picMsg = r.ok ? "" : (r.j.error || "Couldn’t do that."); await refreshMe(); }
+  if (act === "pwopen") { const m = a.dataset.m; pwOpen = pwOpen === m ? "" : m; pwMsg = ""; pwName = ""; render(); if (pwOpen) setTimeout(() => ($("pwu") || $("pwc") || {}).focus && ($("pwu") || $("pwc")).focus(), 30); return; }
+  if (act === "pwgo" || act === "pwsave") {
+    const adding = act === "pwsave" && pwOpen === "add", changing = act === "pwsave" && pwOpen === "chg", name = $("pwu") ? $("pwu").value.trim() : "", pass = $("pwp").value; if (name) pwName = name;
+    const bad = pwProblem(name || "abc", pass, act === "pwgo" ? a.dataset.m === "register" : true) || (changing && !$("pwc").value ? "Type your current password." : "") || (act === "pwgo" && a.dataset.m === "login" && pass.length < 1 ? "Type your password." : "");
+    if (act === "pwgo" && !USER_OK.test(name)) { pwMsg = pwProblem(name, pass, false); render(); return; }
+    if (bad) { pwMsg = bad; render(); return; }
+    a.disabled = true; const t0 = a.textContent; a.textContent = "Working…"; pwMsg = "";
+    try {
+      if (act === "pwgo") {
+        const r = await api("/auth/password", { method: "POST", body: JSON.stringify({ mode: a.dataset.m, username: name, key: await deriveKey(name, pass) }) });
+        if (!r.ok) { pwMsg = r.status === 0 ? "Can’t reach the server right now." : (r.j.error || "That didn’t work."); a.disabled = false; a.textContent = t0; render(); return; }
+        LS.set(TK, r.j.token); loggedOut = false; pwOpen = ""; pwName = ""; note = "ok"; await init(); return;
+      }
+      const un = adding ? name : ids.find(i => i.provider === "password").email;
+      const body = { key: await deriveKey(un, pass) }; if (adding) body.username = name; else body.current = await deriveKey(un, $("pwc").value);
+      const r = await api("/me/password", { method: "POST", body: JSON.stringify(body) });
+      if (!r.ok) { pwMsg = r.status === 0 ? "Can’t reach the server right now." : (r.j.error || "That didn’t work."); a.disabled = false; a.textContent = t0; render(); return; }
+      pwOpen = ""; okNote = adding ? "✔ Username and password added. You can now log in with them anywhere." : "✔ Password changed. Other devices will need to log in again."; await refreshMe();
+    } catch (err) { pwMsg = "Your browser couldn’t do that (" + (err.message || "error") + ")."; render(); }
+    return;
+  }
   if (act === "pic") { const r = await api("/me/avatar", { method: "POST", body: JSON.stringify({ id: +a.dataset.i }) }); if (r.ok) await refreshMe(); }
   if (act === "unlink") {
     if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to remove"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Remove"; }, 4000); return; }

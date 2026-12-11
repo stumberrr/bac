@@ -74,7 +74,10 @@ function ensureSchema(env) {
     const cols = (await env.DB.prepare("PRAGMA table_info(users)").all()).results.map(c => c.name), had = cols.includes("discord_id");
     for (const [c, def] of [["discord_id", "TEXT"], ["discord_name", "TEXT"], ["discord_display", "TEXT"], ["discord_avatar", "TEXT"], ["name_custom", "INTEGER NOT NULL DEFAULT 0"], ["name_changed", "INTEGER NOT NULL DEFAULT 0"], ["avatar_pref", "INTEGER"]])
       if (!cols.includes(c)) { try { await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${c} ${def}`).run(); } catch { /* another request added it first */ } }
+    const icols = (await env.DB.prepare("PRAGMA table_info(identities)").all()).results.map(c => c.name);
+    if (icols.length && !icols.includes("pw")) { try { await env.DB.prepare("ALTER TABLE identities ADD COLUMN pw TEXT").run(); } catch { /* another request added it first */ } }
     await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS rate (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS identities (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, provider TEXT NOT NULL, sub TEXT NOT NULL, email TEXT, picture TEXT, created INTEGER NOT NULL, UNIQUE (provider, sub))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS arcade (game TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (game, user_id))"),
@@ -253,6 +256,75 @@ async function setAvatar(req, env, user) {
   const b = await req.json().catch(() => ({})), id = b.id === null ? null : Number(b.id);
   if (id !== null && !await env.DB.prepare("SELECT 1 FROM identities WHERE id = ? AND user_id = ? AND provider = 'google'").bind(id, user.id).first()) return fail(req, env, 404, "That Google account isn’t on your account.");
   await env.DB.prepare("UPDATE users SET avatar_pref = ? WHERE id = ?").bind(id, user.id).run(); await refreshProfile(env, user.id);
+  return json(req, env, { ok: true });
+}
+
+
+/* ---------- Username + password (for networks where Discord/Google sign-in is blocked or needs admin approval) ----------
+   The browser does the slow part: it stretches the password with PBKDF2 (210,000 rounds, salted with the username) and sends only that 256-bit
+   key. The Worker never sees the password, and stores just a salted SHA-256 of the key. (Worker CPU time is tiny on the free plan, so the
+   heavy hashing can't be done here.) There is no email, so there is no password reset: that is said clearly in the UI. */
+const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
+const pwStore = async key => { const salt = randToken().slice(0, 22); return salt + "$" + b64u(await crypto.subtle.digest("SHA-256", enc.encode(salt + "." + key))); };
+async function pwCheck(stored, key) {
+  const [salt, h] = String(stored || "x$y").split("$"); const x = b64u(await crypto.subtle.digest("SHA-256", enc.encode(salt + "." + key)));
+  return stored ? safeEqual(x, h || "") : false;
+}
+async function rateGet(env, k) { const r = await env.DB.prepare("SELECT n, until FROM rate WHERE k = ?").bind(k).first(); return r && r.until >= Date.now() ? r : null; }
+async function rateHit(env, k, windowMs) {
+  const now = Date.now(), r = await rateGet(env, k);
+  if (!r) await env.DB.prepare("INSERT OR REPLACE INTO rate (k, n, until) VALUES (?, 1, ?)").bind(k, now + windowMs).run();
+  else await env.DB.prepare("UPDATE rate SET n = n + 1 WHERE k = ?").bind(k).run();
+  if (Math.random() < .02) await env.DB.prepare("DELETE FROM rate WHERE until < ?").bind(now).run();
+}
+const PW_TRIES = 5, PW_LOCK_MS = 5 * 60000;
+async function pwLocked(env, sub) { const r = await rateGet(env, "pwf:" + sub); return !!r && r.n >= PW_TRIES; }
+async function newSession(env, uid) {
+  const token = randToken(), now = Date.now();
+  await env.DB.batch([env.DB.prepare("INSERT INTO sessions (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha256(token), uid, now + SESSION_DAYS * DAY), env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(now)]);
+  return token;
+}
+const USER_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,18}[A-Za-z0-9]$/;
+const USER_MSG = "A username is 3 to 20 letters, numbers, dots, dashes or underscores.";
+async function passwordAuth(req, env) {
+  const b = await req.json().catch(() => ({})), name = String(b.username || "").trim(), key = String(b.key || "");
+  if (!USER_RE.test(name)) return fail(req, env, 422, USER_MSG);
+  if (!KEY_RE.test(key)) return fail(req, env, 422, "Something went wrong with the password. Reload the page and try again.");
+  const sub = name.toLowerCase(), now = Date.now();
+  if (b.mode === "register") {
+    const ip = req.headers.get("CF-Connecting-IP") || "?", r = await rateGet(env, "reg:" + ip);
+    if (r && r.n >= 30) return fail(req, env, 429, "Too many new accounts from this network. Try again in an hour.");
+    if (await findIdentity(env, "password", sub)) return fail(req, env, 409, "That username is taken.");
+    const uid = newUserId(), free = !cleanName(name).error && !await env.DB.prepare("SELECT 1 FROM users WHERE lower(name) = lower(?)").bind(name).first();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, name, avatar, created, name_custom) VALUES (?, ?, '', ?, ?)").bind(uid, free ? name : await provisionalName(env), now, free ? 1 : 0),
+      env.DB.prepare("INSERT INTO identities (user_id, provider, sub, email, picture, created, pw) VALUES (?, 'password', ?, ?, NULL, ?, ?)").bind(uid, sub, name, now, await pwStore(key)),
+    ]);
+    await rateHit(env, "reg:" + ip, 3600000); await refreshProfile(env, uid);
+    return json(req, env, { token: await newSession(env, uid) });
+  }
+  if (await pwLocked(env, sub)) return fail(req, env, 429, "Too many wrong tries. Wait 5 minutes, then try again.");
+  const row = await env.DB.prepare("SELECT i.user_id, i.pw, u.banned FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = 'password' AND i.sub = ?").bind(sub).first();
+  const good = await pwCheck(row && row.pw, key);
+  if (!row || !good) { await rateHit(env, "pwf:" + sub, PW_LOCK_MS); return fail(req, env, 401, "Wrong username or password."); }
+  if (row.banned) return fail(req, env, 403, "This account is banned.");
+  await env.DB.prepare("DELETE FROM rate WHERE k = ?").bind("pwf:" + sub).run();
+  return json(req, env, { token: await newSession(env, row.user_id) });
+}
+/** Logged in: add a username + password to this account, or change the password (the old one must be proven). */
+async function setPassword(req, env, user) {
+  const b = await req.json().catch(() => ({})), key = String(b.key || ""), cur = await env.DB.prepare("SELECT id, sub, pw FROM identities WHERE user_id = ? AND provider = 'password'").bind(user.id).first();
+  if (!KEY_RE.test(key)) return fail(req, env, 422, "Something went wrong with the password. Reload the page and try again.");
+  if (cur) {
+    if (await pwLocked(env, cur.sub)) return fail(req, env, 429, "Too many wrong tries. Wait 5 minutes, then try again.");
+    if (!KEY_RE.test(String(b.current || "")) || !await pwCheck(cur.pw, b.current)) { await rateHit(env, "pwf:" + cur.sub, PW_LOCK_MS); return fail(req, env, 401, "Your current password isn’t right."); }
+    await env.DB.prepare("UPDATE identities SET pw = ? WHERE id = ?").bind(await pwStore(key), cur.id).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND hash <> ?").bind(user.id, await sha256((req.headers.get("Authorization") || "").slice(7))).run();   // other devices have to log in again
+    return json(req, env, { ok: true });
+  }
+  const name = String(b.username || "").trim(); if (!USER_RE.test(name)) return fail(req, env, 422, USER_MSG);
+  if (await findIdentity(env, "password", name.toLowerCase())) return fail(req, env, 409, "That username is taken.");
+  await env.DB.prepare("INSERT INTO identities (user_id, provider, sub, email, picture, created, pw) VALUES (?, 'password', ?, ?, NULL, ?, ?)").bind(user.id, name.toLowerCase(), name, Date.now(), await pwStore(key)).run();
   return json(req, env, { ok: true });
 }
 
@@ -510,7 +582,8 @@ export default {
       if (m === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req, env) });
       if (path === "/" ) return json(req, env, { ok: true, service: "bac-api" });
       await ensureSchema(env);
-      if (path === "/providers" && m === "GET") return json(req, env, { discord: PROVIDERS.discord.ok(env), google: PROVIDERS.google.ok(env) });
+      if (path === "/providers" && m === "GET") return json(req, env, { discord: PROVIDERS.discord.ok(env), google: PROVIDERS.google.ok(env), password: true });
+      if (path === "/auth/password" && m === "POST") return passwordAuth(req, env);
       if (path === "/auth/login" && m === "GET") return handleLogin(req, env, url, "discord");
       if (path === "/auth/callback" && m === "GET") return handleCallback(req, env, url, "discord");
       if (path === "/auth/google/login" && m === "GET") return handleLogin(req, env, url, "google");
@@ -548,6 +621,7 @@ export default {
       if (path === "/link/start" && m === "POST") return startLink(req, env, url, user);
       if (path === "/me/name" && m === "POST") return setName(req, env, user);
       if (path === "/me/avatar" && m === "POST") return setAvatar(req, env, user);
+      if (path === "/me/password" && m === "POST") return setPassword(req, env, user);
       if (path === "/me/avatar/upload" && m === "POST") return uploadAvatar(req, env, ctx, user);
       const im = /^\/identity\/(\d+)$/.exec(path);
       if (im && m === "DELETE") return unlinkIdentity(req, env, user, Number(im[1]));

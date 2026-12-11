@@ -210,3 +210,11 @@ The 18 games live in `js/mgames1.js`, `js/mgames2.js` and `js/mgames3.js`; their
 How the games are offered: when the story reaches a game's reel, a small card (bottom right) asks "Play / No thanks". Nothing is forced and the call is never paused by it; every game is also in the Arcade tab from then on, and is never re-offered. The game window is a small docked panel, not full screen; while it is open the call is "on hold" (income keeps running, stability does not drain, nothing interrupts). Each medal of each game pays a little income and a short boost ONCE EVER, and the first clear gives a small permanent income bonus (`GAME_*` constants in `js/config.js`). There are no minigame achievements any more; they are stripped from old saves on load (`fixAch` in `js/game.js`).
 
 Geometry Dash-In is locked to the song: Monkeys is 144 BPM, beats fall on 2.148 s + k x 0.4166 s (`DASH_BEAT`, `DASH_BEAT0` in `js/charts.js`), the cube jumps for exactly one beat, and the level clock is the audio element's own clock. Players can nudge sync with the `[` and `]` keys (saved in the browser).
+
+## Username and password login (optional, for school networks)
+
+Some schools block Discord and Google or require an administrator to approve OAuth apps. Players can instead pick a username and password in the account panel (logged out: "Use a username and password instead"; logged in: "Add one"). It needs no setup and no secrets: just deploy the Worker (`cd server; npx wrangler deploy`). The `rate` table and `identities.pw` column are created automatically.
+
+- The browser stretches the password with PBKDF2 (210,000 rounds, salted with the username) and sends only that key. The Worker stores a salted SHA-256 of it, because the free plan has too little CPU time for slow hashing on the server.
+- 5 wrong tries lock that username for 5 minutes. Registration is limited to 30 per IP per hour.
+- There is no email, so **no password reset**. Tell players to add Discord or Google as a backup. You can remove a stuck account with `npx wrangler d1 execute bac-db --remote --command "SELECT user_id FROM identities WHERE provider='password' AND sub='theirname'"` and then delete or ban that user as usual.
