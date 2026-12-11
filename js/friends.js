@@ -1,0 +1,276 @@
+/* ==========================================================================
+   friends.js  |  FRIENDS: requests, a friends-only leaderboard, and turn-based games against friends (no prizes, no chat)
+   --------------------------------------------------------------------------
+   A docked side panel ("👥 Friends"). The Worker is the referee (server/src/fgames.js = js/fgames.js); this page draws the boards,
+   polls the Worker so a friend's move shows up without refreshing, and shows a badge / toast when it is your turn.
+   Polling speed: ~3s while you are looking at a game and waiting on your friend, ~5s with the panel open and games running,
+   ~15s with the panel closed but games running (10s with the panel open and nothing running), and about every 45s when nothing is going on (slower in a hidden tab).
+   ========================================================================== */
+(() => {
+const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, ""), btn = $("fr-open");
+if (!API || !btn) { if (btn) btn.hidden = true; return; }
+const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } } };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const A = () => window.BACAcct || {};
+const logged = () => !!LS.get("bac-token");
+const FR = { friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
+let tab = "friends", gview = null, pick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
+const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
+
+/* ---------- panel shell ---------- */
+const P = document.createElement("div"); P.id = "frp"; P.className = "frp";
+P.innerHTML = `<div class="frh"><b>👥 Friends</b><button id="frx" aria-label="Close">✕</button></div><div class="frt" id="frt"></div><div class="frbody" id="frbody"></div>`;
+document.body.appendChild(P);
+const isOpen = () => P.classList.contains("show");
+
+async function call(path, opts = {}) {
+  const t = LS.get("bac-token"); if (!t) return { ok: false, status: 401, j: {} };
+  try {
+    const r = await fetch(API + path, { ...opts, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" } });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, j };
+  } catch (e) { return { ok: false, status: 0, j: {} }; }
+}
+const post = (path, body) => call(path, { method: "POST", body: JSON.stringify(body) });
+
+/* ---------- small helpers ---------- */
+const ago = ms => { const s = Math.max(0, Math.floor((Date.now() - ms) / 1000)); return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago"; };
+const frOf = id => FR.friends.find(f => f.id === id);
+const rel = id => frOf(id) ? "friend" : FR.outgoing.some(f => f.id === id) ? "sent" : FR.incoming.some(f => f.id === id) ? "incoming" : null;
+const recOf = (oid, g) => (FR.records[oid] && FR.records[oid][g]) || { w: 0, l: 0, d: 0 };
+const recTotal = oid => { let w = 0, l = 0, d = 0; for (const r of Object.values(FR.records[oid] || {})) { w += r.w; l += r.l; d += r.d; } return { w, l, d }; };
+const myTurnCount = () => FR.games.filter(g => g.status === "active" && g.mine).length;
+const gameById = id => FR.games.find(g => g.id === id);
+const active = () => FR.games.filter(g => g.status === "active");
+
+/* ---------- loading and polling ---------- */
+async function loadFriends() { const r = await call("/friends/state"); if (!r.ok) return false; FR.friends = r.j.friends; FR.incoming = r.j.incoming; FR.outgoing = r.j.outgoing; FR.frAt = Date.now(); return true; }
+async function loadGames() {
+  const r = await call("/fgames"); if (!r.ok) return false;
+  const old = new Map(FR.games.map(g => [g.id, g])); FR.games = r.j.games; FR.records = r.j.records;
+  if (FR.primed) for (const g of FR.games) {
+    const o = old.get(g.id), watching = isOpen() && gview === g.id;
+    if (g.status === "active" && g.mine && (!o || o.rev < g.rev || !o.mine) && !watching) toast(`${gicon(g.game)} ${g.opp.name} ${o ? "played their turn" : "challenged you"} in ${gname(g.game)}. Your move!`);
+    else if (g.status === "done" && o && o.status === "active" && !watching) toast(`${gicon(g.game)} ${gname(g.game)} with ${g.opp.name} is over.`);
+  }
+  return true;
+}
+async function refresh(force) {
+  if (!logged()) { FR.friends = FR.incoming = FR.outgoing = FR.games = []; FR.primed = false; badge(); return; }
+  const inc = FR.incoming.length;
+  await loadGames();
+  if (force || Date.now() - FR.frAt > (isOpen() ? 20e3 : 60e3)) { await loadFriends(); if (FR.primed && FR.incoming.length > inc) toast(`👥 ${FR.incoming[FR.incoming.length - 1].name} sent you a friend request.`); }
+  FR.primed = true; badge(); if (isOpen()) render();
+}
+function interval() {
+  if (!logged()) return 30e3;
+  const g = gview && gameById(gview), waiting = g && g.status === "active" && !g.mine, on = active().length > 0;
+  if (document.hidden) return on ? 30e3 : 90e3;          // background tab: slow, to be kind to the free server
+  if (isOpen()) return waiting ? 3e3 : on ? 5e3 : 10e3;
+  return on ? 15e3 : 45e3;
+}
+function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (polling) return schedule(); polling = true; try { await refresh(); } finally { polling = false; } schedule(); }, interval()); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && logged()) { clearTimeout(timer); timer = setTimeout(async () => { await refresh(); schedule(); }, 200); } });
+function badge() {
+  const n = myTurnCount() + FR.incoming.length, b = $("frbadge"); b.textContent = n > 9 ? "9+" : n; b.hidden = !n;
+  btn.classList.toggle("frpulse", myTurnCount() > 0);
+}
+
+/* ---------- boards ---------- */
+const mark = (g, p) => (p === g.me ? "you" : "opp");
+function boardTTT(g) {
+  const s = g.state, can = g.mine, win = s.line || [];
+  return `<div class="fgb ttt">${s.b.map((v, i) => `<button data-m="${i}" class="${v === -1 ? "" : mark(g, v)} ${win.includes(i) ? "win" : ""} ${s.last === i ? "lastm" : ""}" ${can && v === -1 ? "" : "disabled"}>${v === -1 ? "" : v === 0 ? "✕" : "◯"}</button>`).join("")}</div>`;
+}
+function boardC4(g) {
+  const s = g.state, can = g.mine, win = new Set((s.cells || []).map(c => c[0] + "," + c[1]));
+  let cols = "";
+  for (let c = 0; c < 7; c++) {
+    let cells = ""; for (let r = 5; r >= 0; r--) { const v = s.b[c][r]; cells += `<i class="${v === undefined ? "" : mark(g, v)} ${win.has(c + "," + r) ? "win" : ""} ${s.last === c && r === s.b[c].length - 1 ? "lastm" : ""}"></i>`; }
+    cols += `<button data-m="${c}" ${can && s.b[c].length < 6 ? "" : "disabled"} aria-label="Column ${c + 1}">${cells}</button>`;
+  }
+  return `<div class="fgb c4">${cols}</div>`;
+}
+function boardDAB(g) {
+  const s = g.state, can = g.mine, X = c => 16 + c * 38, col = p => (p === g.me ? "var(--pri)" : "var(--bad)");
+  let h = `<svg viewBox="0 0 220 220" class="fgb dab" role="img" aria-label="Dots and boxes board">`;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) { const o = s.bx[r * 5 + c]; if (o !== -1) h += `<rect x="${X(c) + 2}" y="${X(r) + 2}" width="34" height="34" rx="5" fill="${col(o)}" opacity=".28"/><text x="${X(c) + 19}" y="${X(r) + 25}" text-anchor="middle" font-size="16" font-weight="800" fill="${col(o)}">${o === g.me ? "Y" : "O"}</text>`; }
+  const line = (i, x1, y1, x2, y2) => { const o = s.e[i]; return o !== -1 ? `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col(o)}" stroke-width="${s.last === i ? 7 : 5}" stroke-linecap="round"/>` : `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/>${can ? `<line class="hit" data-m="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="22" stroke-linecap="round"/>` : ""}`; };
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 5; c++) h += line(r * 5 + c, X(c), X(r), X(c + 1), X(r));
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) h += line(30 + r * 6 + c, X(c), X(r), X(c), X(r + 1));
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) h += `<circle cx="${X(c)}" cy="${X(r)}" r="4.5" fill="var(--ink)"/>`;
+  return h + `</svg>`;
+}
+const RP = ["✊", "✋", "✌️"], RPN = ["Rock", "Paper", "Scissors"];
+function boardRPS(g) {
+  const s = g.state, mine = s.p[g.me], theirs = s.p[1 - g.me], over = g.status !== "active";
+  const hist = s.hist.slice(-6).map(([a, b, w]) => { const m = g.me === 0 ? a : b, o = g.me === 0 ? b : a; return `<span class="${w === "d" ? "d" : w === g.me ? "w" : "l"}" title="${RPN[m]} vs ${RPN[o]}">${RP[m]} ${RP[o]}</span>`; }).join("");
+  return `<div class="fgb rps"><div class="rpsc"><b>${s.sc[g.me]}</b> – <b>${s.sc[1 - g.me]}</b><small>Round ${Math.min(s.rd, 5 + s.sc[0] + s.sc[1])} · first to 3</small></div>
+    <div class="rpsb">${RP.map((e, i) => `<button data-m="${i}" ${!over && mine === null ? "" : "disabled"} class="${mine === i ? "pick" : ""}" aria-label="${RPN[i]}">${e}</button>`).join("")}</div>
+    <p class="small">${over ? "" : mine === null ? "Pick one. Your friend can’t see it until you both have." : `You picked ${RP[mine]}. ${theirs === null ? "Waiting for " + esc(g.opp.name) + "…" : esc(g.opp.name) + " has picked too, revealing…"}`}</p>
+    <div class="rpsh">${hist}</div></div>`;
+}
+const BOARD = { ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS };
+
+function statusLine(g) {
+  const s = g.state, o = esc(g.opp.name);
+  if (g.status !== "active") {
+    if (g.note === "expired") return `<b class="frs">⌛ This game timed out.</b>`;
+    const r = s.res; if (r === "d") return `<b class="frs">🤝 It’s a draw.</b>`;
+    return r === g.me ? `<b class="frs win">🏆 You won${s.resigned !== undefined ? " (" + o + " resigned)" : ""}!</b>` : `<b class="frs lose">${o} won${s.resigned !== undefined ? " (you resigned)" : ""}.</b>`;
+  }
+  if (g.game === "rps") return g.mine ? `<b class="frs me">Your pick!</b>` : `<b class="frs">Waiting for ${o}…</b>`;
+  const extra = g.game === "dab" && s.last !== undefined && g.mine && s.sc[g.me] + s.sc[1 - g.me] > 0 && s.t === g.me ? "" : "";
+  return g.mine ? `<b class="frs me">Your turn!${extra}</b> <small>${o} played ${ago(g.moved)}</small>` : `<b class="frs">Waiting for ${o}…</b> <small>last move ${ago(g.moved)}</small>`;
+}
+function recLine(g) {
+  const r = recOf(g.opp.id, g.game), t = recTotal(g.opp.id);
+  return `<p class="small frrec">${gname(g.game)} record vs ${esc(g.opp.name)}: <b>${r.w}</b> won · <b>${r.l}</b> lost${r.d ? ` · ${r.d} draw${r.d > 1 ? "s" : ""}` : ""}<br>All games: ${t.w}–${t.l}${t.d ? "–" + t.d : ""}</p>`;
+}
+function scoreDAB(g) { const s = g.state; return g.game === "dab" ? `<p class="small">Boxes: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${esc(g.opp.name)} ${s.sc[1 - g.me]}</b> <span class="small">(close a box to go again)</span></p>` : ""; }
+function gameHTML(g) {
+  if (!g) return `<button class="frb2" data-a="back">← Back</button><p class="small">That game isn’t available any more.</p>`;
+  const over = g.status !== "active", mkb = BOARD[g.game](g);
+  return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${scoreDAB(g)}${mkb}${recLine(g)}
+    <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
+}
+
+/* ---------- tabs ---------- */
+const rowWho = u => `<a href="#" data-prof="${esc(u.id)}" class="frwho">${A().who ? A().who(u) : esc(u.name)}</a>`;
+function friendsTab() {
+  let h = "";
+  if (FR.incoming.length) h += `<h4>Friend requests</h4>` + FR.incoming.map(u => `<div class="frr">${rowWho(u)}<span><button class="ok" data-a="accept" data-id="${esc(u.id)}">Accept</button><button data-a="decline" data-id="${esc(u.id)}">✕</button></span></div>`).join("");
+  h += `<h4>Your friends (${FR.friends.length})</h4>`;
+  if (!FR.friends.length) h += `<p class="small">No friends yet. Use the <b>➕ Add</b> tab to search by name, or open someone’s profile on the leaderboards and press “Add friend”.</p>`;
+  for (const u of FR.friends) {
+    const t = recTotal(u.id), ga = active().filter(g => g.opp.id === u.id), mineN = ga.filter(g => g.mine).length;
+    h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span><button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
+      <small class="frm">${u.seen ? "last synced " + ago(u.seen) : ""}${t.w + t.l + t.d ? ` · games: you ${t.w}–${t.l}${t.d ? "–" + t.d : ""}` : ""}</small>`;
+    if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
+    h += `</div>`;
+  }
+  if (FR.outgoing.length) h += `<h4>Waiting for a reply</h4>` + FR.outgoing.map(u => `<div class="frr">${rowWho(u)}<span><button data-a="decline" data-id="${esc(u.id)}">Cancel</button></span></div>`).join("");
+  return h;
+}
+function gamesTab() {
+  const on = active().sort((a, b) => (b.mine - a.mine) || b.moved - a.moved), done = FR.games.filter(g => g.status !== "active");
+  const row = g => `<button class="frg ${g.mine ? "mine" : ""}" data-a="open" data-id="${g.id}"><span class="gi">${gicon(g.game)}</span><span class="gt"><b>${gname(g.game)}</b> <small>vs ${esc(g.opp.name)}</small><small>${g.status === "active" ? (g.mine ? "Your turn!" : "Waiting for them") : g.state.res === "d" ? "Draw" : g.state.res === g.me ? "You won" : g.note === "expired" ? "Timed out" : "You lost"} · ${ago(g.moved)}</small></span></button>`;
+  let h = `<h4>Your games</h4>` + (on.length ? on.map(row).join("") : `<p class="small">No games going. Go to the Friends tab and press 🎮 Play next to a friend.</p>`);
+  if (done.length) h += `<h4>Recently finished</h4>` + done.map(row).join("");
+  return h + `<p class="small">Games are just for fun: no prizes, no chat. They time out after 14 days without a move.</p>`;
+}
+function boardTab() {
+  const BD = A().BOARDS || { tot: ["Total commitment", String] }, keys = Object.keys(BD);
+  let h = `<div class="tabs">${keys.map(k => `<button class="${k === boardKey ? "on" : ""}" data-a="bk" data-k="${k}">${BD[k][0]}</button>`).join("")}</div>`;
+  if (!FR.board || FR.board.key !== boardKey) return h + `<p class="small">Loading…</p>`;
+  const rows = FR.board.rows;
+  h += rows.length <= 1 ? `<p class="small">Add some friends to compete on this board!</p>` : "";
+  return h + `<div class="lbl">${rows.map((r, i) => `<div class="lbr${r.me ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-prof="${esc(r.id)}">${A().who ? A().who(r) : esc(r.name)}</a></span><span class="vl">${A().val ? A().val(boardKey, r.v) : r.v}</span></div>`).join("")}</div>`;
+}
+function addTab() {
+  return `<input id="frq" type="search" placeholder="Search players by name…" maxlength="24" value="${esc(searchQ)}" autocomplete="off"><div id="frres">${searchHTML()}</div>`;
+}
+function searchHTML() {
+  if (searchQ.trim().length < 2) return `<p class="small">Type at least 2 letters. Only players who are on the leaderboards can be found. You can also add someone from their profile.</p>`;
+  if (searchRes === null) return `<p class="small">Searching…</p>`;
+  if (!searchRes.length) return `<p class="small">Nobody found. They need a leaderboard name and a public profile.</p>`;
+  return searchRes.map(u => { const r = rel(u.id) || u.rel; return `<div class="frr">${rowWho(u)}<span>${addBtn(u.id, r)}</span></div>`; }).join("");
+}
+function addBtn(id, r) {
+  return r === "friend" ? `<small>✓ Friends</small>` : r === "sent" ? `<button data-a="decline" data-id="${esc(id)}">Sent · Cancel</button>` : r === "incoming" ? `<button class="ok" data-a="accept" data-id="${esc(id)}">Accept</button>` : `<button class="ok" data-a="add" data-id="${esc(id)}">➕ Add</button>`;
+}
+
+/* ---------- render ---------- */
+const TABS = [["friends", "Friends"], ["games", "Games"], ["board", "Board"], ["add", "➕ Add"]];
+function render() {
+  const tb = $("frt"), body = $("frbody");
+  if (!logged()) { tb.innerHTML = ""; body.innerHTML = `<p class="small">Log in to add friends and play games with them.</p><button class="big" data-a="login">👤 Log in</button>`; return; }
+  const nGames = myTurnCount();
+  const t = gview ? "" : TABS.map(([k, n]) => `<button class="${k === tab ? "on" : ""}" data-a="tab" data-k="${k}">${n}${k === "games" && nGames ? ` <i class="frdot">${nGames}</i>` : k === "friends" && FR.incoming.length ? ` <i class="frdot">${FR.incoming.length}</i>` : ""}</button>`).join("");
+  if (tb.dataset.h !== t) { tb.dataset.h = t; tb.innerHTML = t; }
+  if (gview) { setBody(gameHTML(gameById(gview))); return; }
+  if (tab === "add") { if (!$("frq")) { body.innerHTML = addTab(); body.dataset.h = "add"; } else $("frres").innerHTML = searchHTML(); return; }
+  setBody(tab === "friends" ? friendsTab() : tab === "games" ? gamesTab() : boardTab());
+}
+function setBody(h) { const b = $("frbody"); if (b.dataset.h !== h) { const y = b.scrollTop; b.dataset.h = h; b.innerHTML = h; b.scrollTop = y; } }
+
+/* ---------- actions ---------- */
+async function loadBoard() { const k = boardKey, r = await call("/friends/board?board=" + k); if (r.ok) { const me = (A().meId && A().meId()) || null; FR.board = { key: k, rows: r.j.rows.map(x => ({ ...x, me: x.id === me })) }; if (isOpen() && tab === "board") render(); } }
+let sq = 0;
+async function doSearch() {
+  const q = searchQ.trim(), my = ++sq; if (q.length < 2) { searchRes = null; render(); return; }
+  const r = await call("/friends/search?q=" + encodeURIComponent(q)); if (my !== sq) return;
+  searchRes = r.ok ? r.j.rows : []; render();
+}
+async function act(a, id, el) {
+  msg = "";
+  if (a === "add") { const r = await post("/friends/add", { id }); if (!r.ok) toast(r.j.error || "Couldn’t send that request."); else toast(r.j.rel === "friend" ? "👥 You’re friends now!" : "👥 Friend request sent."); await loadFriends(); }
+  else if (a === "accept") { const r = await post("/friends/accept", { id }); toast(r.ok ? "👥 Friend added!" : (r.j.error || "That request is gone.")); await loadFriends(); }
+  else if (a === "decline") { await post("/friends/decline", { id }); await loadFriends(); }
+  else if (a === "rm") { if (armed !== "x" + id) { armed = "x" + id; setTimeout(() => { if (armed === "x" + id) { armed = ""; render(); } }, 3000); render(); return; } armed = ""; await post("/friends/remove", { id }); await loadFriends(); await loadGames(); }
+  badge(); render(); if (searchRes) { const q = searchQ; if (q.trim().length >= 2 && tab === "add") doSearch(); }
+  if (window.BACAcct && BACAcct.refreshProfile) BACAcct.refreshProfile();
+}
+async function newGame(fid, game) {
+  const r = await post("/fgames/new", { friend: fid, game }); if (!r.ok) { toast(r.j.error || "Couldn’t start that game."); return; }
+  await loadGames(); pick = null; gview = r.j.id; msg = ""; badge(); render(); schedule();
+}
+async function sendMove(m) {
+  const g = gameById(gview); if (!g || busy || !g.mine) return; busy = true; msg = "";
+  const r = await post("/fgames/move", { id: g.id, rev: g.rev, move: m });
+  busy = false;
+  if (r.j && r.j.game) { FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); if (!r.ok && r.status === 409) msg = r.j.error; }
+  else if (!r.ok) msg = r.j.error || "Couldn’t send that move. Check your connection.";
+  if (r.ok && r.j.game.status === "done") await loadGames();
+  badge(); render(); schedule();
+}
+async function resign() {
+  const g = gameById(gview); if (!g) return;
+  if (armed !== "r" + g.id) { armed = "r" + g.id; setTimeout(() => { if (armed === "r" + g.id) { armed = ""; render(); } }, 3000); render(); return; }
+  armed = ""; const r = await post("/fgames/resign", { id: g.id });
+  if (r.j && r.j.game) FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); await loadGames(); badge(); render();
+}
+
+P.addEventListener("click", async e => {
+  const pr = e.target.closest("[data-prof]"); if (pr) { e.preventDefault(); if (A().openProfile) A().openProfile(pr.dataset.prof); return; }
+  const mv = e.target.closest("[data-m]"); if (mv && gview) { sendMove(Number(mv.dataset.m)); return; }
+  const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
+  if (a === "login") { P.classList.remove("show"); $("acct-open").click(); }
+  else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "friends") loadFriends().then(render); render(); }
+  else if (a === "back") { gview = null; msg = ""; armed = ""; $("frbody").dataset.h = ""; render(); }
+  else if (a === "open") { gview = Number(id); msg = ""; render(); schedule(); }
+  else if (a === "play") { pick = pick === id ? null : id; render(); }
+  else if (a === "new") newGame(id, b.dataset.g);
+  else if (a === "bk") { boardKey = b.dataset.k; FR.board = null; render(); loadBoard(); }
+  else if (a === "resign") resign();
+  else if (a === "rematch") { const g = gameById(gview); if (g) newGame(g.opp.id, g.game); }
+  else act(a, id, b);
+});
+P.addEventListener("input", e => { if (e.target.id === "frq") { searchQ = e.target.value; searchRes = null; clearTimeout(doSearch.t); doSearch.t = setTimeout(doSearch, 350); if (searchQ.trim().length < 2) render(); else $("frres").innerHTML = searchHTML(); } });
+function open(opts = {}) {
+  P.classList.add("show"); btn.classList.add("on");
+  if (opts.tab) { tab = opts.tab; gview = null; $("frbody").dataset.h = ""; }
+  if (opts.pick) { pick = opts.pick; tab = "friends"; gview = null; }
+  render(); refresh(true).then(() => { if (tab === "board") loadBoard(); }); schedule();
+}
+function close() { P.classList.remove("show"); btn.classList.remove("on"); schedule(); }
+btn.onclick = () => (isOpen() ? close() : open());
+$("frx").onclick = close;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && isOpen() && !document.querySelector(".tree.show,.modal.show")) close(); });
+
+/* ---------- used by the profile page in account.js ---------- */
+window.BACFriends = {
+  rel,
+  remove: async id => { await post("/friends/remove", { id }); await loadFriends(); await loadGames(); badge(); if (isOpen()) render(); },
+  ensure: async force => { if (!logged()) return; if (force || !FR.frAt || Date.now() - FR.frAt > 15e3) { await loadFriends(); badge(); } },
+  add: async id => { const r = await post("/friends/add", { id }); if (r.ok) { await loadFriends(); badge(); if (isOpen()) render(); } return r; },
+  accept: async id => { const r = await post("/friends/accept", { id }); await loadFriends(); badge(); if (isOpen()) render(); return r; },
+  cancel: async id => { await post("/friends/decline", { id }); await loadFriends(); badge(); if (isOpen()) render(); },
+  play: id => { const lb = $("lbd"); if (lb) lb.classList.remove("show"); open({ pick: id }); },
+  open,
+};
+
+refresh(true).then(schedule);
+let wasLogged = logged();
+setInterval(() => { const n = logged(); if (n !== wasLogged) { wasLogged = n; FR.primed = false; FR.frAt = 0; gview = null; pick = null; refresh(true).then(schedule); } }, 2000);   // noticed a login or logout
+})();

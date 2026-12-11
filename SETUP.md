@@ -240,3 +240,9 @@ Players must be logged in, then tap "💡 Suggestions" at the top and write a no
 Limits (in `suggest()` in `server/src/index.js`): 5 per hour per person (by IP, and by account when logged in) with a cooldown the page counts down, 20 seconds between two, duplicate messages are ignored, and at most 80 emails a day (everything is still saved). Until the two settings above exist, suggestions are only saved. Read them with:
 `npx wrangler d1 execute bac-db --remote --command "SELECT id, datetime(created/1000,'unixepoch') t, name, kind, text FROM suggestions ORDER BY id DESC LIMIT 20"`
 
+
+## Friends (new Worker version)
+Nothing to configure. Redeploy the Worker (`cd server`, `npx wrangler deploy`): the Worker creates the tables `friendships`, `fgames` and `frecord` by itself the first time it runs (`schema.sql` lists them too).
+- Friends are added by name search or from a profile; both sides see requests in the 👥 Friends panel. Limits: 60 friends, 30 waiting requests, 25 requests/hour, 12 running games each.
+- Games (Tic-Tac-Toe, Connect Four, Dots and Boxes, Rock Paper Scissors) are refereed by the Worker using `server/src/fgames.js`, which must stay identical to `js/fgames.js`. A game with no move for 14 days ends quietly and counts for nobody.
+- The panel polls the Worker (3s while you wait on a friend's move, 5s with games running, 10 to 45s otherwise, slower in a hidden tab). That is all well inside the free plan for a community this size; if you ever grow a lot, raise the intervals in `interval()` in `js/friends.js`.

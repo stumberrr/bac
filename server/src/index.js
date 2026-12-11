@@ -7,6 +7,7 @@
    ========================================================================== */
 
 import BACMigrate from "./migrate.js";
+import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -83,6 +84,12 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS arcade (game TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (game, user_id))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, user_id TEXT, name TEXT, kind TEXT, contact TEXT, text TEXT NOT NULL, emailed INTEGER NOT NULL DEFAULT 0)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS friendships (a TEXT NOT NULL, b TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (a, b))"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_friend_b ON friendships (b)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS fgames (id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, p0 TEXT NOT NULL, p1 TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created INTEGER NOT NULL, moved INTEGER NOT NULL, note TEXT)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fgames_p0 ON fgames (p0)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fgames_p1 ON fgames (p1)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS frecord (a TEXT NOT NULL, b TEXT NOT NULL, game TEXT NOT NULL, aw INTEGER NOT NULL DEFAULT 0, bw INTEGER NOT NULL DEFAULT 0, dr INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b, game))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
@@ -650,6 +657,155 @@ async function profile(req, env, id) {
     200, { "Cache-Control": "public, max-age=30" });
 }
 
+/* ---------- Friends: requests, friends-only leaderboards, and turn-based games (no prizes, no messaging) ---------- */
+const ELIGIBLE = "u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)";   // same people the leaderboards show
+const MAX_FRIENDS = 60, MAX_PENDING_OUT = 30, MAX_ACTIVE_GAMES = 12, GAME_EXPIRE_MS = 14 * DAY, FR_DONE_KEEP_MS = 2 * DAY;
+const fInfo = (origin, r) => ({ id: r.id, name: r.name, avatar: avUrl(origin, r.id, r.avatar), d: r.discord_name || null });
+const hasName = u => !!(u.name_custom || u.discord_id);
+const pairKey = (x, y) => (x < y ? [x, y] : [y, x]);
+async function friendIds(env, uid) {   // everyone I have an accepted friendship with
+  const rs = (await env.DB.prepare("SELECT a, b FROM friendships WHERE status = 'accepted' AND (a = ? OR b = ?)").bind(uid, uid).all()).results;
+  return rs.map(r => (r.a === uid ? r.b : r.a));
+}
+const areFriends = async (env, x, y) => !!(await env.DB.prepare("SELECT 1 FROM friendships WHERE status = 'accepted' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(x, y, y, x).first());
+
+async function friendsState(req, env, url, user) {
+  const rs = (await env.DB.prepare("SELECT a, b, status FROM friendships WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results;
+  const ids = [...new Set(rs.map(r => (r.a === user.id ? r.b : r.a)))];
+  const info = {};
+  if (ids.length) {
+    const q = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name, s.updated AS seen, s.all_tot FROM users u LEFT JOIN saves s ON s.user_id = u.id WHERE u.banned = 0 AND u.id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results;
+    for (const r of q) info[r.id] = { ...fInfo(url.origin, r), seen: r.seen || 0, tot: r.all_tot || 0 };
+  }
+  const out = { friends: [], incoming: [], outgoing: [] };
+  for (const r of rs) {
+    const other = r.a === user.id ? r.b : r.a, i = info[other]; if (!i) continue;
+    if (r.status === "accepted") out.friends.push(i); else if (r.a === user.id) out.outgoing.push(i); else out.incoming.push(i);
+  }
+  out.friends.sort((x, y) => x.name.localeCompare(y.name));
+  return json(req, env, out);
+}
+async function friendSearch(req, env, url, user) {
+  const q = String(url.searchParams.get("q") || "").normalize("NFKC").trim().slice(0, 24);
+  if (q.length < 2) return json(req, env, { rows: [] });
+  const like = "%" + q.replace(/[\\%_]/g, c => "\\" + c) + "%";
+  const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name FROM users u WHERE ${ELIGIBLE} AND u.id != ? AND (u.name LIKE ? ESCAPE '\\' OR u.discord_name LIKE ? ESCAPE '\\') ORDER BY (lower(u.name) = lower(?)) DESC, length(u.name) ASC LIMIT 12`).bind(user.id, like, like, q).all()).results;
+  const rel = {};
+  if (rows.length) for (const r of (await env.DB.prepare("SELECT a, b, status FROM friendships WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results) rel[r.a === user.id ? r.b : r.a] = r.status === "accepted" ? "friend" : r.a === user.id ? "sent" : "incoming";
+  return json(req, env, { rows: rows.map(r => ({ ...fInfo(url.origin, r), rel: rel[r.id] || null })) });
+}
+async function friendAction(req, env, user, action) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
+  const id = String(b.id || ""); if (!/^\d{5,25}$/.test(id) || id === user.id) return fail(req, env, 400, "Bad player.");
+  const row = (x, y) => env.DB.prepare("SELECT status FROM friendships WHERE a = ? AND b = ?").bind(x, y).first();
+  if (action === "add") {
+    if (!hasName(user)) return fail(req, env, 403, "Pick a leaderboard name in your account first.");
+    const t = await env.DB.prepare(`SELECT u.id FROM users u WHERE ${ELIGIBLE} AND u.id = ?`).bind(id).first();
+    if (!t) return fail(req, env, 404, "That player isn’t available.");
+    const mine = await row(user.id, id), theirs = await row(id, user.id);
+    if ((mine && mine.status === "accepted") || (theirs && theirs.status === "accepted")) return json(req, env, { ok: true, rel: "friend" });
+    if (theirs) {   // they already asked me: adding them back just accepts
+      if ((await friendIds(env, user.id)).length >= MAX_FRIENDS) return fail(req, env, 400, "Your friend list is full (" + MAX_FRIENDS + ").");
+      await env.DB.prepare("UPDATE friendships SET status = 'accepted' WHERE a = ? AND b = ?").bind(id, user.id).run();
+      return json(req, env, { ok: true, rel: "friend" });
+    }
+    if (mine) return json(req, env, { ok: true, rel: "sent" });
+    const k = "fr:" + user.id; if ((await rateGet(env, k))?.n >= 25) return fail(req, env, 429, "That’s a lot of friend requests. Try again in a while.");
+    if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE a = ? AND status = 'pending'").bind(user.id).first()).n >= MAX_PENDING_OUT) return fail(req, env, 400, "You have too many waiting requests. Cancel some first.");
+    if ((await friendIds(env, user.id)).length >= MAX_FRIENDS) return fail(req, env, 400, "Your friend list is full (" + MAX_FRIENDS + ").");
+    await rateHit(env, k, 3600e3);
+    await env.DB.prepare("INSERT OR IGNORE INTO friendships (a, b, status, created) VALUES (?, ?, 'pending', ?)").bind(user.id, id, Date.now()).run();
+    return json(req, env, { ok: true, rel: "sent" });
+  }
+  if (action === "accept") {
+    if ((await friendIds(env, user.id)).length >= MAX_FRIENDS) return fail(req, env, 400, "Your friend list is full (" + MAX_FRIENDS + ").");
+    const r = await env.DB.prepare("UPDATE friendships SET status = 'accepted' WHERE a = ? AND b = ? AND status = 'pending'").bind(id, user.id).run();
+    return r.meta && r.meta.changes ? json(req, env, { ok: true }) : fail(req, env, 404, "That request is gone.");
+  }
+  if (action === "decline") {   // also cancels a request I sent
+    await env.DB.prepare("DELETE FROM friendships WHERE status = 'pending' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(id, user.id, user.id, id).run();
+    return json(req, env, { ok: true });
+  }
+  if (action === "remove") {
+    await env.DB.prepare("DELETE FROM friendships WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)").bind(id, user.id, user.id, id).run();
+    await env.DB.prepare("DELETE FROM fgames WHERE status = 'active' AND ((p0 = ? AND p1 = ?) OR (p0 = ? AND p1 = ?))").bind(id, user.id, user.id, id).run();
+    return json(req, env, { ok: true });
+  }
+  return fail(req, env, 400, "Unknown action.");
+}
+async function friendsBoard(req, env, url, user) {
+  const col = BOARDS[url.searchParams.get("board") || "tot"];
+  if (!col) return fail(req, env, 400, "Unknown board.");
+  const ids = [user.id, ...(await friendIds(env, user.id))];
+  const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name AS d, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.banned = 0 AND (u.id = ? OR u.public = 1) AND u.id IN (${ids.map(() => "?").join(",")}) ORDER BY s.${col} DESC LIMIT 100`).bind(user.id, ...ids).all()).results;
+  return json(req, env, { board: url.searchParams.get("board") || "tot", rows: rows.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) });
+}
+
+/* ---- friend games ---- */
+function gameOut(g, uid, who, origin) {
+  const me = g.p0 === uid ? 0 : 1, st = JSON.parse(g.state), o = who[me === 0 ? g.p1 : g.p0] || { id: me === 0 ? g.p1 : g.p0, name: "Player", avatar: null };
+  return { id: g.id, game: g.game, me, opp: o, rev: g.rev, status: g.status, note: g.note || null, moved: g.moved, state: BACFG.view(st, me), mine: g.status === "active" && BACFG.canAct(st, me) };
+}
+async function finishRecord(env, g, res) {   // res: 0 / 1 (player index) or "d"
+  const [a, b] = pairKey(g.p0, g.p1), col = res === "d" ? "dr" : (res === 0 ? g.p0 : g.p1) === a ? "aw" : "bw";
+  await env.DB.prepare(`INSERT INTO frecord (a, b, game, ${col}) VALUES (?, ?, ?, 1) ON CONFLICT(a, b, game) DO UPDATE SET ${col} = ${col} + 1`).bind(a, b, g.game).run();
+}
+async function gamesList(req, env, url, user) {
+  const now = Date.now();
+  // stale games quietly end without counting for anyone
+  await env.DB.prepare("UPDATE fgames SET status = 'done', note = 'expired' WHERE status = 'active' AND moved < ? AND (p0 = ? OR p1 = ?)").bind(now - GAME_EXPIRE_MS, user.id, user.id).run();
+  if (Math.random() < .05) await env.DB.prepare("DELETE FROM fgames WHERE status = 'done' AND moved < ?").bind(now - FR_DONE_KEEP_MS * 4).run();
+  const gs = (await env.DB.prepare("SELECT * FROM fgames WHERE (p0 = ? OR p1 = ?) AND (status = 'active' OR moved > ?) ORDER BY moved DESC LIMIT 60").bind(user.id, user.id, now - FR_DONE_KEEP_MS).all()).results;
+  const rec = (await env.DB.prepare("SELECT a, b, game, aw, bw, dr FROM frecord WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results;
+  const ids = [...new Set([...gs.flatMap(g => [g.p0, g.p1]), ...rec.flatMap(r => [r.a, r.b])])].filter(i => i !== user.id);
+  const who = {};
+  if (ids.length) for (const r of (await env.DB.prepare(`SELECT id, name, avatar, discord_name FROM users WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results) who[r.id] = fInfo(url.origin, r);
+  const records = {};
+  for (const r of rec) { const me = r.a === user.id, o = me ? r.b : r.a; (records[o] ||= {})[r.game] = { w: me ? r.aw : r.bw, l: me ? r.bw : r.aw, d: r.dr }; }
+  return json(req, env, { games: gs.map(g => gameOut(g, user.id, who, url.origin)), records, now });
+}
+async function gameNew(req, env, url, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
+  const fid = String(b.friend || ""), game = String(b.game || "");
+  if (!/^\d{5,25}$/.test(fid) || !BACFG.known(game)) return fail(req, env, 400, "Bad request.");
+  if (!(await areFriends(env, user.id, fid))) return fail(req, env, 403, "You can only play friends.");
+  const dup = await env.DB.prepare("SELECT id FROM fgames WHERE status = 'active' AND game = ? AND ((p0 = ? AND p1 = ?) OR (p0 = ? AND p1 = ?))").bind(game, user.id, fid, fid, user.id).first();
+  if (dup) return json(req, env, { ok: true, id: dup.id, existing: true });
+  if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fgames WHERE status = 'active' AND (p0 = ? OR p1 = ?)").bind(user.id, user.id).first()).n >= MAX_ACTIVE_GAMES) return fail(req, env, 400, "You have " + MAX_ACTIVE_GAMES + " games going. Finish one first.");
+  if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fgames WHERE status = 'active' AND (p0 = ? OR p1 = ?)").bind(fid, fid).first()).n >= MAX_ACTIVE_GAMES) return fail(req, env, 400, "That friend has too many games going.");
+  const k = "fg:" + user.id; if ((await rateGet(env, k))?.n >= 40) return fail(req, env, 429, "Slow down a little, then try again.");
+  await rateHit(env, k, 3600e3);
+  const first = Math.random() < .5 ? 0 : 1, now = Date.now();   // p0 is the player who started the game; the first mover is random
+  const st = BACFG.init(game, first);
+  const r = await env.DB.prepare("INSERT INTO fgames (game, p0, p1, state, rev, status, created, moved) VALUES (?, ?, ?, ?, 0, 'active', ?, ?)").bind(game, user.id, fid, JSON.stringify(st), now, now).run();
+  return json(req, env, { ok: true, id: r.meta.last_row_id });
+}
+async function gameMove(req, env, url, user, action) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
+  const id = Math.floor(Number(b.id));
+  if (!Number.isFinite(id) || id < 1) return fail(req, env, 400, "Bad game.");
+  const g = await env.DB.prepare("SELECT * FROM fgames WHERE id = ? AND (p0 = ? OR p1 = ?)").bind(id, user.id, user.id).first();
+  if (!g) return fail(req, env, 404, "That game is gone.");
+  const out = async gg => { const oid = gg.p0 === user.id ? gg.p1 : gg.p0, o = await env.DB.prepare("SELECT id, name, avatar, discord_name FROM users WHERE id = ?").bind(oid).first(); return gameOut(gg, user.id, { [oid]: o ? fInfo(url.origin, o) : undefined }, url.origin); };
+  if (g.status !== "active") return fail(req, env, 409, "That game is over.", { game: await out(g) });
+  const me = g.p0 === user.id ? 0 : 1, now = Date.now();
+  if (action === "resign") {
+    const res = me === 0 ? 1 : 0, st = JSON.parse(g.state); st.res = res; st.t = -1; st.resigned = me;
+    const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = 'done', moved = ?, note = 'resigned' WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(st), now, id, g.rev).run();
+    if (r.meta && r.meta.changes) await finishRecord(env, g, res);
+    return json(req, env, { ok: true, game: await out(await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first()) });
+  }
+  if (Number(b.rev) !== g.rev) return fail(req, env, 409, "The board changed. Here is the latest.", { game: await out(g) });
+  const res = BACFG.move(JSON.parse(g.state), me, b.move);
+  if (res.error) return fail(req, env, 400, res.error);
+  const done = res.state.res !== null;
+  const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = ?, moved = ? WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(res.state), done ? "done" : "active", now, id, g.rev).run();
+  const cur = await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first();
+  if (!(r.meta && r.meta.changes)) return fail(req, env, 409, "The board changed. Here is the latest.", { game: await out(cur) });
+  if (done) await finishRecord(env, g, res.state.res);
+  return json(req, env, { ok: true, game: await out(cur) });
+}
+
 /* ---------- router ---------- */
 export default {
   async fetch(req, env, ctx) {
@@ -677,6 +833,14 @@ export default {
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
 
+      if (path === "/friends/state" && m === "GET") return friendsState(req, env, url, user);
+      if (path === "/friends/search" && m === "GET") return friendSearch(req, env, url, user);
+      if (path === "/friends/board" && m === "GET") return friendsBoard(req, env, url, user);
+      { const fa = /^\/friends\/(add|accept|decline|remove)$/.exec(path); if (fa && m === "POST") return friendAction(req, env, user, fa[1]); }
+      if (path === "/fgames" && m === "GET") return gamesList(req, env, url, user);
+      if (path === "/fgames/new" && m === "POST") return gameNew(req, env, url, user);
+      if (path === "/fgames/move" && m === "POST") return gameMove(req, env, url, user, "move");
+      if (path === "/fgames/resign" && m === "POST") return gameMove(req, env, url, user, "resign");
       if (path === "/me" && m === "GET") {
         const c = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
         const ids = (await env.DB.prepare("SELECT id, provider, email, picture FROM identities WHERE user_id = ? ORDER BY id").bind(user.id).all()).results;

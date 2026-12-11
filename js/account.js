@@ -40,7 +40,7 @@ const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => 
 let pwOpen = "", pwMsg = "", pwName = "", picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
-let backTo = "lb", whoD = null;   // whoD = {id, title, rows} for the "who has this achievement" list
+let backTo = "lb", whoD = null, frArm = "", frMsg = "";   // whoD = {id, title, rows} for the "who has this achievement" list
 
 /* ---------- 1. Did we just come back from Discord / Google? ---------- */
 (function readLoginResult(){
@@ -230,14 +230,15 @@ function lbHTML() {
 const metN = x => { let n = 0; while (n < CALLERS.length && (n === 0 || (x.own[n] || 0) > 0 || x.allTot >= COSTS[n] * .3)) n++; return n; };   // callers THIS player has met (same rule as the game)
 const MED_N = ["Bronze", "Silver", "Gold", "Platinum"], MED_I = ["🥉", "🥈", "🥇", "💎"];
 function achBlock(x, cat, met) {
+  const vmet = unlockedN();   // callers YOU have met: anything later stays hidden even if the profile owner has them (no spoilers)
   const have = new Set(x.ach), lines = LINES.filter(l => l.cat === cat), singles = ACH.filter(a => a.cat === cat && !a.line);
   const all = ACH.filter(a => a.cat === cat), got = all.filter(a => have.has(a.id)).length;
   let h = `<details class="pfd"><summary><b>${esc(cat)}</b><em>${got}/${all.length}</em></summary>`;
   for (const l of lines) {
-    const own = l.tiers.map(a => have.has(a.id)), k = own.filter(Boolean).length, masked = l.caller !== undefined && l.caller >= met && !k;
+    const own = l.tiers.map(a => have.has(a.id)), k = own.filter(Boolean).length, masked = l.caller !== undefined && (l.caller >= vmet || (l.caller >= met && !k));
     const head = l.caller !== undefined ? (masked ? `<span class="pw unk" style="width:22px;height:22px"></span>` : pw(l.caller, 22)) : `<span class="pfi">${l.ic}</span>`;
     const top = k ? l.tiers[own.lastIndexOf(true)] : null;
-    h += `<div class="pfa${k ? " on" : ""}">${head}<span class="pft"><b>${masked ? "???" : esc(l.title)}</b><small>${masked ? "This player hasn’t met them yet" : top ? esc(top.name) : "Not started"}</small></span><span class="pfp">${l.tiers.map((a, i) => `<u class="${own[i] ? "on" : ""}"></u>`).join("")}</span></div>`;
+    h += `<div class="pfa${k ? " on" : ""}">${head}<span class="pft"><b>${masked ? "???" : esc(l.title)}</b><small>${masked ? "Meet this caller to find out" : top ? esc(top.name) : "Not started"}</small></span><span class="pfp">${l.tiers.map((a, i) => `<u class="${own[i] ? "on" : ""}"></u>`).join("")}</span></div>`;
   }
   let hid = 0;
   for (const a of singles) {
@@ -251,22 +252,32 @@ function achBlock(x, cat, met) {
 function profExtra(s) {
   const x = prof.x; if (!x) return "";
   const R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`, met = metN(x);
-  let h = `<h3 class="ah">Callers · ${met}/${CALLERS.length} met</h3><div class="pfc">${CALLERS.map((c, i) => i >= met ? `<span class="pfx" data-tip="Not met yet"><span class="pw unk" style="width:30px;height:30px"></span></span>` : `<span class="pfx" data-tip="${esc(c.name)}${x.own[i] ? " ×" + x.own[i] : ""}">${pw(i, 30)}${x.own[i] ? `<small>${x.own[i] > 999 ? "999+" : x.own[i]}</small>` : ""}</span>`).join("")}</div>`;
+  const vmet = unlockedN(), seenG = g => S.gS[g.id] || S.gD[g.id], seenI = i => S.iv[i.id] && S.iv[i.id].n > 0;   // callers, games and events you haven't met yet stay hidden, even if this player has them
+  const unk = (sz, tip) => `<span class="pfx" data-tip="${tip}"><span class="pw unk" style="width:${sz}px;height:${sz}px"></span></span>`;
+  let h = `<h3 class="ah">Callers · ${met} met</h3><div class="pfc">${CALLERS.map((c, i) => i >= vmet || i >= met ? unk(30, "Meet this caller to find out") : `<span class="pfx" data-tip="${esc(c.name)}${x.own[i] ? " ×" + x.own[i] : ""}">${pw(i, 30)}${x.own[i] ? `<small>${x.own[i] > 999 ? "999+" : x.own[i]}</small>` : ""}</span>`).join("")}</div>`;
   const played = MINIGAMES.filter(g => x.medals[g.id] !== undefined || x.beaten[g.id]);
-  h += `<h3 class="ah">Minigames · ${played.length}/${MINIGAMES.length} beaten or medaled</h3>`;
-  h += played.length ? `<div class="pfm">${played.map(g => { const m = x.medals[g.id]; return `<span class="pfx" data-tip="${esc(g.name)}${m !== undefined ? " · " + MED_N[m] : ""}"><b>${g.icon}</b><small>${m !== undefined ? MED_I[m] : "✓"}</small></span>`; }).join("")}</div>` : `<p class="small">None yet.</p>`;
+  h += `<h3 class="ah">Minigames · ${played.length} beaten or medaled</h3>`;
+  h += played.length ? `<div class="pfm">${played.map(g => { if (!seenG(g)) return `<span class="pfx" data-tip="A minigame you haven’t seen yet"><b>❔</b></span>`; const m = x.medals[g.id]; return `<span class="pfx" data-tip="${esc(g.name)}${m !== undefined ? " · " + MED_N[m] : ""}"><b>${g.icon}</b><small>${m !== undefined ? MED_I[m] : "✓"}</small></span>`; }).join("")}</div>` : `<p class="small">None yet.</p>`;
   const ivs = (typeof INTERRUPTS !== "undefined" ? INTERRUPTS : []).filter(i => x.ivw[i.id] > 0), tw = Object.values(x.ivw).reduce((a, b) => a + b, 0);
-  h += `<h3 class="ah">Interruptions · ${tw} won</h3>` + (ivs.length ? `<div class="pfm">${ivs.map(i => `<span class="pfx" data-tip="${esc(i.name)} · won ${x.ivw[i.id]}×"><b>${i.icon}</b><small>${x.ivw[i.id]}</small></span>`).join("")}</div>` : `<p class="small">None yet.</p>`);
+  h += `<h3 class="ah">Interruptions · ${tw} won</h3>` + (ivs.length ? `<div class="pfm">${ivs.map(i => seenI(i) ? `<span class="pfx" data-tip="${esc(i.name)} · won ${x.ivw[i.id]}×"><b>${i.icon}</b><small>${x.ivw[i.id]}</small></span>` : `<span class="pfx" data-tip="An interruption you haven’t seen yet"><b>❔</b></span>`).join("")}</div>` : `<p class="small">None yet.</p>`);
   h += `<h3 class="ah">More</h3>${R("Reels unlocked", Math.max(0, x.st - 1) + " / " + SEG.length)}${R("Finished BAC videos", x.done.length + " / 3")}${R("Upgrades owned", x.up + " / " + UP.length)}${R("Legacy tree nodes", x.tree + " / " + LEG_NODES.length)}${R("Hey, look! clicks", nf(x.clicks))}${R("Golden bagels", nf(x.gold))}${R("Purchases made", nf(x.buys))}${R("RNGdle rolls", nf(x.rngRolls))}${R("RNGdle badges", x.rngBadges)}`;
   const cats = []; ACH.forEach(a => { if (!cats.includes(a.cat)) cats.push(a.cat); });
   h += `<h3 class="ah">Achievements · ${x.ach.filter(id => ACHID[id]).length}/${ACH.length}</h3><p class="small">Secret achievements this player hasn’t found are hidden, and so are callers they haven’t met.</p>` + cats.map(c => achBlock(x, c, met)).join("");
   return h;
 }
+function friendBtn() {
+  if (!user || !window.BACFriends || prof.id === user.id) return user && prof.id === user.id ? `<p class="small">This is you.</p>` : "";
+  const r = BACFriends.rel(prof.id), id = esc(prof.id);
+  const b = r === "friend" ? `<span class="small">✓ Friends</span> <button data-a="fplay" data-id="${id}">🎮 Play a game</button> <button data-a="frm" data-id="${id}" class="${frArm === prof.id ? "bad" : ""}">${frArm === prof.id ? "Really remove?" : "Remove friend"}</button>`
+    : r === "sent" ? `<button data-a="fcancel" data-id="${id}">Request sent · Cancel</button>` : r === "incoming" ? `<button class="ok" data-a="faccept" data-id="${id}">✔ Accept friend request</button>`
+    : `<button class="big" data-a="fadd" data-id="${id}">➕ Add friend</button>`;
+  return `<div class="mrow">${b}</div>${frMsg ? `<p class="small" style="color:var(--bad)">${esc(frMsg)}</p>` : ""}`;
+}
 function profHTML() {
   if (prof === "loading") return `<p class="small">Loading…</p>`;
   if (!prof || prof.error) return `<button data-a="back">← Back</button><p class="small">${esc(prof?.error || "Profile not found.")}</p>`;
   const s = prof.stats, R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`;
-  return `<button data-a="back">← Back</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}
+  return `<button data-a="back">← Back</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}${friendBtn()}
     ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Time played", clock(s.play))}
     ${profExtra(s)}
     ${user && user.admin ? `<p class="small">Discord ID (for bans): ${esc(prof.id)}</p>` : ""}<p class="small">Joined ${new Date(prof.joined).toLocaleDateString()} · last synced ${new Date(prof.lastSync).toLocaleString()}</p>`;
@@ -276,16 +287,18 @@ function whoHTML() {
   const rs = whoD.rows;
   return `<button data-a="back">← Back</button><h3 class="ah" style="margin-top:12px">${esc(whoD.title)}</h3>` + (rs === null ? `<p class="small">Loading…</p>` : rs === false ? `<p class="small">Couldn’t load that list right now.</p>` : rs.length ? `<p class="small">${rs.length} leaderboard player${rs.length === 1 ? " has" : "s have"} earned this. Tap a name to see their profile.</p><div class="lbl">${rs.map(r => `<div class="lbr who"><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a>${handleTag(r)}</span></div>`).join("")}</div>` : `<p class="small">Nobody on the leaderboards has this yet. Be the first!</p>`);
 }
+async function fetchRm(id) { if (window.BACFriends) await BACFriends.remove(id); }
 async function openProfile(id, from) {
   $("lbd").classList.add("show"); backTo = from || (view === "who" ? "who" : "lb"); view = "prof"; prof = "loading"; render();
-  const r = await api("/profile/" + id); prof = r.ok ? r.j : { error: (r.j && r.j.error) || "Couldn’t load that profile." }; if (view === "prof") render();
+  const r = await api("/profile/" + id); prof = r.ok ? r.j : { error: (r.j && r.j.error) || "Couldn’t load that profile." }; frMsg = ""; frArm = ""; if (view === "prof") render();
+  if (window.BACFriends && user) BACFriends.ensure().then(() => { if (view === "prof") render(); });
 }
 async function openWho(id) {
   const a = ACHM[id], hidden = !a || (!S.ach.includes(id) && ((a.sec && !secretsOpen()) || (a.line && a.line.caller !== undefined && a.line.caller >= unlockedN())));
   $("lbd").classList.add("show"); view = "who"; backTo = "lb"; whoD = { id, title: hidden ? "A secret achievement" : a.name, rows: null }; render();
   const r = await api("/achwho?id=" + encodeURIComponent(id)); if (!whoD || whoD.id !== id) return; whoD.rows = r.ok ? r.j.rows : false; if (view === "who") render();
 }
-window.BACAcct = { openProfile: id => openProfile(id, "lb"), openWho };
+window.BACAcct = { openProfile: id => openProfile(id, "lb"), openWho, who, val, BOARDS, meId: () => (user ? user.id : null), refreshProfile: () => { if (view === "prof") render(); } };
 function render() {
   if (!(document.activeElement && document.activeElement.id === "aname")) $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;   // don't wipe the name box while someone is typing
   $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : view === "who" ? whoHTML() : lbHTML()}</div>`;
@@ -306,6 +319,12 @@ $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note ==
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {
   const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); openProfile(p.dataset.p, view === "who" ? "who" : "lb"); return; }
+  const fb = e.target.closest("[data-a^='f']"); if (fb && view === "prof" && window.BACFriends) { e.preventDefault(); const a = fb.dataset.a, id = fb.dataset.id; frMsg = "";
+    if (a === "fadd") { const r = await BACFriends.add(id); if (!r.ok) frMsg = r.j.error || "Couldn’t send that request."; }
+    else if (a === "faccept") await BACFriends.accept(id); else if (a === "fcancel") await BACFriends.cancel(id);
+    else if (a === "fplay") { BACFriends.play(id); return; }
+    else if (a === "frm") { if (frArm !== id) { frArm = id; setTimeout(() => { if (frArm === id) { frArm = ""; if (view === "prof") render(); } }, 3000); } else { frArm = ""; await fetchRm(id); } }
+    render(); return; }
   const bb = e.target.closest("[data-board]"); if (bb) { board = bb.dataset.board; loadBoard(); return; }
   if (e.target.closest('[data-a="back"]')) { view = view === "prof" && backTo === "who" && whoD ? "who" : "lb"; if (view === "lb" && !rows) loadBoard(); else render(); }
 };
