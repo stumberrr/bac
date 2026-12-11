@@ -687,11 +687,17 @@ async function friendsState(req, env, url, user) {
 }
 async function friendSearch(req, env, url, user) {
   const q = String(url.searchParams.get("q") || "").normalize("NFKC").trim().slice(0, 24);
-  if (q.length < 2) return json(req, env, { rows: [] });
+  let rel = null;
+  const relMap = async rows => { const m = {}; if (rows.length) for (const r of (await env.DB.prepare("SELECT a, b, status FROM friendships WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results) m[r.a === user.id ? r.b : r.a] = r.status === "accepted" ? "friend" : r.a === user.id ? "sent" : "incoming"; return m; };
+  if (q.length < 2) {   // no search text: a scrollable list of everyone who can be added (A to Z), 30 at a time
+    const off = Math.max(0, Math.min(5000, Math.floor(Number(url.searchParams.get("offset")) || 0)));
+    const all = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name FROM users u WHERE ${ELIGIBLE} AND u.id != ? ORDER BY lower(u.name) ASC, u.id ASC LIMIT 31 OFFSET ?`).bind(user.id, off).all()).results;
+    const m = await relMap(all), page = all.slice(0, 30);
+    return json(req, env, { rows: page.map(r => ({ ...fInfo(url.origin, r), rel: m[r.id] || null })), more: all.length > 30, next: off + 30 });
+  }
   const like = "%" + q.replace(/[\\%_]/g, c => "\\" + c) + "%";
   const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name FROM users u WHERE ${ELIGIBLE} AND u.id != ? AND (u.name LIKE ? ESCAPE '\\' OR u.discord_name LIKE ? ESCAPE '\\') ORDER BY (lower(u.name) = lower(?)) DESC, length(u.name) ASC LIMIT 12`).bind(user.id, like, like, q).all()).results;
-  const rel = {};
-  if (rows.length) for (const r of (await env.DB.prepare("SELECT a, b, status FROM friendships WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results) rel[r.a === user.id ? r.b : r.a] = r.status === "accepted" ? "friend" : r.a === user.id ? "sent" : "incoming";
+  rel = await relMap(rows);
   return json(req, env, { rows: rows.map(r => ({ ...fInfo(url.origin, r), rel: rel[r.id] || null })) });
 }
 async function friendAction(req, env, user, action) {

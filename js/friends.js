@@ -14,7 +14,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const A = () => window.BACAcct || {};
 const logged = () => !!LS.get("bac-token");
 const FR = { friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
-let tab = "friends", gview = null, pick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
+let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
 const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
 
 /* ---------- panel shell ---------- */
@@ -170,11 +170,24 @@ function boardTab() {
 function addTab() {
   return `<input id="frq" type="search" placeholder="Search players by name…" maxlength="24" value="${esc(searchQ)}" autocomplete="off"><div id="frres">${searchHTML()}</div>`;
 }
+function personRow(u) { const r = rel(u.id) || u.rel; return `<div class="frr">${rowWho(u)}<span>${addBtn(u.id, r)}</span></div>`; }
 function searchHTML() {
-  if (searchQ.trim().length < 2) return `<p class="small">Type at least 2 letters. Only players who are on the leaderboards can be found. You can also add someone from their profile.</p>`;
+  if (searchQ.trim().length < 2) {
+    const rows = browse.rows;
+    return `<p class="small">Everyone who can be added (A to Z). Scroll, or type a name above to search.</p>` + rows.map(personRow).join("") +
+      (browse.loading ? `<p class="small">Loading…</p>` : browse.more ? `<button class="frmore" data-a="more">Show more</button>` : rows.length ? `<p class="small">That’s everyone!</p>` : `<p class="small">Nobody to add yet.</p>`);
+  }
   if (searchRes === null) return `<p class="small">Searching…</p>`;
   if (!searchRes.length) return `<p class="small">Nobody found. They need a leaderboard name and a public profile.</p>`;
-  return searchRes.map(u => { const r = rel(u.id) || u.rel; return `<div class="frr">${rowWho(u)}<span>${addBtn(u.id, r)}</span></div>`; }).join("");
+  return searchRes.map(personRow).join("");
+}
+async function loadBrowse(reset) {
+  if (browse.loading || (!reset && !browse.more)) return;
+  if (reset) browse = { rows: [], more: true, next: 0, loading: false, loaded: true };
+  browse.loading = true; if (isOpen() && tab === "add") render();
+  const r = await call("/friends/search?q=&offset=" + browse.next); browse.loading = false;
+  if (r.ok) { browse.rows = browse.rows.concat(r.j.rows); browse.more = !!r.j.more; browse.next = r.j.next; } else browse.more = false;
+  if (isOpen() && tab === "add") render();
 }
 function addBtn(id, r) {
   return r === "friend" ? `<small>✓ Friends</small>` : r === "sent" ? `<button data-a="decline" data-id="${esc(id)}">Sent · Cancel</button>` : r === "incoming" ? `<button class="ok" data-a="accept" data-id="${esc(id)}">Accept</button>` : `<button class="ok" data-a="add" data-id="${esc(id)}">➕ Add</button>`;
@@ -236,7 +249,8 @@ P.addEventListener("click", async e => {
   const mv = e.target.closest("[data-m]"); if (mv && gview) { sendMove(Number(mv.dataset.m)); return; }
   const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
   if (a === "login") { P.classList.remove("show"); $("acct-open").click(); }
-  else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "friends") loadFriends().then(render); render(); }
+  else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "add") loadBrowse(true); if (tab === "friends") loadFriends().then(render); render(); }
+  else if (a === "more") loadBrowse();
   else if (a === "back") { gview = null; msg = ""; armed = ""; $("frbody").dataset.h = ""; render(); }
   else if (a === "open") { gview = Number(id); msg = ""; render(); schedule(); }
   else if (a === "play") { pick = pick === id ? null : id; render(); }
@@ -247,9 +261,10 @@ P.addEventListener("click", async e => {
   else act(a, id, b);
 });
 P.addEventListener("input", e => { if (e.target.id === "frq") { searchQ = e.target.value; searchRes = null; clearTimeout(doSearch.t); doSearch.t = setTimeout(doSearch, 350); if (searchQ.trim().length < 2) render(); else $("frres").innerHTML = searchHTML(); } });
+$("frbody").addEventListener("scroll", () => { const b = $("frbody"); if (tab === "add" && !gview && searchQ.trim().length < 2 && b.scrollTop + b.clientHeight > b.scrollHeight - 80) loadBrowse(); });
 function open(opts = {}) {
   P.classList.add("show"); btn.classList.add("on");
-  if (opts.tab) { tab = opts.tab; gview = null; $("frbody").dataset.h = ""; }
+  if (opts.tab) { tab = opts.tab; gview = null; $("frbody").dataset.h = ""; if (tab === "add") loadBrowse(true); }
   if (opts.pick) { pick = opts.pick; tab = "friends"; gview = null; }
   render(); refresh(true).then(() => { if (tab === "board") loadBoard(); }); schedule();
 }
