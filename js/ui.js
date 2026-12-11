@@ -149,8 +149,8 @@ let lastAch = "";
 const rarPct = id => ARS.n > 0 ? (ARS.c[id]||0)/ARS.n*100 : null;
 const rarTxt = p => p === null ? "" : p === 0 ? "0%" : ARS.n < 100 ? Math.round(p)+"%" : p < .1 ? "<0.1%" : p < 10 ? p.toFixed(1)+"%" : Math.round(p)+"%";   // with few players, decimals would be fake precision
 const rarCls = p => p === null ? "" : p === 0 ? "r0" : p < 10 ? "r4" : p < 25 ? "r3" : p < 50 ? "r2" : "r1";                  // thresholds suit a small community: under 10% = rarest
-const rarTip = id => { const k = ARS.c[id]||0, n = ARS.n; return k === 0 ? `Nobody has earned this yet (0 of ${n} players)` : `${k} of ${n} player${n===1?"":"s"} ${k===1?"has":"have"} earned this`; };
-const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="rar ${rarCls(p)}" title="${rarTip(id)}">${rarTxt(p)}</i>`; };
+const rarTip = id => { const k = ARS.c[id]||0, n = ARS.n; return k === 0 ? `👥 0 of ${n} players have earned this. Nobody yet, be the first!` : `👥 ${k} of ${n} player${n===1?"":"s"} ${k===1?"has":"have"} earned this (${rarTxt(rarPct(id))})`; };
+const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="rar ${rarCls(p)}" data-tip="${rarTip(id)}">${rarTxt(p)}</i>`; };
 setInterval(() => { if (!document.hidden && ($("achp").classList.contains("show") || !$("p-ach").hidden)) arsLoad(); }, 60000);   // keeps the numbers fresh while you are looking at them
 function achRarity(){ document.querySelectorAll("#ach .ar").forEach(e => { const t = e.querySelector(".rr"); if (t) t.innerHTML = rarTag(e.dataset.a); }); }
 /* ---------- Achievement progress window: one card per line (bar with a tick for every tier), one row per one-off ---------- */
