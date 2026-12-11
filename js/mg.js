@@ -2,7 +2,7 @@
    mg.js  |  MINIGAME FRAMEWORK, OPT-IN OFFERS, REWARDS AND THE ARCADE TAB
    The games themselves are in mgames1.js / mgames2.js / mgames3.js (MGI[id] = M => game).
    A game is { upd(dt), drw(c), ptr(type,x,y), key(down,code) } and calls M.end(score) when it is over.
-   The game window is a small docked panel (not full screen) and the call keeps running behind it (time and income keep going; the connection just can't drop below 35% while a game is open, and nothing new interrupts).
+   The game window is a small docked panel (not full screen) and the call keeps running behind it (time, income and the connection drain all keep going, you can still click Hey, look! to heal it; nothing new pops up while a game is open).
    Each game is OFFERED once, when the story reaches it (Play / No thanks). After that it lives in the Arcade tab.
    Rewards: each medal of each game pays out ONCE EVER (a little income + a short boost); the first clear adds a small permanent bonus.
    ========================================================================== */

@@ -397,7 +397,6 @@ function tick(){
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE*(1+fx("wthaw"))) thaw(); }
   } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
-  if (mgOpen && stab < 35) stab = 35;                                   // a minigame is open: the call keeps running, but it can't drop out while your hands are busy (no new events, bosses or interruptions start either)
   if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
