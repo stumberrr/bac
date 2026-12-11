@@ -389,7 +389,6 @@ function tick(){
   if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
-  if (mgOpen) return;                                                    // a minigame is open: the call is on hold (income still runs, nothing drains or interrupts)
   ivCool(dt);
   if (ivA) { specials(now); Aud.auto(); checkAch(); ui(); if (now - lastSave > 5e3) { lastSave = now; save(); } return; }   // an interruption is running: the connection holds steady and nothing else pops up, but you keep playing normally
   // --- connection stability ---
@@ -398,6 +397,7 @@ function tick(){
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE*(1+fx("wthaw"))) thaw(); }
   } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
+  if (mgOpen && stab < 35) stab = 35;                                   // a minigame is open: the call keeps running, but it can't drop out while your hands are busy (no new events, bosses or interruptions start either)
   if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
@@ -407,7 +407,7 @@ function tick(){
   else if (catchC) { catchC.t -= dt; if (catchC.t <= 0) catchFail(); else showCatch(); }
   else if (ev) { ev.t -= dt; if (ev.t <= 0) resolveEv(false); else { const t = $("evt"); if (t) t.style.width = ev.t*10+"%"; } }
   else {
-    if (S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
+    if (!mgOpen && S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
     else if (calm()) {
       if (S.evPend.length && bossCd <= 0) startStoryEvent(S.evPend.shift());
       else if (S.gP.length && bossCd <= 0) mgOffer(S.gP.shift());

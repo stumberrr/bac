@@ -2,7 +2,7 @@
    mg.js  |  MINIGAME FRAMEWORK, OPT-IN OFFERS, REWARDS AND THE ARCADE TAB
    The games themselves are in mgames1.js / mgames2.js / mgames3.js (MGI[id] = M => game).
    A game is { upd(dt), drw(c), ptr(type,x,y), key(down,code) } and calls M.end(score) when it is over.
-   The game window is a small docked panel (not full screen) and the call keeps running behind it (on hold: nothing drains).
+   The game window is a small docked panel (not full screen) and the call keeps running behind it (time and income keep going; the connection just can't drop below 35% while a game is open, and nothing new interrupts).
    Each game is OFFERED once, when the story reaches it (Play / No thanks). After that it lives in the Arcade tab.
    Rewards: each medal of each game pays out ONCE EVER (a little income + a short boost); the first clear adds a small permanent bonus.
    ========================================================================== */
@@ -72,6 +72,7 @@ function mgMedalBar(){ if (!G) return; const g = G.g, sc = G.M.score, m = medalO
 /* open a game in the docked window (from the offer card or from the Arcade tab) */
 function mgPlay(id){
   const g = MGM[id]; if (!g || !MGI[id] || mgOpen) return;
+  if (boss || catchC || ev) { toast("Finish what’s happening on the call first!"); return; }
   if (typeof ivA !== "undefined" && ivA) ivAbort();                  // an interruption in progress just gives up quietly
   mgOpen = id; G = {g, size:[480,540], state:"intro", beaten:!!S.gD[id]}; mgOffHide();
   Fx.hide && Fx.hide(); act();
