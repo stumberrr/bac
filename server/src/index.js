@@ -552,14 +552,14 @@ async function leaderboard(req, env, url, ctx) {
   return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
 }
 
-/* ---------- Achievement rarity: how many logged-in players have each achievement (recounted at most every 5 minutes) ---------- */
+/* ---------- Achievement rarity: how many of the players shown on the leaderboards have each achievement (recounted at most every 5 minutes) ---------- */
 async function achStats(req, env, ctx) {
   const cache = caches.default, key = new Request(new URL(req.url).origin + "/achstats");
   const hit = await cache.match(key); let payload;
   if (hit) payload = await hit.text();
   else {
-    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM saves s JOIN users u ON u.id = s.user_id WHERE u.banned = 0 AND s.play >= 300").first()).n;   // players who actually played (5+ minutes)
-    const rows = (await env.DB.prepare("SELECT j.value AS id, COUNT(*) AS c FROM saves s JOIN users u ON u.id = s.user_id, json_each(s.data, '$.ach') j WHERE u.banned = 0 AND s.play >= 300 GROUP BY j.value").all()).results;
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)").first()).n;   // exactly the players the leaderboards show, so the numbers match
+    const rows = (await env.DB.prepare("SELECT j.value AS id, COUNT(*) AS c FROM saves s JOIN users u ON u.id = s.user_id, json_each(s.data, '$.ach') j WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) GROUP BY j.value").all()).results;
     const c = {}; for (const r of rows) if (typeof r.id === "string" && r.id.length < 40) c[r.id] = r.c;
     payload = JSON.stringify({ n, c, t: Date.now() });
     ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=300" } })));
