@@ -160,7 +160,7 @@ function apCard(ln, un){
   const t = ln.tiers, own = t.map(apOwn), done = own.filter(Boolean).length, cur = ln.val(), nx = t.findIndex(a=>!apOwn(a)), all = nx < 0;
   const prev = nx > 0 ? t[nx-1].n : 0, fr = all ? 1 : Math.max(0, Math.min(1, (cur-prev)/Math.max(1e-9, t[nx].n-prev))), w = Math.min(100, (done + (all ? 0 : fr))/t.length*100);
   const masked = ln.caller !== undefined && ln.caller >= un && !done, k = ln.key, ex = apOpen[k];
-  const head = ln.caller !== undefined ? `<span class="apic">${pw(ln.caller,26)}</span>` : `<span class="apic">${ln.ic}</span>`;
+  const head = ln.caller !== undefined ? `<span class="apic">${masked ? '<span class="pw unk" style="width:26px;height:26px"></span>' : pw(ln.caller,26)}</span>` : `<span class="apic">${ln.ic}</span>`;
   const ticks = t.map((a,i)=>`<u class="${own[i]?"on":""}" style="left:${(i+1)/t.length*100}%"></u>`).join("");
   const info = masked ? "Meet this caller to find out." : all ? "Every tier earned ✓" : `Next: <b>${t[nx].name}</b> · ${ln.fmt(cur)} / ${ln.fmt(t[nx].n)}`;
   const rows = ex ? `<div class="apt">${t.map((a,i)=>`<div class="${own[i]?"on":""}"><b>${own[i]?"✓":"○"}</b><span>${masked?"???":a.name}<small>${masked?"":a.d+" · "+ln.fmt(a.n)}</small></span>${rarTag(a.id)}</div>`).join("")}</div>` : "";

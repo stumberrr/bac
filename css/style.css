@@ -103,7 +103,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .bq{display:flex;align-items:center;gap:6px;margin-bottom:4px}.bq span{font-weight:800;font-size:13px;color:var(--muted);margin-right:2px}
 .bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,#000,#2a2ad0);color:#fff}
 
-.item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:brightness(0)}.item.lock b{color:var(--muted)}
+.item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:none;background:#222 url(../img/unknown.png) center/cover!important}.item.lock .pw img,.item.lock .pw i{display:none}.item.lock b{color:var(--muted)}
 
 /* ---------- Legacy web (the colors follow the call-day gradient: --g1 / --g2 change every 100 days) ---------- */
 #tree{background:radial-gradient(1200px 800px at 50% 45%,color-mix(in srgb,var(--g2) 55%,transparent),transparent 70%),linear-gradient(160deg,var(--g1),color-mix(in srgb,var(--g2) 70%,#000) 85%);transition:background .6s}
@@ -215,3 +215,5 @@ body.ivshake{animation:ivsh .45s}
 .sugb{max-width:440px;width:100%;text-align:left}.sugb h2{text-align:center}.sugb textarea,.sugb input,.sugb select{width:100%;box-sizing:border-box;margin:4px 0;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--ink)}.sugb textarea{resize:vertical;min-height:90px}
 
 .rar[data-tip]{text-decoration:none}
+
+.pw.unk{background:#222 url(../img/unknown.png) center/cover!important}
