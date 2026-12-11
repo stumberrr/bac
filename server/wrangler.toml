@@ -1,4 +1,5 @@
 name = "bac-api"
+keep_vars = true
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
@@ -12,11 +13,11 @@ SITE_URL = "https://stumberrr.github.io/bac/"
 # Discord application "Client ID" (public, safe to commit)
 DISCORD_CLIENT_ID = "1579658795758387262"
 # Google OAuth Client ID (public, safe to commit). Leave "" to switch Google login off. See SETUP.md ("Google login").
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "611258090514-7anlo9odg0338i4f19iluqj5o87dl0mi.apps.googleusercontent.com"
 # Your own Discord user id (to ban cheaters). Comma-separate several. Leave "" for none.
 ADMIN_IDS = ""
 # Where suggestions are emailed (YOUR email, the one you sign up to Resend with). Leave "" to only save them in the database. See SETUP.md ("Suggestions").
-SUGGEST_TO = ""
+SUGGEST_TO = "stumberrr@gmail.com"
 
 [[d1_databases]]
 binding = "DB"
