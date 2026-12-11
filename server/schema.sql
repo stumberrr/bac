@@ -73,3 +73,4 @@ CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC);
 
 -- Players' own uploaded profile pictures (small JPEGs, base64). Created automatically by the Worker too.
 CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, user_id TEXT, name TEXT, kind TEXT, contact TEXT, text TEXT NOT NULL, emailed INTEGER NOT NULL DEFAULT 0);

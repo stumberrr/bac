@@ -229,3 +229,14 @@ Nine short, rare events that happen right in the game (no fullscreen, no leaderb
 - **Achievements:** 11 normal and 6 secret ones (ids start with `iv`).
 - **Adding one:** add a line to `INTERRUPTS` and an entry `IVG.<id> = {time, start(c), tick(dt,c), stop(c), late(c)}` in `interrupt.js`; finish it with `ivEnd(true/false, score 0..1, "text")`.
 
+## Suggestions button (emails you)
+
+Players tap "💡 Suggestions" at the top and write a note. It is saved in the database (table `suggestions`) and emailed to you. Sending email from a free Worker needs a free Resend account:
+
+1. Sign up at resend.com with **the email you want suggestions sent to**. Create an API key (Sending access).
+2. In the Cloudflare dashboard open Workers & Pages, `bac-api`, Settings, Variables and Secrets. Add a **Secret** `RESEND_API_KEY` (the key) and a **Text** variable `SUGGEST_TO` (your email). Keeping it there instead of `wrangler.toml` stops your address ending up in the public repo. Then redeploy (`cd server; npx wrangler deploy`).
+3. Free Resend sends only to the email you signed up with, from `onboarding@resend.dev`: that is exactly what this needs. Check your spam folder the first time.
+
+Limits (in `suggest()` in `server/src/index.js`): 5 per hour per person (by IP, and by account when logged in) with a cooldown the page counts down, 20 seconds between two, duplicate messages are ignored, and at most 80 emails a day (everything is still saved). Until the two settings above exist, suggestions are only saved. Read them with:
+`npx wrangler d1 execute bac-db --remote --command "SELECT id, datetime(created/1000,'unixepoch') t, name, kind, text FROM suggestions ORDER BY id DESC LIMIT 20"`
+

@@ -82,6 +82,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS arcade (game TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (game, user_id))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, user_id TEXT, name TEXT, kind TEXT, contact TEXT, text TEXT NOT NULL, emailed INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
@@ -276,6 +277,44 @@ async function rateHit(env, k, windowMs) {
   if (!r) await env.DB.prepare("INSERT OR REPLACE INTO rate (k, n, until) VALUES (?, 1, ?)").bind(k, now + windowMs).run();
   else await env.DB.prepare("UPDATE rate SET n = n + 1 WHERE k = ?").bind(k).run();
   if (Math.random() < .02) await env.DB.prepare("DELETE FROM rate WHERE until < ?").bind(now).run();
+}
+/* ---------- suggestions: saved in D1 and emailed to you (via Resend) ----------
+   Limits: 5 per hour per person (by IP, and by account when logged in), 20 seconds between two, and the email goes out for at most 80 a day
+   (everything is still saved in the table). The hit limit answers with a cooldown the page counts down. */
+const SUG_MAX = 5, SUG_WINDOW = 3600e3, SUG_GAP = 20e3, SUG_DAILY_EMAILS = 80;
+async function suggest(req, env, ctx) {
+  const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea";
+  const contact = String(b.contact || "").replace(/[\r\n]/g, " ").trim().slice(0, 120);
+  if (b.website) return json(req, env, { ok: true });                     // honeypot: bots fill every field
+  if (text.length < 5) return fail(req, env, 422, "Write at least a few words.");
+  if (text.length > 1000) return fail(req, env, 422, "That’s over 1000 characters. Please shorten it.");
+  const user = await authUser(req, env), ip = req.headers.get("CF-Connecting-IP") || "?", who = "sg:" + (await sha256("sug|" + ip)).slice(0, 24), uk = user ? "sg:u:" + user.id : null;
+  const cool = async k => { const r = await rateGet(env, k); return r && r.n >= SUG_MAX ? Math.max(1, Math.ceil((r.until - Date.now()) / 1000)) : 0; };
+  const wait = Math.max(await cool(who), uk ? await cool(uk) : 0);
+  if (wait) return fail(req, env, 429, "That’s a lot of suggestions at once. Please take a break and try again later.", { retryAfter: wait });
+  if (await rateGet(env, who + ":g")) return fail(req, env, 429, "Slow down a little. One suggestion every 20 seconds.", { retryAfter: 20 });
+  const dup = await env.DB.prepare("SELECT 1 FROM suggestions WHERE text = ? AND created > ? LIMIT 1").bind(text, Date.now() - 864e5).first();
+  if (dup) return json(req, env, { ok: true, dup: true });
+  await rateHit(env, who, SUG_WINDOW); if (uk) await rateHit(env, uk, SUG_WINDOW);
+  await env.DB.prepare("INSERT OR REPLACE INTO rate (k, n, until) VALUES (?, 1, ?)").bind(who + ":g", Date.now() + SUG_GAP).run();
+  const name = user ? user.name : null, res = await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text) VALUES (?, ?, ?, ?, ?, ?)").bind(Date.now(), user ? user.id : null, name, kind, contact || null, text).run();
+  let emailed = 0;
+  if (env.RESEND_API_KEY && env.SUGGEST_TO) {
+    const dk = "sgd:" + new Date().toISOString().slice(0, 10), d = await rateGet(env, dk);
+    if (!d || d.n < SUG_DAILY_EMAILS) {
+      await rateHit(env, dk, 864e5);
+      const label = { idea: "Idea", bug: "Bug", other: "Other" }[kind], replyTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? contact : undefined;
+      try {
+        const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], reply_to: replyTo, subject: `[BAC ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
+            text: `${text}\n\n---\nType: ${label}\nFrom: ${name ? name + " (account " + user.id + ")" : "not logged in"}\nContact: ${contact || "none given"}\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
+        emailed = r.ok ? 1 : 0;
+      } catch (e) {}
+      if (emailed && res.meta && res.meta.last_row_id) await env.DB.prepare("UPDATE suggestions SET emailed = 1 WHERE id = ?").bind(res.meta.last_row_id).run();
+    }
+  }
+  const left = Math.max(0, SUG_MAX - ((await rateGet(env, who)) || { n: 0 }).n);
+  return json(req, env, { ok: true, left });
 }
 const PW_TRIES = 5, PW_LOCK_MS = 5 * 60000;
 async function pwLocked(env, sub) { const r = await rateGet(env, "pwf:" + sub); return !!r && r.n >= PW_TRIES; }
@@ -584,6 +623,7 @@ export default {
       await ensureSchema(env);
       if (path === "/providers" && m === "GET") return json(req, env, { discord: PROVIDERS.discord.ok(env), google: PROVIDERS.google.ok(env), password: true });
       if (path === "/auth/password" && m === "POST") return passwordAuth(req, env);
+      if (path === "/suggest" && m === "POST") return suggest(req, env, ctx);
       if (path === "/auth/login" && m === "GET") return handleLogin(req, env, url, "discord");
       if (path === "/auth/callback" && m === "GET") return handleCallback(req, env, url, "discord");
       if (path === "/auth/google/login" && m === "GET") return handleLogin(req, env, url, "google");
