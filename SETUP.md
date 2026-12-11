@@ -231,7 +231,7 @@ Nine short, rare events that happen right in the game (no fullscreen, no leaderb
 
 ## Suggestions button (emails you)
 
-Players tap "💡 Suggestions" at the top and write a note. It is saved in the database (table `suggestions`) and emailed to you. Sending email from a free Worker needs a free Resend account:
+Players must be logged in, then tap "💡 Suggestions" at the top and write a note. The email shows their leaderboard name, Discord username (if linked) and account ID. It is saved in the database (table `suggestions`) and emailed to you. Sending email from a free Worker needs a free Resend account:
 
 1. Sign up at resend.com with **the email you want suggestions sent to**. Create an API key (Sending access).
 2. In the Cloudflare dashboard open Workers & Pages, `bac-api`, Settings, Variables and Secrets. Add a **Secret** `RESEND_API_KEY` (the key) and a **Text** variable `SUGGEST_TO` (your email). Keeping it there instead of `wrangler.toml` stops your address ending up in the public repo. Then redeploy (`cd server; npx wrangler deploy`).

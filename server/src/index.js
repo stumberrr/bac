@@ -284,11 +284,12 @@ async function rateHit(env, k, windowMs) {
 const SUG_MAX = 5, SUG_WINDOW = 3600e3, SUG_GAP = 20e3, SUG_DAILY_EMAILS = 80;
 async function suggest(req, env, ctx) {
   const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea";
-  const contact = String(b.contact || "").replace(/[\r\n]/g, " ").trim().slice(0, 120);
   if (b.website) return json(req, env, { ok: true });                     // honeypot: bots fill every field
+  const user = await authUser(req, env);
+  if (!user) return fail(req, env, 401, "Log in first, so I know who the suggestion is from.");
   if (text.length < 5) return fail(req, env, 422, "Write at least a few words.");
   if (text.length > 1000) return fail(req, env, 422, "That’s over 1000 characters. Please shorten it.");
-  const user = await authUser(req, env), ip = req.headers.get("CF-Connecting-IP") || "?", who = "sg:" + (await sha256("sug|" + ip)).slice(0, 24), uk = user ? "sg:u:" + user.id : null;
+  const ip = req.headers.get("CF-Connecting-IP") || "?", who = "sg:" + (await sha256("sug|" + ip)).slice(0, 24), uk = user ? "sg:u:" + user.id : null;
   const cool = async k => { const r = await rateGet(env, k); return r && r.n >= SUG_MAX ? Math.max(1, Math.ceil((r.until - Date.now()) / 1000)) : 0; };
   const wait = Math.max(await cool(who), uk ? await cool(uk) : 0);
   if (wait) return fail(req, env, 429, "That’s a lot of suggestions at once. Please take a break and try again later.", { retryAfter: wait });
@@ -297,17 +298,17 @@ async function suggest(req, env, ctx) {
   if (dup) return json(req, env, { ok: true, dup: true });
   await rateHit(env, who, SUG_WINDOW); if (uk) await rateHit(env, uk, SUG_WINDOW);
   await env.DB.prepare("INSERT OR REPLACE INTO rate (k, n, until) VALUES (?, 1, ?)").bind(who + ":g", Date.now() + SUG_GAP).run();
-  const name = user ? user.name : null, res = await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text) VALUES (?, ?, ?, ?, ?, ?)").bind(Date.now(), user ? user.id : null, name, kind, contact || null, text).run();
+  const name = user.name, res = await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text) VALUES (?, ?, ?, ?, NULL, ?)").bind(Date.now(), user.id, name, kind, text).run();
   let emailed = 0;
   if (env.RESEND_API_KEY && env.SUGGEST_TO) {
     const dk = "sgd:" + new Date().toISOString().slice(0, 10), d = await rateGet(env, dk);
     if (!d || d.n < SUG_DAILY_EMAILS) {
       await rateHit(env, dk, 864e5);
-      const label = { idea: "Idea", bug: "Bug", other: "Other" }[kind], replyTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? contact : undefined;
+      const label = { idea: "Idea", bug: "Bug", other: "Other" }[kind], dc = user.discord_name ? " · Discord @" + user.discord_name : "";
       try {
         const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], reply_to: replyTo, subject: `[BAC ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
-            text: `${text}\n\n---\nType: ${label}\nFrom: ${name ? name + " (account " + user.id + ")" : "not logged in"}\nContact: ${contact || "none given"}\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
+          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], subject: `[BAC ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
+            text: `${text}\n\n---\nType: ${label}\nFrom: ${name}${dc} (account ${user.id})\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
         emailed = r.ok ? 1 : 0;
       } catch (e) {}
       if (emailed && res.meta && res.meta.last_row_id) await env.DB.prepare("UPDATE suggestions SET emailed = 1 WHERE id = ?").bind(res.meta.last_row_id).run();
