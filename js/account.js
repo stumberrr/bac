@@ -37,7 +37,7 @@ const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login chec
 const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); } catch (e) {} };   // after a login/sync reload, don’t show the title screen again
 const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
 
-let user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
+let picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 
@@ -151,7 +151,8 @@ addEventListener("pagehide", () => { if (Date.now() - lastPushAt > 15000) push(t
 
 /* ---------- 4. Screens ---------- */
 const val = (b, v) => BOARDS[b][1](v);
-const pic = (u, sz = 28) => u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="${sz}" height="${sz}" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer">` : `<span class="ini" style="width:${sz}px;height:${sz}px;line-height:${sz}px;font-size:${Math.round(sz*.5)}px">${esc((u.name || "?").trim().slice(0, 1).toUpperCase())}</span>`;
+const iniSpan = (u, sz) => `<span class="ini" style="width:${sz}px;height:${sz}px;line-height:${sz}px;font-size:${Math.round(sz*.5)}px">${esc((u.name || "?").trim().slice(0, 1).toUpperCase())}</span>`;
+const pic = (u, sz = 28) => u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="${sz}" height="${sz}" style="border-radius:50%;vertical-align:middle;margin-right:6px" referrerpolicy="no-referrer" onerror="this.outerHTML=this.dataset.f" data-f="${esc(iniSpan(u, sz))}">` : iniSpan(u, sz);   // if the picture is blocked (school networks block Discord's CDN) show the initial instead of an empty image
 const who = u => `${pic(u)}${esc(u.name)}`;
 const handleTag = r => r.d ? `<span class="dh"> · Discord @${esc(r.d)}</span>` : "";   // shown when the leaderboard name isn’t their Discord name, so nobody can pass as someone else
 function loginButtons() {
@@ -173,6 +174,9 @@ function accountHTML() {
     <div class="mrow"><input id="aname" maxlength="20" autocomplete="off" value="${user.needName ? "" : esc(user.name)}" placeholder="Your leaderboard name" style="flex:1;min-width:140px"><button class="big" data-a="name">Save name</button></div>
     ${nameMsg ? `<p class="small" style="color:var(--bad)">⚠ ${esc(nameMsg)}</p>` : `<p class="small">3 to 20 letters, numbers or spaces. Names are unique.${user.discord && user.nameCustom ? "" : user.discord ? " Right now you show your Discord name." : ""}</p>`}
     ${user.discord && user.nameCustom ? `<button data-a="dname">Use my Discord name instead</button>` : ""}
+    <h3 class="ah">Profile picture</h3>
+    <div class="mrow">${pic(user, 48)}<button data-a="upl">Upload a picture</button>${user.avatarCustom ? `<button data-a="dpic">Use my default</button>` : ""}<input id="apic" type="file" accept="image/*" hidden></div>
+    ${picMsg ? `<p class="small" style="color:var(--bad)">⚠ ${esc(picMsg)}</p>` : `<p class="small">${user.avatarCustom ? "This is a picture you uploaded." : "By default this is the picture from the login you signed up with."} It is squared and shrunk on your device before it is sent.</p>`}
     <h3 class="ah">Logins on this account</h3>
     <div class="lg">${dc ? `<div class="lgr"><span>🎮 Discord · <b>@${esc(user.discord.name || user.discord.display)}</b></span>${rm(dc)}</div>` : prov.discord ? `<div class="lgr"><span>🎮 Discord · not linked</span><button data-a="link" data-p="discord">Link Discord</button></div>` : ""}
     ${gs.map(g => `<div class="lgr"><span>🔑 Google · ${esc(g.email || "account")}</span><span>${!dc && gs.length > 1 ? `<button data-a="pic" data-i="${g.id}">Use its picture</button> ` : ""}${rm(g)}</span></div>`).join("")}
@@ -226,12 +230,27 @@ $("lbody").onclick = async e => {
   const bb = e.target.closest("[data-board]"); if (bb) { board = bb.dataset.board; loadBoard(); return; }
   if (e.target.closest('[data-a="back"]')) { view = "lb"; render(); }
 };
+$("abody").onchange = async e => {
+  if (e.target.id !== "apic" || !e.target.files[0]) return; const f = e.target.files[0]; e.target.value = ""; picMsg = "";
+  try {
+    if (f.size > 12e6) throw new Error("That file is too big (12 MB max).");
+    const img = await new Promise((ok, no) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => no(new Error("That isn’t a picture the browser can open.")); im.src = u; });
+    const side = Math.min(img.naturalWidth, img.naturalHeight), cv = document.createElement("canvas"); cv.width = cv.height = 128;
+    cv.getContext("2d").drawImage(img, (img.naturalWidth-side)/2, (img.naturalHeight-side)/2, side, side, 0, 0, 128, 128);          // centre-crop to a square
+    const r = await api("/me/avatar/upload", { method: "POST", body: JSON.stringify({ data: cv.toDataURL("image/jpeg", .85) }) });
+    if (!r.ok) throw new Error(r.j.error || "Couldn’t upload that.");
+    toast("Picture saved ✔");
+  } catch (err) { picMsg = err.message || "Couldn’t use that picture."; }
+  await refreshMe();
+};
 $("abody").onclick = async e => {
   const a = e.target.closest("[data-a]"); if (!a) return; const act = a.dataset.a;
   if (act === "login") { const n = nonce(); LS.set(NK, n); skipIntro(); save(); location.href = API + (a.dataset.p === "google" ? "/auth/google/login?n=" : "/auth/login?n=") + n; }
   if (act === "link") { const n = nonce(); LS.set(NK, n); skipIntro(); save(); const r = await api("/link/start", { method: "POST", body: JSON.stringify({ provider: a.dataset.p, n }) }); if (r.ok) location.href = r.j.url; else toast(r.j.error || "Couldn’t start that. Try again."); }
   if (act === "name") { const r = await api("/me/name", { method: "POST", body: JSON.stringify({ name: $("aname").value }) }); if (r.ok) { nameMsg = ""; okNote = ""; await refreshMe(); toast("Name saved ✔"); } else { nameMsg = r.j.error || "Couldn’t save that name."; document.activeElement.blur(); render(); } }
   if (act === "dname") { const r = await api("/me/name", { method: "POST", body: JSON.stringify({ name: null }) }); if (r.ok) { nameMsg = ""; await refreshMe(); } else { nameMsg = r.j.error || "Couldn’t do that."; render(); } }
+  if (act === "upl") { $("apic").click(); }
+  if (act === "dpic") { const r = await api("/me/avatar/upload", { method: "POST", body: JSON.stringify({ data: null }) }); picMsg = r.ok ? "" : (r.j.error || "Couldn’t do that."); await refreshMe(); }
   if (act === "pic") { const r = await api("/me/avatar", { method: "POST", body: JSON.stringify({ id: +a.dataset.i }) }); if (r.ok) await refreshMe(); }
   if (act === "unlink") {
     if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to remove"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Remove"; }, 4000); return; }

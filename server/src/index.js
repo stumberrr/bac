@@ -79,6 +79,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities (user_id)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS arcade (game TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (game, user_id))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_arcade_top ON arcade (game, score DESC)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -105,14 +106,55 @@ async function provisionalName(env) {
 }
 const findIdentity = (env, provider, sub) => env.DB.prepare("SELECT id, user_id FROM identities WHERE provider = ? AND sub = ?").bind(provider, String(sub)).first();
 
-/** Recomputes the name and picture shown to others: Discord's unless the player chose their own name; Google's picture if there is no Discord. */
+/** Recomputes the name and picture shown to others.
+ *  Picture: the player's own upload if there is one; else the Google picture they chose; else the picture of the login they FIRST signed up with. */
 async function refreshProfile(env, uid) {
   const u = await env.DB.prepare("SELECT discord_id, discord_display, discord_avatar, name_custom, name, avatar_pref FROM users WHERE id = ?").bind(uid).first(); if (!u) return;
-  const gs = (await env.DB.prepare("SELECT id, picture FROM identities WHERE user_id = ? AND provider = 'google' ORDER BY id").bind(uid).all()).results;
-  const g = gs.find(x => x.id === u.avatar_pref && x.picture) || gs.find(x => x.picture);
-  const avatar = u.discord_id && u.discord_avatar ? u.discord_avatar : g ? g.picture : "";
+  const ids = (await env.DB.prepare("SELECT id, provider, picture FROM identities WHERE user_id = ? ORDER BY id").bind(uid).all()).results;
+  const custom = await env.DB.prepare("SELECT updated FROM avatars WHERE user_id = ?").bind(uid).first();
+  const pic = x => x.provider === "discord" ? (u.discord_id && u.discord_avatar ? u.discord_avatar : "") : (x.picture || "");
+  const pref = ids.find(x => x.id === u.avatar_pref && x.provider === "google" && x.picture), first = ids.find(x => pic(x));
+  const avatar = custom ? "custom:" + custom.updated : pref ? pref.picture : first ? pic(first) : (u.discord_id && u.discord_avatar) || "";
   const name = !u.name_custom && u.discord_id && u.discord_display ? u.discord_display : u.name;
   await env.DB.prepare("UPDATE users SET name = ?, avatar = ? WHERE id = ?").bind(name, avatar, uid).run();
+}
+/** Pictures are served by this Worker (not straight from Discord/Google), so they still show on networks that block those sites. */
+const avHash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) >>> 0; return h.toString(36); };
+const avUrl = (origin, id, avatar) => avatar ? `${origin}/avatar/${id}?v=${avHash(avatar)}` : "";
+const AV_HOST = /^https:\/\/([a-z0-9-]+\.)*(discordapp\.com|discord\.com|googleusercontent\.com)\//i;
+async function avatarImage(req, env, ctx, id) {
+  const origin = new URL(req.url).origin, key = new Request(origin + "/avatar/" + id + "?v=" + (new URL(req.url).searchParams.get("v") || "")), cache = caches.default;
+  const hit = await cache.match(key); if (hit) return hit;
+  const u = await env.DB.prepare("SELECT avatar FROM users WHERE id = ? AND banned = 0").bind(id).first();
+  if (!u || !u.avatar) return new Response("", { status: 404, headers: { "Cache-Control": "public, max-age=300" } });
+  let res;
+  if (u.avatar.startsWith("custom:")) {
+    const r = await env.DB.prepare("SELECT data FROM avatars WHERE user_id = ?").bind(id).first(); if (!r) return new Response("", { status: 404 });
+    res = new Response(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" } });
+  } else {
+    if (!AV_HOST.test(u.avatar)) return new Response("", { status: 404 });
+    const up = await fetch(u.avatar, { cf: { cacheTtl: 86400, cacheEverything: true } });
+    const ct = up.headers.get("Content-Type") || "";
+    if (!up.ok || !/^image\//.test(ct)) return new Response("", { status: 404, headers: { "Cache-Control": "public, max-age=300" } });
+    res = new Response(up.body, { headers: { "Content-Type": ct, "Cache-Control": "public, max-age=86400" } });
+  }
+  res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+async function uploadAvatar(req, env, ctx, user) {
+  const b = await req.json().catch(() => ({})), now = Date.now(), url = new URL(req.url);
+  const purge = () => ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(x => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + x)))));
+  if (b.data === null) { await env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(user.id).run(); await refreshProfile(env, user.id); purge(); return json(req, env, { ok: true }); }   // back to the default picture
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ""));
+  if (!m || m[1].length > 60000) return fail(req, env, 422, "That picture is too big or the wrong kind.");
+  let bytes; try { bytes = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)); } catch { return fail(req, env, 422, "That picture couldn’t be read."); }
+  if (bytes[0] !== 0xFF || bytes[1] !== 0xD8 || bytes[2] !== 0xFF) return fail(req, env, 422, "That picture isn’t a valid image.");
+  const old = await env.DB.prepare("SELECT updated FROM avatars WHERE user_id = ?").bind(user.id).first();
+  if (old && now - old.updated < 10000) return fail(req, env, 429, "Slow down a little, then try again.");
+  await env.DB.prepare("INSERT OR REPLACE INTO avatars (user_id, data, updated) VALUES (?, ?, ?)").bind(user.id, m[1], now).run();
+  await refreshProfile(env, user.id); purge();
+  return json(req, env, { ok: true });
 }
 /** p = what the provider told us: {sub, display, handle, avatar} for Discord, {sub, email, picture} for Google. */
 async function syncIdentity(env, uid, provider, p) {
@@ -163,6 +205,7 @@ async function mergeAccounts(env, a, b) {
   if (!keep.name_custom && !keep.discord_id && drop.name_custom) st.push(env.DB.prepare("UPDATE users SET name = ?, name_custom = 1 WHERE id = ?").bind(drop.name, keep.id));
   st.push(env.DB.prepare("UPDATE identities SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
   st.push(env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
+  st.push(env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(drop.id));
   st.push(env.DB.prepare("DELETE FROM users WHERE id = ?").bind(drop.id));
   await env.DB.batch(st);
   await refreshProfile(env, keep.id);
@@ -391,7 +434,7 @@ async function leaderboard(req, env, url, ctx) {
     const rows = await env.DB.prepare(
       `SELECT u.id, u.name, u.avatar, u.discord_name AS d, s.${col} AS v FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) ORDER BY s.${col} DESC LIMIT 50`
     ).all();
-    payload = JSON.stringify({ board, rows: rows.results });
+    payload = JSON.stringify({ board, rows: rows.results.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) });
     ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=60" } })));
   }
   return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
@@ -420,7 +463,7 @@ async function arcadeTop(req, env, url) {
   const rows = (await env.DB.prepare(
     "SELECT u.id, u.name, u.avatar, u.discord_name AS d, a.score AS v FROM arcade a JOIN users u ON u.id = a.user_id WHERE a.game = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) ORDER BY a.score DESC, a.updated ASC LIMIT 25"
   ).bind(g).all()).results;
-  return json(req, env, { game: g, rows });
+  return json(req, env, { game: g, rows: rows.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) });
 }
 async function arcadeSubmit(req, env, user) {
   let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
@@ -454,7 +497,7 @@ async function profile(req, env, id) {
     "SELECT u.id, u.name, u.avatar, u.created, u.discord_name, s.all_tot, s.best, s.leg, s.ach, s.boss_w, s.ev_w, s.resets, s.play, s.ends, s.winters, s.updated FROM users u JOIN saves s ON s.user_id = u.id WHERE u.id = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)"
   ).bind(id).first();
   if (!r) return fail(req, env, 404, "Profile not found or private.");
-  return json(req, env, { id: r.id, name: r.name, avatar: r.avatar, discord: r.discord_name || null, joined: r.created, lastSync: r.updated,
+  return json(req, env, { id: r.id, name: r.name, avatar: avUrl(new URL(req.url).origin, r.id, r.avatar), discord: r.discord_name || null, joined: r.created, lastSync: r.updated,
     stats: { allTot: r.all_tot, best: r.best, leg: r.leg, ach: r.ach, bossW: r.boss_w, evW: r.ev_w, resets: r.resets, play: r.play, ends: r.ends, winters: r.winters } },
     200, { "Cache-Control": "public, max-age=30" });
 }
@@ -475,6 +518,8 @@ export default {
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
       if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
+      const avm = /^\/avatar\/(\d+)$/.exec(path);
+      if (avm && m === "GET") return avatarImage(req, env, ctx, avm[1]);
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
@@ -484,7 +529,7 @@ export default {
       if (path === "/me" && m === "GET") {
         const c = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
         const ids = (await env.DB.prepare("SELECT id, provider, email, picture FROM identities WHERE user_id = ? ORDER BY id").bind(user.id).all()).results;
-        return json(req, env, { user: { id: user.id, name: user.name, avatar: user.avatar, public: !!user.public, admin: isAdmin(env, user.id), nameCustom: !!user.name_custom, needName: !user.name_custom && !user.discord_id,
+        return json(req, env, { user: { id: user.id, name: user.name, avatar: avUrl(url.origin, user.id, user.avatar), avatarCustom: String(user.avatar || "").startsWith("custom:"), public: !!user.public, admin: isAdmin(env, user.id), nameCustom: !!user.name_custom, needName: !user.name_custom && !user.discord_id,
           discord: user.discord_id ? { name: user.discord_name || "", display: user.discord_display || "" } : null }, identities: ids.map(i => ({ id: i.id, provider: i.provider, email: i.email || "", picture: i.picture || "" })), cloud: meta(c) || null });
       }
       if (path === "/save" && m === "GET") {
@@ -503,6 +548,7 @@ export default {
       if (path === "/link/start" && m === "POST") return startLink(req, env, url, user);
       if (path === "/me/name" && m === "POST") return setName(req, env, user);
       if (path === "/me/avatar" && m === "POST") return setAvatar(req, env, user);
+      if (path === "/me/avatar/upload" && m === "POST") return uploadAvatar(req, env, ctx, user);
       const im = /^\/identity\/(\d+)$/.exec(path);
       if (im && m === "DELETE") return unlinkIdentity(req, env, user, Number(im[1]));
       if (path === "/arcade" && m === "POST") return arcadeSubmit(req, env, user);
@@ -516,6 +562,7 @@ export default {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM save_backups WHERE user_id = ?").bind(user.id),
+          env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
