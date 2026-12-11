@@ -72,6 +72,7 @@ function mgMedalBar(){ if (!G) return; const g = G.g, sc = G.M.score, m = medalO
 /* open a game in the docked window (from the offer card or from the Arcade tab) */
 function mgPlay(id){
   const g = MGM[id]; if (!g || !MGI[id] || mgOpen) return;
+  if (typeof ivA !== "undefined" && ivA) ivAbort();                  // an interruption in progress just gives up quietly
   mgOpen = id; G = {g, size:[480,540], state:"intro", beaten:!!S.gD[id]}; mgOffHide();
   Fx.hide && Fx.hide(); act();
   mg.classList.remove("min"); mg.classList.add("show"); $("mgw").hidden = false; $("mgt").textContent = g.icon+" "+g.name; $("mgs").textContent = ""; $("mgm").textContent = ""; mgSize(480,540);

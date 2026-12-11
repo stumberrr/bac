@@ -32,6 +32,7 @@ function newSave(){ return {
   leg:0, legBonus:0, tree:{}, resets:0, respec:0,   // Legacy points paid out (all time), compensation points, tree nodes, new calls started, tree refund used this call
   clicks:0, gold:0, bossW:0, nbd:0,        // clicks, golden bagels, boss wins, next boss (day)
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
+  ivV:1, run:0, iv:{}, ivB:{}, ivX:{},    // interruptions: save version, new calls started (incl. ended calls), per-event {n seen, w won}, 'not until a new call' holds for old saves, achievement counters
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
@@ -44,6 +45,7 @@ function loadSave(){
   try { let raw = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
       const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
+      if (raw.ivV !== 1) { s.ivB = {}; INTERRUPTS.forEach(d => { const ri = SEG.findIndex(x => x[3] === d.after) + 1; if (ri > 0 && s.st > ri) s.ivB[d.id] = s.run; }); }   // old save: interruptions whose reel you already passed wait for your next new call
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
       s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); s.ce = CALLERS.map((c,i) => Number.isFinite(s.ce && s.ce[i]) && s.ce[i] >= 0 ? s.ce[i] : 0); return s; } }
   } catch(e){}
@@ -65,7 +67,7 @@ const save = () => { if (blockSave) return; try { localStorage.setItem(SAVE_KEY,
 let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false, mgOpen = null;
 let bossCd = 0, nextEv = 45, nextGold = 100, nextWinter = 600 + Math.random()*1200, nextSfx = 70, frostAcc = 0;
 let lastAct = Date.now(), lastTick = Date.now(), lastSave = 0, botN = 0, cutOn = false;
-const buffs = {fr:0, cl:0, sp:0, gm:0, gx:1};                       // end-times of frenzy / click frenzy / spoon
+const buffs = {fr:0, cl:0, sp:0, gm:0, gx:1, ivt:0};                       // end-times of frenzy / click frenzy / spoon
 
 /* ---------- 3. BONUSES & FORMULAS ---------- */
 let FX = {}, TIER = [], CLICKUPS = 0, TIMEUPS = 0;
@@ -77,7 +79,7 @@ function recompute(){                                   // call after buying any
 const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
 const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
-  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1);
+  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
@@ -90,8 +92,10 @@ const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // fr
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
 const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
 const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigames beaten
+const ivWins = () => Object.values(S.iv).reduce((a, x) => a + (x.w || 0), 0);   // interruptions won
+const ivWon = id => !!(S.iv[id] && S.iv[id].w > 0);
 const evCount = () => STORY_EVENTS.filter(e => S.evDone[e.id]).length;   // classic story events done
-const calm = () => !boss && !catchC && !ev && !pickOpen && !mgOpen && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
+const calm = () => !boss && !catchC && !ev && !pickOpen && !mgOpen && !ivA && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
 const legSpent = () => LEG_NODES.reduce((a,n)=>a + (S.tree[n.id] ? n.cost : 0), 0);
 const legFree = () => S.leg - legSpent();
 const legFor = tot => tot > PRESTIGE_DIVISOR ? Math.floor(PRESTIGE_SCALE * Math.pow(Math.log10(tot / PRESTIGE_DIVISOR), PRESTIGE_POWER) + 1e-9) : 0;   // Legacy earned in total for a lifetime of `tot` commitment
@@ -165,11 +169,28 @@ A("Little things","tabs","Window Shopper","Open every tab: Callers, Legacy, Val�
 A("Little things","nosy","Nosy Neighbor","Open Stats, the Legacy web, achievement progress, the leaderboards and your account.",()=>seenN(["stats","web","achp","lb","acct"])>=5,{nw:1,prog:()=>[seenN(["stats","web","achp","lb","acct"]),5]});
 A("Little things","both","Both Sides Now","Play in both light mode and dark mode.",()=>S.thm===3,{nw:1,prog:()=>[(S.thm&1?1:0)+(S.thm&2?1:0),2]});
 A("Little things","login","Making It Official","Log in so your save and name are on the leaderboards.",()=>!!S.seen.login,{nw:1});
+L("Interruptions","ivw","Interruptions won","📞",ivWins,nf,[[1,"Excuse Me, Quick Interruption"],[5,"Regularly Interrupted"],[15,"Professional Interruptee"],[40,"Hold, Please"]].map(([n,nm])=>({id:"ivw"+n,n,o:NW,name:nm,d:`Win ${n} interruption${n>1?"s":""}.`})));
+A("Interruptions","ivall","Seen It All","Win every kind of interruption at least once.",()=>INTERRUPTS.every(d=>ivWon(d.id)),{nw:1,prog:()=>[INTERRUPTS.filter(d=>ivWon(d.id)).length,INTERRUPTS.length]});
+A("Interruptions","ivrol","Turtle Tally","Count every Mortimer correctly at roll call.",()=>ivWon("roll"),NW);
+A("Interruptions","ivclr","Crystal Clear","Tune a caller back in with at least 15 seconds to spare.",()=>S.ivX.clr>=1,NW);
+A("Interruptions","ivfp","Frame Perfect","Stop the countdown within 0.03 seconds of zero.",()=>S.ivX.fp>=1,NW);
+A("Interruptions","ivinb","Inbox Zero","Clear all 10 notifications.",()=>S.ivX.inb>=1,NW);
+A("Interruptions","ivcor","Corner!","Click the bouncing Hey, look! right as it hits the corner.",()=>S.ivX.cor>=1,NW);
+A("Interruptions","ivpop","Have You Tried Restarting?","Close every pop-up before Jakob’s tech support gets to them.",()=>ivWon("pop"),NW);
+A("Interruptions","ivzz","Zzzzz","Let Allan sleep through the whole thing.",()=>ivWon("afk"),NW);
+A("Interruptions","ivcat","Pspspsps","Find Peter’s cat in under 8 seconds.",()=>S.ivX.cat>=1,NW);
+A("Interruptions","ivrev","Reverse Psychology","Read Timrek’s terms and press the right button.",()=>ivWon("tos"),NW);
 const SEC = {nw:1,sec:1};
 A("Secrets","owl","Night Owl","Be on the call between 2 and 5 in the morning.",()=>S.sd.owl>=1,SEC);
 A("Secrets","mid","Midnight Call","Be on the call right as the clock strikes midnight.",()=>S.sd.mid>=1,SEC);
 A("Secrets","lc","Down To The Last Cent","Buy something that leaves you with less than 1 commitment (and the thing cost at least 1K).",()=>S.lc>=1,SEC);
 A("Secrets","l7","Lucky Clicker","Click Hey, look! 777 times.",()=>S.clicks>=777,SEC);
+A("Secrets","ivpine","Actually Read It","Find the pineapple clause hidden in Timrek’s terms of service.",()=>S.ivX.pine>=1,SEC);
+A("Secrets","ivvir","Not A Virus","Click the very suspicious download button in the pop-ups.",()=>S.ivX.vir>=1,SEC);
+A("Secrets","ivwake","Rude Awakening","Wake Allan up three times.",()=>S.ivX.wake>=3,SEC);
+A("Secrets","ivghost","Ghosted","Ignore three interruptions until they give up.",()=>S.ivX.ghost>=3,SEC);
+A("Secrets","ivpix","Pixel Perfect","Hit the screensaver corner dead centre.",()=>S.ivX.pix>=1,SEC);
+A("Secrets","ivmort","Mortimer Overload","Count a roll call with 7 or more Mortimers in it.",()=>S.ivX.mort>=1,SEC);
 L("Real call","real","Real call length","📅",()=>realDays(),days,REAL_MILESTONES.map(([d,l])=>({id:"real"+d,n:d,name:"Real call: "+l,d:`Our real Discord call reaches ${l}.`})));
 A("Real call","meta","Back And Committed","Earn EVERY other achievement. The game is maxed out.",()=>ACH.every(a=>a.id==="meta"||S.ach.includes(a.id)));
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
@@ -337,10 +358,11 @@ function rngRoll(src){                                  // src: "daily" or "even
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
   modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose ${Math.round((.5-fx("kept"))*100)}% of your commitment.`,"Start a new call",()=>{
-    S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
+    S.run++; S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
     say("We started a new call on New Year’s. We can only go up from here."); save(); ui(); });
 }
 function ascend(){                                        // "New call at midnight": the Legacy prestige
+  if (typeof ivAbort === "function") ivAbort(); S.run++;
   S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); (Math.random() < .6 ? Aud.bonus("fire",60,"intro") : Aud.bonus("sky",30)); save(); checkAch(); ui();
@@ -368,6 +390,8 @@ function tick(){
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   if (mgOpen) return;                                                    // a minigame is open: the call is on hold (income still runs, nothing drains or interrupts)
+  ivCool(dt);
+  if (ivA) { specials(now); Aud.auto(); checkAch(); ui(); if (now - lastSave > 5e3) { lastSave = now; save(); } return; }   // an interruption is running: the connection holds steady and nothing else pops up, but you keep playing normally
   // --- connection stability ---
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
@@ -387,6 +411,7 @@ function tick(){
     else if (calm()) {
       if (S.evPend.length && bossCd <= 0) startStoryEvent(S.evPend.shift());
       else if (S.gP.length && bossCd <= 0) mgOffer(S.gP.shift());
+      else if (bossCd <= 0 && ivReady()) ivBegin();
       else if (S.nbd > 0 && S.best/DAY >= S.nbd) startTimrek();
       else if ((nextEv -= dt) <= 0) spawnEv();
       else if ((nextGold -= dt) <= 0) { nextGold = (70+Math.random()*80)/(1+fx("gbf")); spawnGold(Math.random() < .2*Math.max(0,1+fx("wrath")) ? "wrath" : "gold"); }

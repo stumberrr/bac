@@ -218,3 +218,14 @@ Some schools block Discord and Google or require an administrator to approve OAu
 - The browser stretches the password with PBKDF2 (210,000 rounds, salted with the username) and sends only that key. The Worker stores a salted SHA-256 of it, because the free plan has too little CPU time for slow hashing on the server.
 - 5 wrong tries lock that username for 5 minutes. Registration is limited to 30 per IP per hour.
 - There is no email, so **no password reset**. Tell players to add Discord or Google as a backup. You can remove a stuck account with `npx wrangler d1 execute bac-db --remote --command "SELECT user_id FROM identities WHERE provider='password' AND sub='theirname'"` and then delete or ban that user as usual.
+
+## Interruptions (small events on the main screen)
+
+Nine short, rare events that happen right in the game (no fullscreen, no leaderboards, nothing permanent): Roll Call, Bad Reception, The Countdown, Notification Storm, Screensaver (the Hey, look! button bounces like a DVD logo), Tech Support pop-ups, Shh Allan Is AFK, Peter's Cat and Terms of Service. They need no server changes.
+
+- **Unlocking:** each one unlocks at a story reel, in every call (`INTERRUPTS` in `config.js`, field `after`). Players who already had passed that reel when this update arrived won't see it until their next new call (`S.ivB`, set once in `loadSave`).
+- **Pacing:** a kind they have never seen comes about 5 minutes after the previous one, otherwise one every 8 to 14 minutes of play (`IV_GAP`, `IV_NEW_GAP`). There is no skip button; ignoring one is fine and costs nothing.
+- **Rewards:** a win pays 18 to 45 seconds of income (`IV_PAY_SECS`, minimum `IV_PAY_FLOOR`). The only penalty is Timrek's terms: income -25% for 20 seconds.
+- **Achievements:** 11 normal and 6 secret ones (ids start with `iv`).
+- **Adding one:** add a line to `INTERRUPTS` and an entry `IVG.<id> = {time, start(c), tick(dt,c), stop(c), late(c)}` in `interrupt.js`; finish it with `ivEnd(true/false, score 0..1, "text")`.
+

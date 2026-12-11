@@ -142,6 +142,28 @@ const STORY_EVENTS = [
  {id:"badgequiz",after:"RNG Roll",type:"pick",icon:"🎲",title:"Val’s Badge Quiz",text:"What does the Horshad badge mean?",options:[["Divisible by its own digit sum",1],["Contains a horse",0],["Ends in 800",0]]}
 ];
 
+/* ---------- 9a. INTERRUPTIONS ---------------------------------------------
+   Short, rare things that happen right on the main screen (no fullscreen, no leaderboards, nothing permanent).
+   after = the reel that unlocks it IN EVERY CALL (you have to get that far into the current call again). Titles must match SEG exactly and be unique.
+   They appear on their own: a new one soon after it unlocks, then at random about every 8 to 14 minutes of play.
+   Winning pays a little commitment (IV_PAY_SECS seconds of income). Failing costs nothing (Timrek's terms cost a short income dip).
+   The code is in interrupt.js (one entry per id in IVG).                                                     */
+const INTERRUPTS = [
+ {id:"roll",name:"Roll Call",icon:"🐢",after:"We Did It",how:"Mortimer is taking attendance. Count how many times he walks by."},
+ {id:"tune",name:"Bad Reception",icon:"📡",after:"Alexa",how:"A caller is breaking up. Drag the dial to tune them back in."},
+ {id:"count",name:"The Countdown",icon:"⏱️",after:"The Countdown",how:"Stop Timer’s clock at exactly 0.00. It hides before the end."},
+ {id:"ping",name:"Notification Storm",icon:"🔔",after:"Do You Ever Feel",how:"Red badges land on the tabs. Open each tab to clear them."},
+ {id:"dvd",name:"Screensaver",icon:"💿",after:"Heat",how:"Hey, look! bounces around like a DVD logo. Click it as it hits the glowing corner."},
+ {id:"pop",name:"Tech Support",icon:"🪟",after:"Is Everyone Stupid",how:"Jakob’s pop-ups pile up. Close them all, and dodge the fakes."},
+ {id:"afk",name:"Shh, Allan Is AFK",icon:"😴",after:"Fiddlesticks",how:"Allan fell asleep. Don’t click, tap or press anything until he wakes up on his own."},
+ {id:"cat",name:"Peter’s Cat",icon:"🐈",after:"No Friends",how:"The cat is hiding somewhere in the game. Find it."},
+ {id:"tos",name:"Terms of Service",icon:"📜",after:"Terms of Service",how:"Timrek wants you to agree to his terms. Actually read them."}
+];
+const IV_PAY_SECS = [18, 45];          // a win pays this many seconds of income (worst, best result), with a small flat minimum so early game isn't empty
+const IV_PAY_FLOOR = 120;
+const IV_GAP = [480, 840];             // seconds of play between two interruptions: random in this range
+const IV_NEW_GAP = 300;                // a kind you have never seen can come this soon after the last one
+
 /* ---------- 9b. MINIGAMES -------------------------------------------------
    Classic games with a BAC spin. Each one is offered after the reel named in `after`, in every new call.
    tiers = score needed for Bronze / Silver / Gold / Platinum. Bronze (the first tier) beats the game.
