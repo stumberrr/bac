@@ -147,10 +147,11 @@ function renderArc(){
       : `<button class="arcc lock" disabled><span class="mgi2">❔</span><b>???</b><small>Not seen yet</small></button>`; }).join("")+"</div>";
   if (arcOpen && MGM[arcOpen]) { const g = MGM[arcOpen], rows = arcRows[arcOpen];
     h += `<div class="arcd"><h3>${g.icon} ${g.name}</h3><p class="small">${g.how}</p><button class="big" data-p="${g.id}">▶ Play</button><h4>🌍 Leaderboard</h4>`;
-    h += rows === undefined ? '<p class="small">Loading…</p>' : rows === null ? `<p class="small">${typeof ArcadeNet !== "undefined" && ArcadeNet.on ? "Couldn’t load the leaderboard right now." : "Leaderboards need an account (Log in to see and join them)."}</p>` : rows.length ? `<ol class="arcl">${rows.map(r=>`<li><span>${esc2(r.name)}${r.d ? ` <small>@${esc2(r.d)}</small>` : ""}</span><b>${nf(r.v)}</b></li>`).join("")}</ol>` : '<p class="small">No scores yet. Be the first!</p>'; h += "</div>"; }
+    h += rows === undefined ? '<p class="small">Loading…</p>' : rows === null ? `<p class="small">${typeof ArcadeNet !== "undefined" && ArcadeNet.on ? "Couldn’t load the leaderboard right now." : "Leaderboards need an account (Log in to see and join them)."}</p>` : rows.length ? `<ol class="arcl">${rows.map(r=>`<li><span><a href="#" class="arcu" data-uid="${esc2(r.id)}">${esc2(r.name)}</a>${r.d ? ` <small>@${esc2(r.d)}</small>` : ""}</span><b>${nf(r.v)}</b></li>`).join("")}</ol>` : '<p class="small">No scores yet. Be the first!</p>'; h += "</div>"; }
   if (box.dataset.h !== h) { box.dataset.h = h; box.innerHTML = h; }
 }
 const esc2 = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-if ($("arcb")) $("arcb").onclick = e => { const p = e.target.closest("[data-p]"), c = e.target.closest("[data-g]");
+if ($("arcb")) $("arcb").onclick = e => { const u = e.target.closest("[data-uid]"); if (u) { e.preventDefault(); if (window.BACAcct) BACAcct.openProfile(u.dataset.uid); return; }
+  const p = e.target.closest("[data-p]"), c = e.target.closest("[data-g]");
   if (p) { if (!mgOpen && !ended && !cutOn) { mgPlay(p.dataset.p); } return; }
   if (c) { arcOpen = c.dataset.g === arcOpen ? null : c.dataset.g; renderArc(); if (arcOpen && typeof ArcadeNet !== "undefined") { const id = arcOpen; ArcadeNet.top(id).then(r => { arcRows[id] = r; renderArc(); }); } } };

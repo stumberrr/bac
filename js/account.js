@@ -40,6 +40,7 @@ const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => 
 let pwOpen = "", pwMsg = "", pwName = "", picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
+let backTo = "lb", whoD = null;   // whoD = {id, title, rows} for the "who has this achievement" list
 
 /* ---------- 1. Did we just come back from Discord / Google? ---------- */
 (function readLoginResult(){
@@ -225,17 +226,69 @@ function lbHTML() {
   const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a>${handleTag(r)}</span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
   return tabs + you + list;
 }
+/* ---------- Profile page: the achievements here use the same definitions as the game, but hide what this viewer should not see yet ---------- */
+const metN = x => { let n = 0; while (n < CALLERS.length && (n === 0 || (x.own[n] || 0) > 0 || x.allTot >= COSTS[n] * .3)) n++; return n; };   // callers THIS player has met (same rule as the game)
+const MED_N = ["Bronze", "Silver", "Gold", "Platinum"], MED_I = ["🥉", "🥈", "🥇", "💎"];
+function achBlock(x, cat, met) {
+  const have = new Set(x.ach), lines = LINES.filter(l => l.cat === cat), singles = ACH.filter(a => a.cat === cat && !a.line);
+  const all = ACH.filter(a => a.cat === cat), got = all.filter(a => have.has(a.id)).length;
+  let h = `<details class="pfd"><summary><b>${esc(cat)}</b><em>${got}/${all.length}</em></summary>`;
+  for (const l of lines) {
+    const own = l.tiers.map(a => have.has(a.id)), k = own.filter(Boolean).length, masked = l.caller !== undefined && l.caller >= met && !k;
+    const head = l.caller !== undefined ? (masked ? `<span class="pw unk" style="width:22px;height:22px"></span>` : pw(l.caller, 22)) : `<span class="pfi">${l.ic}</span>`;
+    const top = k ? l.tiers[own.lastIndexOf(true)] : null;
+    h += `<div class="pfa${k ? " on" : ""}">${head}<span class="pft"><b>${masked ? "???" : esc(l.title)}</b><small>${masked ? "This player hasn’t met them yet" : top ? esc(top.name) : "Not started"}</small></span><span class="pfp">${l.tiers.map((a, i) => `<u class="${own[i] ? "on" : ""}"></u>`).join("")}</span></div>`;
+  }
+  let hid = 0;
+  for (const a of singles) {
+    if (have.has(a.id)) h += `<div class="pfa on"><span class="pfi">✓</span><span class="pft"><b>${esc(a.name)}</b><small>${esc(a.d)}</small></span></div>`;
+    else if (a.sec) hid++;
+    else h += `<div class="pfa"><span class="pfi">○</span><span class="pft"><b>${esc(a.name)}</b><small>${esc(a.d)}</small></span></div>`;
+  }
+  if (hid) h += `<div class="pfa hid"><span class="pfi">🤫</span><span class="pft"><b>${hid} secret${hid > 1 ? "s" : ""} not found yet</b></span></div>`;
+  return h + `</details>`;
+}
+function profExtra(s) {
+  const x = prof.x; if (!x) return "";
+  const R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`, met = metN(x);
+  let h = `<h3 class="ah">Callers · ${met}/${CALLERS.length} met</h3><div class="pfc">${CALLERS.map((c, i) => i >= met ? `<span class="pfx" data-tip="Not met yet"><span class="pw unk" style="width:30px;height:30px"></span></span>` : `<span class="pfx" data-tip="${esc(c.name)}${x.own[i] ? " ×" + x.own[i] : ""}">${pw(i, 30)}${x.own[i] ? `<small>${x.own[i] > 999 ? "999+" : x.own[i]}</small>` : ""}</span>`).join("")}</div>`;
+  const played = MINIGAMES.filter(g => x.medals[g.id] !== undefined || x.beaten[g.id]);
+  h += `<h3 class="ah">Minigames · ${played.length}/${MINIGAMES.length} beaten or medaled</h3>`;
+  h += played.length ? `<div class="pfm">${played.map(g => { const m = x.medals[g.id]; return `<span class="pfx" data-tip="${esc(g.name)}${m !== undefined ? " · " + MED_N[m] : ""}"><b>${g.icon}</b><small>${m !== undefined ? MED_I[m] : "✓"}</small></span>`; }).join("")}</div>` : `<p class="small">None yet.</p>`;
+  const ivs = (typeof INTERRUPTS !== "undefined" ? INTERRUPTS : []).filter(i => x.ivw[i.id] > 0), tw = Object.values(x.ivw).reduce((a, b) => a + b, 0);
+  h += `<h3 class="ah">Interruptions · ${tw} won</h3>` + (ivs.length ? `<div class="pfm">${ivs.map(i => `<span class="pfx" data-tip="${esc(i.name)} · won ${x.ivw[i.id]}×"><b>${i.icon}</b><small>${x.ivw[i.id]}</small></span>`).join("")}</div>` : `<p class="small">None yet.</p>`);
+  h += `<h3 class="ah">More</h3>${R("Reels unlocked", Math.max(0, x.st - 1) + " / " + SEG.length)}${R("Finished BAC videos", x.done.length + " / 3")}${R("Upgrades owned", x.up + " / " + UP.length)}${R("Legacy tree nodes", x.tree + " / " + LEG_NODES.length)}${R("Hey, look! clicks", nf(x.clicks))}${R("Golden bagels", nf(x.gold))}${R("Purchases made", nf(x.buys))}${R("RNGdle rolls", nf(x.rngRolls))}${R("RNGdle badges", x.rngBadges)}`;
+  const cats = []; ACH.forEach(a => { if (!cats.includes(a.cat)) cats.push(a.cat); });
+  h += `<h3 class="ah">Achievements · ${x.ach.filter(id => ACHID[id]).length}/${ACH.length}</h3><p class="small">Secret achievements this player hasn’t found are hidden, and so are callers they haven’t met.</p>` + cats.map(c => achBlock(x, c, met)).join("");
+  return h;
+}
 function profHTML() {
   if (prof === "loading") return `<p class="small">Loading…</p>`;
   if (!prof || prof.error) return `<button data-a="back">← Back</button><p class="small">${esc(prof?.error || "Profile not found.")}</p>`;
   const s = prof.stats, R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`;
-  return `<button data-a="back">← Back to leaderboards</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}
+  return `<button data-a="back">← Back</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}
     ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Time played", clock(s.play))}
+    ${profExtra(s)}
     ${user && user.admin ? `<p class="small">Discord ID (for bans): ${esc(prof.id)}</p>` : ""}<p class="small">Joined ${new Date(prof.joined).toLocaleDateString()} · last synced ${new Date(prof.lastSync).toLocaleString()}</p>`;
 }
+function whoHTML() {
+  if (!whoD) return "";
+  const rs = whoD.rows;
+  return `<button data-a="back">← Back</button><h3 class="ah" style="margin-top:12px">${esc(whoD.title)}</h3>` + (rs === null ? `<p class="small">Loading…</p>` : rs === false ? `<p class="small">Couldn’t load that list right now.</p>` : rs.length ? `<p class="small">${rs.length} leaderboard player${rs.length === 1 ? " has" : "s have"} earned this. Tap a name to see their profile.</p><div class="lbl">${rs.map(r => `<div class="lbr who"><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a>${handleTag(r)}</span></div>`).join("")}</div>` : `<p class="small">Nobody on the leaderboards has this yet. Be the first!</p>`);
+}
+async function openProfile(id, from) {
+  $("lbd").classList.add("show"); backTo = from || (view === "who" ? "who" : "lb"); view = "prof"; prof = "loading"; render();
+  const r = await api("/profile/" + id); prof = r.ok ? r.j : { error: (r.j && r.j.error) || "Couldn’t load that profile." }; if (view === "prof") render();
+}
+async function openWho(id) {
+  const a = ACHM[id], hidden = !a || (!S.ach.includes(id) && ((a.sec && !secretsOpen()) || (a.line && a.line.caller !== undefined && a.line.caller >= unlockedN())));
+  $("lbd").classList.add("show"); view = "who"; backTo = "lb"; whoD = { id, title: hidden ? "A secret achievement" : a.name, rows: null }; render();
+  const r = await api("/achwho?id=" + encodeURIComponent(id)); if (!whoD || whoD.id !== id) return; whoD.rows = r.ok ? r.j.rows : false; if (view === "who") render();
+}
+window.BACAcct = { openProfile: id => openProfile(id, "lb"), openWho };
 function render() {
   if (!(document.activeElement && document.activeElement.id === "aname")) $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;   // don't wipe the name box while someone is typing
-  $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : lbHTML()}</div>`;
+  $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : view === "who" ? whoHTML() : lbHTML()}</div>`;
   btn.textContent = user ? (user.needName ? "👤 Pick a name" : "👤 " + user.name.slice(0, 12)) : "👤 Account";
 }
 async function loadBoard() {
@@ -252,9 +305,9 @@ lbBtn.onclick = () => { if (typeof see === "function") see("lb"); $("lbd").class
 $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note === "ok" ? "" : note; okNote = ""; nameMsg = ""; };
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {
-  const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); view = "prof"; prof = "loading"; render(); const r = await api("/profile/" + p.dataset.p); prof = r.ok ? r.j : { error: r.j.error || "Couldn’t load that profile." }; render(); return; }
+  const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); openProfile(p.dataset.p, view === "who" ? "who" : "lb"); return; }
   const bb = e.target.closest("[data-board]"); if (bb) { board = bb.dataset.board; loadBoard(); return; }
-  if (e.target.closest('[data-a="back"]')) { view = "lb"; render(); }
+  if (e.target.closest('[data-a="back"]')) { view = view === "prof" && backTo === "who" && whoD ? "who" : "lb"; if (view === "lb" && !rows) loadBoard(); else render(); }
 };
 $("abody").onchange = async e => {
   if (e.target.id !== "apic" || !e.target.files[0]) return; const f = e.target.files[0]; e.target.value = ""; picMsg = "";

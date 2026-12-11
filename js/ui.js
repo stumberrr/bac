@@ -56,7 +56,8 @@ function showTip(t){ const text = TIPS[t.dataset.tip] || t.dataset.tip; tipEl.te
   tipEl.style.top = (r.bottom + h + 12 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + "px"; }
 const hideTip = () => { if (tipEl.style.display !== "none") tipEl.style.display = "none"; };
 document.addEventListener("mouseover", e => { if (touchy) return; const t = e.target.closest("[data-tip]"); t ? showTip(t) : hideTip(); });
-document.addEventListener("click", e => { const t = e.target.closest("[data-tip]"); if (t && touchy) { tipEl.style.display==="block" && tipEl.dataset.of===t.dataset.tip ? hideTip() : (tipEl.dataset.of=t.dataset.tip, showTip(t)); } else if (!t) hideTip(); }, true);
+document.addEventListener("click", e => { const rr = e.target.closest(".rar[data-id]"); if (rr && window.BACAcct) { e.preventDefault(); e.stopPropagation(); hideTip(); BACAcct.openWho(rr.dataset.id); return; }   // tap a rarity % to see who has it
+  const t = e.target.closest("[data-tip]"); if (t && touchy) { tipEl.style.display==="block" && tipEl.dataset.of===t.dataset.tip ? hideTip() : (tipEl.dataset.of=t.dataset.tip, showTip(t)); } else if (!t) hideTip(); }, true);
 
 /* ---------- Building the static parts of the page ---------- */
 function build(){
@@ -149,8 +150,8 @@ let lastAch = "";
 const rarPct = id => ARS.n > 0 ? (ARS.c[id]||0)/ARS.n*100 : null;
 const rarTxt = p => p === null ? "" : p === 0 ? "0%" : ARS.n < 100 ? Math.round(p)+"%" : p < .1 ? "<0.1%" : p < 10 ? p.toFixed(1)+"%" : Math.round(p)+"%";   // with few players, decimals would be fake precision
 const rarCls = p => p === null ? "" : p === 0 ? "r0" : p < 10 ? "r4" : p < 25 ? "r3" : p < 50 ? "r2" : "r1";                  // thresholds suit a small community: under 10% = rarest
-const rarTip = id => { const k = ARS.c[id]||0, n = ARS.n; return k === 0 ? `👥 0 of ${n} players have earned this. Nobody yet, be the first!` : `👥 ${k} of ${n} player${n===1?"":"s"} ${k===1?"has":"have"} earned this (${rarTxt(rarPct(id))})`; };
-const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="rar ${rarCls(p)}" data-tip="${rarTip(id)}">${rarTxt(p)}</i>`; };
+const rarTip = id => { const k = ARS.c[id]||0, n = ARS.n; return k === 0 ? `👥 0 of ${n} players have earned this. Nobody yet, be the first!` : `👥 ${k} of ${n} player${n===1?"":"s"} ${k===1?"has":"have"} earned this (${rarTxt(rarPct(id))}). Click to see who.`; };
+const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="rar ${rarCls(p)}" data-id="${id}" data-tip="${rarTip(id)}">${rarTxt(p)}</i>`; };
 setInterval(() => { if (!document.hidden && ($("achp").classList.contains("show") || !$("p-ach").hidden)) arsLoad(); }, 60000);   // keeps the numbers fresh while you are looking at them
 function achRarity(){ document.querySelectorAll("#ach .ar").forEach(e => { const t = e.querySelector(".rr"); if (t) t.innerHTML = rarTag(e.dataset.a); }); }
 /* ---------- Achievement progress window: one card per line (bar with a tick for every tier), one row per one-off ---------- */

@@ -603,14 +603,50 @@ async function myRank(req, env, url, user) {
   return json(req, env, { rank: user.public && named ? r.rank : null, value: mine.v, hidden: !user.public, needName: !named });
 }
 
+/* Who has this achievement? Only players the leaderboards show; recounted at most every 5 minutes per achievement. */
+async function achWho(req, env, ctx, url) {
+  const id = url.searchParams.get("id") || "";
+  if (!/^[A-Za-z0-9_]{1,40}$/.test(id)) return fail(req, env, 400, "Bad achievement id.");
+  const cache = caches.default, key = new Request(url.origin + "/achwho?id=" + id);
+  const hit = await cache.match(key); let payload;
+  if (hit) payload = await hit.text();
+  else {
+    const rows = (await env.DB.prepare("SELECT u.id, u.name, u.avatar, u.discord_name AS d FROM saves s JOIN users u ON u.id = s.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) AND EXISTS (SELECT 1 FROM json_each(s.data, '$.ach') j WHERE j.value = ?) ORDER BY s.all_tot DESC LIMIT 200").bind(id).all()).results;
+    payload = JSON.stringify({ id, rows: rows.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) });
+    ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=300" } })));
+  }
+  return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
+}
+
+/* A small, safe view of the save for the profile page: only counters, ids and medals (never anything personal). */
+function profileExtra(raw) {
+  let s; try { s = JSON.parse(raw); } catch { return null; }
+  if (!s || typeof s !== "object") return null;
+  const n = (v, mx = 1e300) => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.min(v, mx) : 0);
+  const obj = o => (o && typeof o === "object" && !Array.isArray(o) ? o : {});
+  const medals = {}, beaten = {}, ivw = {};
+  for (const [k, v] of Object.entries(obj(s.gM)).slice(0, 40)) if (/^[a-z0-9]{1,12}$/.test(k)) if (typeof v === "number" && v >= 0) medals[k] = Math.min(3, Math.floor(v));
+  for (const k of Object.keys(obj(s.gD)).slice(0, 40)) if (/^[a-z0-9]{1,12}$/.test(k) && s.gD[k]) beaten[k] = 1;
+  for (const [k, v] of Object.entries(obj(s.iv)).slice(0, 40)) if (/^[a-z0-9]{1,12}$/.test(k)) ivw[k] = Math.floor(n(v && v.w, 1e6));
+  const rng = obj(s.rng);
+  return {
+    ach: (Array.isArray(s.ach) ? s.ach : []).filter(a => typeof a === "string" && a.length < 40).slice(0, 600),
+    own: (Array.isArray(s.own) ? s.own : []).slice(0, 100).map(v => Math.floor(n(v, 1e6))),
+    allTot: n(s.allTot), st: Math.floor(n(s.st, 500)), done: (Array.isArray(s.done) ? s.done : []).filter(v => v === 1 || v === 2 || v === 3),
+    up: Array.isArray(s.up) ? Math.min(s.up.length, 1000) : 0, tree: Object.keys(obj(s.tree)).length,
+    clicks: Math.floor(n(s.clicks)), gold: Math.floor(n(s.gold)), buys: Math.floor(n(s.buys)),
+    medals, beaten, ivw, rngRolls: Math.floor(n(rng.rolls, 1e6)), rngBadges: Object.keys(obj(rng.badges)).length,
+  };
+}
+
 async function profile(req, env, id) {
   if (!/^\d{5,25}$/.test(id)) return fail(req, env, 400, "Bad id.");
   const r = await env.DB.prepare(
-    "SELECT u.id, u.name, u.avatar, u.created, u.discord_name, s.all_tot, s.best, s.leg, s.ach, s.boss_w, s.ev_w, s.resets, s.play, s.ends, s.winters, s.updated FROM users u JOIN saves s ON s.user_id = u.id WHERE u.id = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)"
+    "SELECT u.id, u.name, u.avatar, u.created, u.discord_name, s.data, s.all_tot, s.best, s.leg, s.ach, s.boss_w, s.ev_w, s.resets, s.play, s.ends, s.winters, s.updated FROM users u JOIN saves s ON s.user_id = u.id WHERE u.id = ? AND u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)"
   ).bind(id).first();
   if (!r) return fail(req, env, 404, "Profile not found or private.");
   return json(req, env, { id: r.id, name: r.name, avatar: avUrl(new URL(req.url).origin, r.id, r.avatar), discord: r.discord_name || null, joined: r.created, lastSync: r.updated,
-    stats: { allTot: r.all_tot, best: r.best, leg: r.leg, ach: r.ach, bossW: r.boss_w, evW: r.ev_w, resets: r.resets, play: r.play, ends: r.ends, winters: r.winters } },
+    stats: { allTot: r.all_tot, best: r.best, leg: r.leg, ach: r.ach, bossW: r.boss_w, evW: r.ev_w, resets: r.resets, play: r.play, ends: r.ends, winters: r.winters }, x: profileExtra(r.data) },
     200, { "Cache-Control": "public, max-age=30" });
 }
 
@@ -632,6 +668,7 @@ export default {
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
       if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
+      if (path === "/achwho" && m === "GET") return achWho(req, env, ctx, url);
       const avm = /^\/avatar\/(\d+)$/.exec(path);
       if (avm && m === "GET") return avatarImage(req, env, ctx, avm[1]);
       const pm = /^\/profile\/(\d+)$/.exec(path);

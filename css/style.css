@@ -217,3 +217,13 @@ body.ivshake{animation:ivsh .45s}
 .rar[data-tip]{text-decoration:none}
 
 .pw.unk{background:#222 url(../img/unknown.png) center/cover!important}
+
+.lbr.who{grid-template-columns:minmax(0,1fr)}
+.arcl .arcu{color:inherit;text-decoration:none}.arcl .arcu:hover{text-decoration:underline}
+.rar[data-id]{cursor:pointer}
+.pfd{background:var(--card);border-radius:12px;margin:6px 0;overflow:hidden}.pfd summary{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;cursor:pointer;font-size:14px}.pfd summary em{font-style:normal;color:var(--muted);font-size:12px;font-weight:700}
+.pfa{display:flex;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid var(--line);opacity:.55;font-size:13px}.pfa.on{opacity:1}.pfa.hid{opacity:.7}
+.pfa .pfi{width:22px;text-align:center;flex:none}.pfa .pft{display:flex;flex-direction:column;min-width:0;flex:1}.pfa .pft small{color:var(--muted);font-size:11px;white-space:normal}
+.pfp{display:flex;gap:3px;flex:none}.pfp u{width:8px;height:8px;border-radius:50%;background:var(--card2);display:block}.pfp u.on{background:var(--warn)}
+.pfc,.pfm{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.pfx{position:relative;display:inline-flex;flex-direction:column;align-items:center;min-width:34px}.pfx small{font-size:10px;color:var(--muted);font-weight:700}.pfx b{font-size:22px;line-height:1.1}
+.pfx[data-tip],.pfd [data-tip]{text-decoration:none;cursor:default}
