@@ -203,82 +203,23 @@ const see = k => { if (!S.seen[k]) { S.seen[k] = 1; checkAch(); } };   // rememb
 function checkAch(){ let first=null; ACH.forEach(a=>{ if(!S.ach.includes(a.id)&&a.f()){ S.ach.push(a.id); first=first||a; } }); if(first) toast("🏆 "+first.name+": "+first.d); }
 
 /* ---------- 6. AUTOCLICKER DETECTION ----------
-   Goal: catch autoclickers (even ones that jiggle the mouse or randomize their timing)
-   WITHOUT punishing people who just click fast. Fast clicking is fine; being a robot isn't.
-
-   Every Hey, look! click adds "evidence points" based on the last 40 clicks. Points come from:
-     * very even timing              (humans are messy; the spread of click gaps is wide)
-     * inhuman speed                 (more than BOT.maxCps clicks a second)
-     * never stopping                (minutes of nonstop clicking; humans take breaks)
-     * tiny press times              (a robot's mouse-down to mouse-up is a few milliseconds;
-                                      a human finger takes about 60-120 ms)
-     * the cursor not moving at all  (only a small extra clue)
-   It takes BOT.need points, held for several clicks in a row, to be flagged. One weak clue never counts.
-   The FIRST time someone is flagged they get a warning and BOT.warnClicks free clicks (in case it's a
-   false alarm). If they keep going, clicks start REMOVING commitment. Pausing for ~3 seconds clears it. */
-const BOT = {
-  window: 40,       // how many recent clicks we study
-  minClicks: 30,    // clicks in a row needed before we judge anyone
-  gap: 1200,        // ms. a pause this long starts the study over
-  resetGap: 2500,   // ms. a pause this long also clears a flag
-  need: 3,          // evidence points needed to look robotic
-  confirm: 10,      // robotic-looking clicks in a row before we flag
-  clear: 6,         // human-looking clicks in a row before we unflag
-  warnClicks: 8,    // free clicks after the first warning
-  maxCps: 14        // faster than this is not humanly sustainable
-};
-let ck = {t:[], x:[], y:[], d:[], since:0, hits:0, ok:0, flagged:false, warned:0};   // recent click history
-let botWarned = false, pdown = 0, pup = -1e9, pdur = null, timerRes = 0;           // pointer press timing
-$("hey").addEventListener("pointerdown", e => { pdown = e.timeStamp; });
-$("hey").addEventListener("pointerup",   e => { pup = e.timeStamp; pdur = e.timeStamp - pdown; });
-const pct = (a,p) => { const s = [...a].sort((x,y)=>x-y); return s[Math.min(s.length-1, Math.floor(p*(s.length-1)+.5))]; };   // p = 0..1 percentile
-function timerCoarse(){        // some privacy browsers round clocks to 100 ms. Then timing clues are meaningless, so we skip them.
-  if (!timerRes) { const t0 = Date.now(); let a = performance.now(), b = a; while (b === a && Date.now()-t0 < 150) b = performance.now(); timerRes = b === a ? 150 : Math.max(b-a,.001); }
-  return timerRes >= 4;
-}
-function botPoints(now){       // evidence points for the clicks currently in the window
-  const iv = []; for (let i=1;i<ck.t.length;i++) iv.push(ck.t[i]-ck.t[i-1]);
-  const med = Math.max(pct(iv,.5),1), spread = (pct(iv,.9)-pct(iv,.1))/med;      // spread: how uneven the gaps are (humans ~0.4+)
-  const cps = 1000/med, streak = (now-ck.since)/1000, coarse = timerCoarse();
-  let pts = 0;
-  if (!coarse) pts += spread < .18 ? 2 : spread < .28 ? 1 : 0;                   // robotic regularity
-  if (!coarse && med < 1000/BOT.maxCps) pts += 3;                                // inhumanly fast
-  pts += streak>=600 && cps>=3 ? 3 : streak>=120 && cps>=6 ? 2 : (streak>=60 && cps>=8) || (streak>=300 && cps>=3) ? 1 : 0;   // nonstop clicking
-  const d = ck.d.filter(x => x !== null);                                        // how long each press lasted
-  if (!coarse && d.length >= 15) { const md = pct(d,.5), ds = (pct(d,.9)-pct(d,.1))/Math.max(md,1); pts += md < 8 ? 2 : (md < 25 && ds < .25) ? 1 : 0; }
-  if (spread < .28 && ck.x.every((x,i) => x === ck.x[0] && ck.y[i] === ck.y[0])) pts += 1;   // cursor never moved
-  return pts;
-}
-function botCheck(e){          // returns "ok" | "ignore" | "warn" | "bot"
-  const t = e.timeStamp;
-  if (!e.isTrusted) return "bot";                                                // a script pressed the button
-  const last = ck.t[ck.t.length-1];
-  if (e.detail === 0 && last !== undefined && t-last < 150) return "ignore";     // holding Enter/Space: ignore
-  if (last !== undefined && t-last > BOT.gap) {                                  // a pause: start the study over
-    ck.t = []; ck.x = []; ck.y = []; ck.d = []; ck.hits = 0; ck.ok = 0; if (t-last > BOT.resetGap) ck.flagged = false; }
-  if (!ck.t.length) ck.since = t;
-  ck.t.push(t); ck.x.push(e.clientX); ck.y.push(e.clientY);
-  ck.d.push(e.detail > 0 && t-pup < 300 && pdur !== null && pdur >= 0 && pdur < 2000 ? pdur : null);
-  if (ck.t.length > BOT.window+1) { ck.t.shift(); ck.x.shift(); ck.y.shift(); ck.d.shift(); }
-  if (ck.t.length >= (botWarned ? 15 : BOT.minClicks)) {                         // people already warned once get judged faster
-    if (botPoints(t) >= BOT.need) { ck.hits++; ck.ok = 0; } else { ck.ok++; ck.hits = 0; }
-    if (!ck.flagged && ck.hits >= (botWarned ? 4 : BOT.confirm)) { ck.flagged = true; ck.warned = 0; }
-    else if (ck.flagged && ck.ok >= BOT.clear) ck.flagged = false;
-  }
-  if (!ck.flagged) return "ok";
-  if (!botWarned) { if (ck.warned++ < BOT.warnClicks) return "warn"; botWarned = true; }   // one-time grace period
-  return "bot";
+   The detector itself lives in js/botcheck.js (pure code, tested separately). It only reacts to things no human can do
+   (perfect metronome timing, 15 minutes without a pause, 25+ clicks a second for 15 seconds, scripted clicks), so fast
+   clickers, drag clickers, trackpads and phones are never flagged. Every flagged run gets a WARNING first. */
+const botDet = BotCheck.create({coarse: (() => { const t0 = Date.now(); let a = performance.now(), b = a; while (b === a && Date.now()-t0 < 20) b = performance.now(); return b === a || b-a >= 4; })()});
+function botCheck(e){          // returns "ok" | "ignore" | "warn" | "bot" (plus .first on the warning that starts a run)
+  return botDet.click({t: e.timeStamp, trusted: e.isTrusted, detail: e.detail});
 }
 let cw = [];                                                   // timestamps of recent clicks (for the best-in-10-seconds counter)
 function heyClick(e){
-  const v = botCheck(e); if (v === "ignore") return;
+  const bc = botCheck(e), v = bc.v; if (v === "ignore") return;
   const g = clickV();
   if (v === "bot") {                                    // caught: REMOVE commitment instead
     S.bots++; const loss = Math.min(S.commit, g*3 + S.commit*.003); S.commit -= loss; fl(e,"-"+nf(loss),"var(--bad)");
     if (botN++ % 6 === 0) { const l = BOT_LINES[Math.random()*BOT_LINES.length|0]; say(l,"🤖"); toast(l); }
     botShow(); ui(); return;
   }
-  if (v === "warn" && ck.warned === 1) { const m = "⚠ Those clicks look like an autoclicker. If that isn’t you, just pause for a few seconds. If it is, clicks will start costing commitment!"; say(m,"⚠"); toast(m); }
+  if (v === "warn" && bc.first) { const m = "⚠ Those clicks look like an autoclicker. If that isn’t you, just pause for a few seconds. If it is, clicks will start costing commitment!"; say(m,"⚠"); toast(m); }
   act();
   if (boss) { boss.hp--; showBoss(); if (boss.hp <= 0) winBoss(); }
   pay(g); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,"+"+nf(g));
