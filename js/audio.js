@@ -82,10 +82,6 @@ function pick(){
 function auto(){if(held||!go0)return;let[k,cue,b]=pick();if(!el[k]){k=baseTrack();cue=null;b=true}if(!el[k])return;
  if(k!==cur||(baseDone&&curBase)){const was=baseDone;stopCur();if(was)baseKey=null;play(k,cue,b)}}
 // ---- volume menu ----
-const vm=$("vmenu");
-$("vmb").onclick=e=>{e.stopPropagation();vm.hidden=!vm.hidden;setVol()};
-$("vmx").onclick=()=>vm.hidden=true;
-document.addEventListener("pointerdown",e=>{if(!vm.hidden&&!vm.contains(e.target)&&e.target!==$("vmb"))vm.hidden=true});
 $("vm").oninput=e=>{S.vm=+e.target.value;setVol()};
 $("vol").oninput=e=>{S.vol=+e.target.value;S.mute=0;setVol()};
 $("vr").oninput=e=>{S.cvol=+e.target.value;const c=$("cvol");if(c)c.value=S.cvol;setVol()};

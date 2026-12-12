@@ -23,7 +23,7 @@ const reelCount = n => STORY.filter(s=>s.v===n).length;
    cutOpen(i,true)       replay: video controls + Exit button, you can skip around
    cutOpen(0,true,n)     replay the whole of video n                                    */
 const cutEl = document.createElement("div"); cutEl.className = "cut";
-cutEl.innerHTML = '<video id="cv" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><div class="cbar"><span id="ct"></span><label id="cvl">🔊 <input id="cvol" type="range" min="0" max="100"></label><button id="cx" hidden>✕ Exit</button></div><div class="cm" id="cm"></div>';
+cutEl.innerHTML = '<video id="cv" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><div class="cbar"><span id="ct"></span><label id="cvl">🔊 <input id="cvol" type="range" min="0" max="100"></label><button id="ccb" hidden aria-label="Subtitles">CC</button><button id="cx" hidden>✕ Exit</button></div><div class="cm" id="cm"></div>';
 document.body.appendChild(cutEl);
 const cv = $("cv"); let cutT; $("cvol").value = S.cvol;
 $("cvol").oninput = e => { S.cvol = +e.target.value; cv.volume = VOL.reel(); Aud.setVol(); };
@@ -38,7 +38,7 @@ function cutOpen(i, replay, full){
     renderStory(); };
   $("cx").onclick = fin;
   if (!c.v) { cv.style.display = "none"; $("cm").innerHTML = `<p>${c.txt}</p><button class="big" id="cc">Continue</button>`; $("cc").onclick = fin; return; }
-  cv.style.display = "block"; cv.volume = VOL.reel(); cv.src = vsrc(c.v);
+  cv.style.display = "block"; cv.volume = VOL.reel(); cv.src = vsrc(c.v); if (typeof capsLoad === "function") capsLoad(c.v);
   cv.onloadedmetadata = () => { cv.currentTime = c.c[0]; setTimeout(()=>{ cv.onseeking = () => { if (skip) free = true; }; },400);
     cv.play().catch(()=>{ $("cm").innerHTML = '<button class="big" id="cc">▶ Play</button>'; $("cc").onclick = () => { $("cm").innerHTML = ""; cv.play(); }; }); };
   cv.onerror = () => { $("cm").innerHTML = `<p>Video not found. Put BAC${c.v}.mp4 in the media folder.</p><button class="big" id="cc">Continue</button>`; $("cc").onclick = fin; };

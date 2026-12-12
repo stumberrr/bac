@@ -77,9 +77,15 @@ function recompute(){                                   // call after buying any
   CLICKUPS = S.up.filter(x=>x[0]==="c").length; TIMEUPS = S.up.filter(x=>x[0]==="t").length;
 }
 const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
+/* ---------- device settings (kept on this device, not in the save) ----------
+   pauseHidden: freeze the game while the tab/window is in the background (on for everyone by default)
+   cc: subtitles on the reels (off by default)   lurk: Lurk Mode (see tick())   Their screen is js/settings.js */
+const SET = (() => { const d = {pauseHidden:true, cc:false, lurk:false}; try { return Object.assign(d, JSON.parse(localStorage.getItem("bac-set")||"{}")); } catch(e) { return d; } })();
+const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET)); } catch(e){} };
+let paused = false;                                   // the Pause button
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
 const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
-  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1);
+  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
@@ -273,10 +279,9 @@ function bagelEffect(kind, blessed){
     toast(`🌟 It was BLESSED! Full connection, +1 call day, Income x${7+fx("frz")} for 90s, Hey, look! x777 for 30s, +${nf(x)} commitment`);
   }
   else if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); Aud.bonus("crisis",18); }
-  else if (r < .3) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); Aud.bonus("fire",30,"chorus"); }
-  else if (r < .5) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); Aud.bonus("cheer",12); }
-  else if (r < .7) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); Aud.bonus("monk",20,"hot"); }
-  else if (r < .85) { addStab(100); toast("Perfect connection!"); Aud.bonus("sky",18); }
+  else if (r < .35) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); Aud.bonus("fire",30,"chorus"); }
+  else if (r < .6) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); Aud.bonus("cheer",12); }
+  else if (r < .8) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); Aud.bonus("monk",20,"hot"); }
   else { S.secs += DAY*.25; S.best = Math.max(S.best, S.secs); toast("Time surge! +6 call hours"); }
 }
 function thaw(){ if (S.frostT < 60) S.fth = 1; S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
@@ -326,8 +331,14 @@ function creditCallers(dt){                               // adds each caller's 
 }
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
+  if (paused || (document.hidden && SET.pauseHidden)) { lastAct += dt*1e3; return; }   // paused by the player, or the tab is in the background (setting)
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
   if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
+  if (SET.lurk) {                                                       // LURK MODE: the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames.
+    lastAct = now;                                                      // clicking and buying still work, income is LURK_MULT of normal, and it never counts toward "Hands Off"
+    pay(cps()*dt); creditCallers(dt); specials(now); Aud.auto(); checkAch(); ui();
+    if (now - lastSave > 5e3) { lastSave = now; save(); } return;
+  }
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   ivCool(dt);

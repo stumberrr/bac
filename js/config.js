@@ -21,11 +21,12 @@ const SAVE_SCHEMA = 2;           // save layout number. js/migrate.js upgrades o
    Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
    e.g. "https://bac-api.yourname.workers.dev". Leave it as "" to turn accounts off.
    Remember: when you bump DATA_VERSION above, also bump DATA_VERSION in server/wrangler.toml. */
-const FEATURE = 3;               // which update this page is. The server only shows a "we added your idea" notice once the page has the feature (see server notices)
+const FEATURE = 4;               // which update this page is. The server only shows a "we added your idea" notice once the page has the feature (see server notices)
 const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
+const LURK_MULT = .25;           // Lurk Mode earns this fraction of normal income (the price of a call with no risk)
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
 const DRAIN_BASE = 0.2;          // stability lost per second at the very start of a call (one Hey, look! every 25 s holds it)...
 const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted, so it slowly gets harder...

@@ -1,4 +1,4 @@
- BAC: putting it online for free (GitHub Pages + Cloudflare)
+# BAC: putting it online for free (GitHub Pages + Cloudflare)
 
 **The pick:** GitHub Pages hosts the game (static files). A free Cloudflare Worker + D1 database
 handles Discord login, cloud saves, leaderboards and profiles. Neither needs a credit card.
@@ -254,3 +254,8 @@ Nothing to configure. Redeploy the Worker (`cd server`, `npx wrangler deploy`): 
 
 ## Telling players their suggestion was fixed (notices)
 Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button in the game. It lists the latest suggestions with **Fixed / Added / Seen / Reply…** buttons. Press one and that player gets a pop-up the next time they load the game while logged in, quoting their own suggestion ("Your report was fixed!"). Each is shown once. `FEATURE` in `js/config.js` is the update level of the page; notices for features that are not live yet wait until the player's page has them. After changing the Worker run `cd server` then `npx wrangler deploy`.
+
+## Settings, Pause, Lurk Mode and reel subtitles
+- The ⚙️ button opens **Settings**: the volume sliders (moved from the old 🎚️ menu), "Pause the game when I switch tabs or windows" (on for everyone by default), and "Show subtitles on the reels" (off by default). They are saved on the player's own device. ⏸ pauses the call (not allowed during videos, popups, minigames or interruptions).
+- **Lurk Mode** (in Settings): the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames. Clicking and buying still work and it counts as play time, but income is `LURK_MULT` of normal (0.25 in `js/config.js`) and it never counts toward the "Hands Off" achievement. It can't be turned on during an event, boss, minigame or winter freeze.
+- **Subtitles:** run `python tools/make_subs.py` on your own computer (needs `pip install faster-whisper`). It writes `media/subs/BAC1.vtt` etc. plus `BACn.review.txt` to proofread. The game's CC button only appears for a video that has a `.vtt`. Commit the `media/subs` folder. See the top of `tools/make_subs.py` for details.

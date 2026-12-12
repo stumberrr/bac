@@ -178,9 +178,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .item .cx{font-size:11px;color:var(--muted);font-style:normal;font-weight:600}
 
 /* volume mixer */
-.vmenu{position:fixed;top:64px;right:12px;z-index:160;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;width:min(320px,94vw);box-shadow:var(--shadow)}.vmenu[hidden]{display:none}
 .vmh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.vmh button{padding:2px 8px;min-height:0}
-.vmenu label{display:grid;grid-template-columns:1fr 38px;gap:2px 8px;font-size:13px;margin:8px 0}.vmenu label input{grid-column:1/2;width:100%}.vmenu label output{grid-column:2/3;grid-row:1/3;align-self:center;text-align:right;font-size:12px;color:var(--muted)}
 .vmn{font-size:12px;color:var(--warn);margin:8px 0}
 
 /* ---------- minigames and the Arcade tab ---------- */
@@ -287,3 +285,14 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 /* ---- notices + admin panel ---- */
 .ntcb{max-width:420px}.ntcq{margin:6px 0 12px;padding:10px 14px;border-left:4px solid var(--pri);background:var(--bg2,#0001);border-radius:10px;font-size:14px;text-align:left;word-break:break-word;font-style:italic}
 .admb{max-width:560px;width:100%;text-align:left}.admr{padding:10px 0;border-top:1px solid #8883}.admt{margin:4px 0 8px;font-size:14px;word-break:break-word;white-space:pre-wrap}.admr button{padding:6px 10px;font-size:13px}
+
+/* ---- settings, pause, Lurk Mode, subtitles ---- */
+.setb{max-width:440px;width:100%;text-align:left}.setb h2{margin:0}.setsec{padding:10px 0;border-top:1px solid var(--line)}.setsec>b{display:block;margin-bottom:6px}
+.setb #vmenu label{display:grid;grid-template-columns:1fr 38px;gap:2px 8px;font-size:13px;margin:8px 0}.setb #vmenu label input{grid-column:1/2;width:100%}.setb #vmenu label output{grid-column:2/3;grid-row:1/3;align-self:center;text-align:right;font-size:12px;color:var(--muted)}
+.setb .chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:8px 0;cursor:pointer}.setb .chk input{width:20px;height:20px;flex:none}
+.setb .small{margin:0 0 10px}
+.lurkb{display:block;width:100%;margin:6px 0 0;padding:8px 10px;border-radius:12px;background:#4a3f8f;color:#fff;font-size:13px;text-align:center}
+.av.lurk{filter:saturate(.35) brightness(.9)}
+#ccb{background:#0008;color:#fff;border:2px solid #fff6;border-radius:8px;padding:2px 8px;font-weight:800;font-size:13px}#ccb.on{background:#fff;color:#000}
+#cv::cue{font-family:var(--cs);font-size:1.15em;color:#fff;background:rgba(0,0,0,.78)}
+.lurkb[hidden]{display:none}
