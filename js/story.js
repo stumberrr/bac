@@ -23,7 +23,7 @@ const reelCount = n => STORY.filter(s=>s.v===n).length;
    cutOpen(i,true)       replay: video controls + Exit button, you can skip around
    cutOpen(0,true,n)     replay the whole of video n                                    */
 const cutEl = document.createElement("div"); cutEl.className = "cut";
-cutEl.innerHTML = '<video id="cv" playsinline></video><div class="cbar"><span id="ct"></span><label id="cvl">🔊 <input id="cvol" type="range" min="0" max="100"></label><button id="cx" hidden>✕ Exit</button></div><div class="cm" id="cm"></div>';
+cutEl.innerHTML = '<video id="cv" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><div class="cbar"><span id="ct"></span><label id="cvl">🔊 <input id="cvol" type="range" min="0" max="100"></label><button id="cx" hidden>✕ Exit</button></div><div class="cm" id="cm"></div>';
 document.body.appendChild(cutEl);
 const cv = $("cv"); let cutT; $("cvol").value = S.cvol;
 $("cvol").oninput = e => { S.cvol = +e.target.value; cv.volume = VOL.reel(); Aud.setVol(); };
@@ -63,8 +63,8 @@ function renderStory(){
 $("stl").onclick = e => { const t = e.target; if (cutOn) return; if (t.dataset.f) cutOpen(0,true,+t.dataset.f); else if (t.dataset.r !== undefined) cutOpen(+t.dataset.r,true); };
 
 /* ---------- Corner mini-clips and sound effects ---------- */
-const pip = document.createElement("div"); pip.className = "pip"; pip.innerHTML = '<video id="pv" playsinline></video>'; document.body.appendChild(pip);
-const pv = $("pv"), sx = document.createElement("video"); let pr = null, sxEnd = 0;
+const pip = document.createElement("div"); pip.className = "pip"; pip.innerHTML = '<video id="pv" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video>'; document.body.appendChild(pip);
+const pv = $("pv"), sx = document.createElement("video"); sx.setAttribute("playsinline",""); sx.disablePictureInPicture = true; let pr = null, sxEnd = 0;
 const Fx = {
   clip(n,s,e,o={}){ pr = {s,e,o}; pv.muted = !!o.mute; pv.volume = VOL.reel(); const go = () => { pv.currentTime = s; pv.play().catch(()=>{}); };
     if (pv.dataset.n == n && pv.readyState > 0) go(); else { pv.dataset.n = n; pv.src = vsrc(n); pv.onloadedmetadata = go; }
@@ -76,7 +76,7 @@ const Fx = {
   vol(){ cv.volume = VOL.reel(); pv.volume = VOL.reel(); sx.volume = VOL.sfx(); },
   randSfx(){ Fx.sfx(...SFX_CLIPS[Math.random()*SFX_CLIPS.length|0]); },
   frame(){ const ns = [1,2,3].filter(n=>avail[n]); if (!ns.length || Math.random() > .4) return ""; const n = ns[Math.random()*ns.length|0], g = SEG.filter(s=>s[0]===n), s = g[Math.random()*g.length|0];
-    return `<video muted playsinline preload="metadata" src="${vsrc(n)}#t=${s[1]+3}"></video>`; }
+    return `<video muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback" preload="metadata" src="${vsrc(n)}#t=${s[1]+3}"></video>`; }
 };
 pv.ontimeupdate = () => { if (pr && pv.currentTime > pr.e) { if (pr.o.loop) pv.currentTime = pr.s; else Fx.hide(); } };
 pv.onerror = () => Fx.hide(); sx.ontimeupdate = () => { if (sx.currentTime > sxEnd) sx.pause(); };
@@ -128,7 +128,7 @@ function catchFail(){ const c = catchC; catchC = null; c.els.forEach(e=>e.remove
 
 /* ---------- Opening trailer: fast jump cuts across all three videos ---------- */
 const trl = document.createElement("div"); trl.className = "trl show";
-trl.innerHTML = '<video id="tv1" playsinline></video><video id="tv2" playsinline></video><video id="tv3" playsinline></video><div class="tfl" id="tfl"></div><div class="ttx" id="ttx"></div><div class="tst" id="tst"><h1>BAC</h1><p>Keep the Call Alive</p><button class="big" id="tgo">▶ Play</button><button id="tsk" hidden>Skip trailer</button></div><button class="tskip" id="tskip" hidden>Skip</button>';
+trl.innerHTML = '<video id="tv1" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><video id="tv2" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><video id="tv3" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback controlslist="nofullscreen noremoteplayback"></video><div class="tfl" id="tfl"></div><div class="ttx" id="ttx"></div><div class="tst" id="tst"><h1>BAC</h1><p>Keep the Call Alive</p><button class="big" id="tgo">▶ Play</button><button id="tsk" hidden>Skip trailer</button></div><button class="tskip" id="tskip" hidden>Skip</button>';
 document.body.appendChild(trl); cutOn = true;            // the game stays paused until the trailer ends
 const TV = [null,$("tv1"),$("tv2"),$("tv3")]; let tt;
 [1,2,3].forEach(n=>{ TV[n].src = vsrc(n); TV[n].preload = "auto"; });

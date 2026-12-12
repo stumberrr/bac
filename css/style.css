@@ -1,4 +1,10 @@
-:root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--pri:#6d6cff;--ok:#3ddc97;--bad:#ff5d73;--warn:#ffc857;--line:#ffffff16;--shadow:0 8px 24px #0006;--g1:#000000;--g2:#3533CD;--gt:#D9FFFF;--cs:"Comic Sans MS","Comic Sans","Chalkboard SE","Comic Neue",cursive;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+/* Fonts are bundled so every device shows the same text. "Comic Sans MS" is served from fonts/comic.ttf + comicbd.ttf (real Comic Sans, supplied by the site owner);
+   if those two files are missing the free lookalike Comic Relief takes over, so nothing ever falls back to a random cursive font. */
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/comic.ttf) format("truetype"),url(../fonts/ComicRelief-Regular.woff2) format("woff2")}
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/comicbd.ttf) format("truetype"),url(../fonts/ComicRelief-Bold.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(../fonts/Nunito-800.woff2) format("woff2")}
+:root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--pri:#6d6cff;--ok:#3ddc97;--bad:#ff5d73;--warn:#ffc857;--line:#ffffff16;--shadow:0 8px 24px #0006;--g1:#000000;--g2:#3533CD;--gt:#D9FFFF;--cs:"Comic Sans MS","Comic Relief","Comic Sans","Chalkboard SE","Comic Neue",cursive;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef0fb;--card:#fff;--card2:#e7eaf8;--ink:#1d2033;--muted:#5d6482;--line:#0000001a;--shadow:0 8px 24px #3a40801f}}
 :root[data-theme="light"]{--bg:#eef0fb;--card:#fff;--card2:#e7eaf8;--ink:#1d2033;--muted:#5d6482;--line:#0000001a;--shadow:0 8px 24px #3a40801f}
 *{box-sizing:border-box}html,body{margin:0}
@@ -73,16 +79,24 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .gold.ice{filter:drop-shadow(0 0 14px #8fd3ff)}
 .tabs button{white-space:nowrap}
 /* ---- mobile ---- */
-@media(max-width:600px){
- .wrap{padding:8px 10px 18px}.top{gap:6px}.brand .sub{display:none}.logo{width:38px;height:38px}
- .tools{width:100%;justify-content:space-between}.mst{max-width:150px}
- .callcol{display:grid;grid-template-columns:104px 1fr;gap:4px 12px;text-align:left;align-items:center}
- .callcol .av{width:100px;height:100px;margin:0;grid-row:1/4}.callcol .clock{font-size:20px}.callcol>*{min-width:0}
- .callcol #stabbar,.callcol .small,.callcol .afk{grid-column:2}.callcol .hey,.callcol .botb,.callcol .tiles,.callcol .nar{grid-column:1/-1}
- .hey{padding:16px;font-size:22px}.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.pane{max-height:52vh}
+@media(max-width:700px){
+ .wrap{padding:0 10px 18px}.top{gap:6px;padding:8px 0 6px}.brand .sub{display:none}.logo{width:38px;height:38px}h1{font-size:21px}
+ .tools{width:100%;display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr)) auto;gap:6px}.tools>button,.more>button,.vol button{min-height:44px}.tools .lb{display:none}.tools>button{padding:6px 4px;font-size:19px}.mst{display:none}
+ .vol{height:44px;padding:0 2px}.vol button{padding:4px 7px;font-size:18px}
+ .more{position:relative}.more>button{width:44px;font-size:20px}.more-menu-open{display:flex}
+ .callcol{display:contents}
+ .cmain{position:sticky;top:0;z-index:30;margin:0 -10px;border-radius:0 0 18px 18px;padding:8px 12px 10px;display:grid;grid-template-columns:62px minmax(0,1fr);gap:2px 12px;text-align:left;align-items:center;box-shadow:0 8px 18px #0005}
+ .cmain>*{min-width:0}.cmain .av{width:62px;height:62px;margin:0;grid-row:1/4;border-radius:12px}.cmain .clock{font-size:19px;line-height:1.1}
+ .cmain #sub2,.cmain #stabbar,.cmain>.small,.cmain .afk{grid-column:2}.cmain #sub2{font-size:11px;line-height:1.25}.cmain>.small{font-size:11px;line-height:1.2}.cmain .afk:empty{display:none}
+ .cmain .hey,.cmain .botb{grid-column:1/-1}.cmain .hey{margin-top:6px;padding:13px;font-size:22px}
+ .cx{padding:10px}.cx .tiles{margin-top:0}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs button{flex:none}.pane{max-height:none}
  .ug{max-height:120px;grid-template-columns:repeat(auto-fill,minmax(54px,1fr))}.ug button{min-height:54px}
  button{min-height:40px}.item{min-height:52px}.th{padding:10px}.tb{padding:10px}.tn{width:50px;height:50px}
  .pip{width:42vw}.modal .box{padding:16px}
+ input,select,textarea{font-size:16px!important}   /* anything smaller makes iPhones zoom in when you tap a box */
+ .morelist{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:60;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:var(--shadow);flex-direction:column;gap:4px;min-width:170px}
+ .more.open .morelist{display:flex}.morelist button{text-align:left;min-height:44px}
 }
 @media(max-width:600px){.th .tabs{flex:1 1 100%;order:3;min-width:0}.th h2{order:1}.th #sclose,.th #tclose,.th #aclose,.th #lclose,.th #apclose{order:2}}
 .right{grid-template-columns:minmax(0,1fr)}.card{min-width:0}.tabs{max-width:100%}
@@ -259,3 +273,13 @@ svg.fgb.dab{width:min(100%,300px);height:auto}svg.fgb.dab .hit{cursor:pointer}sv
 .frbody input[type=search]::placeholder{color:var(--muted)}.frbody input[type=search]:focus{border-color:var(--pri);box-shadow:0 0 0 3px #6d6cff33}
 .frbody input[type=search]::-webkit-search-cancel-button{appearance:none;-webkit-appearance:none;height:14px;width:14px;cursor:pointer;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa0ba' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 5l14 14M19 5L5 19'/%3E%3C/svg%3E") center/contain no-repeat}
 .frwho{display:flex!important;align-items:center;gap:8px}.frwho>*:first-child{margin-right:0!important;flex:none}
+
+/* ---- touch behaviour: no double-tap zoom, no text selection or callout menu on the big button ---- */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}button,a,.item,.ug button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.hey,.av,.clock,.tiles,.gold{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+video{-webkit-touch-callout:none}.pip video{pointer-events:none}
+.more{display:contents}.more>button{display:none}.morelist{display:contents}
+@media(max-width:700px){.more{display:block}.more>button{display:block}.morelist{display:none}.more.open .morelist{display:flex}}
+@media(display-mode:standalone){body{padding-top:env(safe-area-inset-top,0)}}
+.callcol .card+.card{margin-top:12px}
+.tiles:empty{display:none}

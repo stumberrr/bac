@@ -319,3 +319,14 @@ function migNotice(){
   ].filter(Boolean).map(t => `<p style="margin:0 0 8px">${t}</p>`).join("");
   modal("🌙", "Legacy has changed", `<div style="text-align:left;font-size:13px;line-height:1.45;max-height:55vh;overflow:auto">${lines}</div>`, "Open the Legacy web", () => { delete S.mig; save(); ui(); checkAch(); $("tree-open").click(); });
 }
+
+/* ---------- the "⋯" menu in the header (phones) ---------- */
+{ const m = $("more"), b = $("more-btn"), setO = o => { m.classList.toggle("open", o); b.setAttribute("aria-expanded", o ? "true" : "false"); };
+  b.onclick = e => { e.stopPropagation(); setO(!m.classList.contains("open")); };
+  document.addEventListener("click", e => { if (!m.contains(e.target)) setO(false); });
+  $("morelist").addEventListener("click", () => setO(false)); }
+/* ---------- reels are never allowed to pop into the phone's own fullscreen player ---------- */
+document.addEventListener("fullscreenchange", () => { const f = document.fullscreenElement; if (f && f.tagName === "VIDEO") document.exitFullscreen().catch(() => {}); });
+document.addEventListener("webkitbeginfullscreen", e => { if (e.target.webkitExitFullscreen) e.target.webkitExitFullscreen(); }, true);
+/* the main font loads after the first paint on a slow phone: re-fit the big call number once it is ready */
+if (document.fonts && document.fonts.load) document.fonts.load('700 20px "Comic Sans MS"').then(() => { lastFit = ""; if (typeof ui === "function") ui(); }).catch(() => {});

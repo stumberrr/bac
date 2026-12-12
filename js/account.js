@@ -302,7 +302,7 @@ window.BACAcct = { openProfile: id => openProfile(id, "lb"), openWho, who, val, 
 function render() {
   if (!(document.activeElement && document.activeElement.id === "aname")) $("abody").innerHTML = `<div class="cw">${accountHTML()}</div>`;   // don't wipe the name box while someone is typing
   $("lbody").innerHTML = `<div class="cw">${view === "prof" ? profHTML() : view === "who" ? whoHTML() : lbHTML()}</div>`;
-  btn.textContent = user ? (user.needName ? "👤 Pick a name" : "👤 " + user.name.slice(0, 12)) : "👤 Account";
+  btn.innerHTML = `<span class="ic">👤</span><span class="lb"> ${user ? (user.needName ? "Pick a name" : esc(user.name.slice(0, 12))) : "Account"}</span>`;
 }
 async function loadBoard() {
   rows = null; rank = null; render();
