@@ -360,7 +360,7 @@ $("abody").onclick = async e => {
       if (act === "pwgo") {
         const r = await api("/auth/password", { method: "POST", body: JSON.stringify({ mode: a.dataset.m, username: name, key: await deriveKey(name, pass) }) });
         if (!r.ok) { pwMsg = r.status === 0 ? "Can’t reach the server right now." : (r.j.error || "That didn’t work."); a.disabled = false; a.textContent = t0; render(); return; }
-        LS.set(TK, r.j.token); loggedOut = false; pwOpen = ""; pwName = ""; note = "ok"; await init(); return;
+        LS.set(TK, r.j.token); loggedOut = false; pwOpen = ""; pwName = ""; note = "ok"; await init(); dispatchEvent(new Event("bac-login")); return;
       }
       const un = adding ? name : ids.find(i => i.provider === "password").email;
       const body = { key: await deriveKey(un, pass) }; if (adding) body.username = name; else body.current = await deriveKey(un, $("pwc").value);

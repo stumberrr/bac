@@ -283,3 +283,7 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 @media(display-mode:standalone){body{padding-top:env(safe-area-inset-top,0)}}
 .callcol .card+.card{margin-top:12px}
 .tiles:empty{display:none}
+
+/* ---- notices + admin panel ---- */
+.ntcb{max-width:420px}.ntcq{margin:6px 0 12px;padding:10px 14px;border-left:4px solid var(--pri);background:var(--bg2,#0001);border-radius:10px;font-size:14px;text-align:left;word-break:break-word;font-style:italic}
+.admb{max-width:560px;width:100%;text-align:left}.admr{padding:10px 0;border-top:1px solid #8883}.admt{margin:4px 0 8px;font-size:14px;word-break:break-word;white-space:pre-wrap}.admr button{padding:6px 10px;font-size:13px}

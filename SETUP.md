@@ -1,4 +1,4 @@
-# BAC: putting it online for free (GitHub Pages + Cloudflare)
+ BAC: putting it online for free (GitHub Pages + Cloudflare)
 
 **The pick:** GitHub Pages hosts the game (static files). A free Cloudflare Worker + D1 database
 handles Discord login, cloud saves, leaderboards and profiles. Neither needs a credit card.
@@ -251,3 +251,6 @@ Nothing to configure. Redeploy the Worker (`cd server`, `npx wrangler deploy`): 
 - **Real Comic Sans:** copy `comic.ttf` (regular) and `comicbd.ttf` (bold) from `C:\Windows\Fonts` into the game's `fonts` folder (right-click the file in File Explorer, Copy, paste into `bac-game\fonts`). The site serves them to everyone as "Comic Sans MS", so every phone and computer shows the same font. Until you add them the free lookalike Comic Relief (already in `fonts`) is used. Nunito (the body font) is now served from `fonts` too, so the game no longer contacts Google Fonts.
 - **Icons:** `img/icons` holds the BAC logo as the tab icon, the home-screen icon (`apple-touch-icon.png`, `icon-192`, `icon-512`, a padded `icon-maskable-512` for Android) and `manifest.webmanifest` names the installed app "Back And Committed". Phones cache home-screen icons, so remove and re-add the shortcut to see the new one.
 - **Phones:** the call card (clock, stability, Hey, look!) stays pinned at the top while you scroll the shop; the header buttons are icons with a "⋯" menu for Trailer, Credits, Suggestions and the theme.
+
+## Telling players their suggestion was fixed (notices)
+Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button in the game. It lists the latest suggestions with **Fixed / Added / Seen / Reply…** buttons. Press one and that player gets a pop-up the next time they load the game while logged in, quoting their own suggestion ("Your report was fixed!"). Each is shown once. `FEATURE` in `js/config.js` is the update level of the page; notices for features that are not live yet wait until the player's page has them. After changing the Worker run `cd server` then `npx wrangler deploy`.

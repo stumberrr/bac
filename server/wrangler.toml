@@ -15,7 +15,7 @@ DISCORD_CLIENT_ID = "1579658795758387262"
 # Google OAuth Client ID (public, safe to commit). Leave "" to switch Google login off. See SETUP.md ("Google login").
 GOOGLE_CLIENT_ID = "611258090514-7anlo9odg0338i4f19iluqj5o87dl0mi.apps.googleusercontent.com"
 # Your own Discord user id (to ban cheaters). Comma-separate several. Leave "" for none.
-ADMIN_IDS = ""
+ADMIN_IDS = "838770130129256489"
 # Where suggestions are emailed (YOUR email, the one you sign up to Resend with). Leave "" to only save them in the database. See SETUP.md ("Suggestions").
 SUGGEST_TO = "stumberrr@gmail.com"
 

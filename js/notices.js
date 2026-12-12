@@ -1,0 +1,76 @@
+/* ==========================================================================
+   notices.js  |  "WE SAW YOUR SUGGESTION" NOTICES + THE ADMIN REPLY PANEL
+   When the owner marks a suggestion Fixed / Added / Seen (or writes a reply), the player gets a pop-up the next time they load the game
+   while logged in. It quotes their own suggestion back to them. The pop-up is shown once, then marked as seen on the server.
+   Admins (accounts listed in ADMIN_IDS on the Worker) also get a "🛠 Admin" button in the ⋯ menu to send those notices.
+   Rule: a notice never interrupts a video or a minigame; it waits.
+   ========================================================================== */
+(() => {
+const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, "");
+if (!API) return;
+const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } } };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const call = async (path, opt) => {
+  const tok = LS.get("bac-token"); if (!tok) throw new Error("no login");
+  const r = await fetch(API + path, Object.assign({ headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" } }, opt)), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "error"); return j;
+};
+const ICON = { fixed: "🔧", added: "🎉", thanks: "👀", custom: "💬" };
+/* ---------- the pop-up players see ---------- */
+const nm = document.createElement("div"); nm.className = "modal"; nm.id = "ntcm"; nm.style.zIndex = 170;
+nm.innerHTML = '<div class="box ntcb"><div id="ntce" style="font-size:42px"></div><h2 id="ntch"></h2><blockquote id="ntcq" class="ntcq"></blockquote><p id="ntcp"></p><div class="small" id="ntcn"></div><div class="mrow" style="justify-content:center"><button class="big" id="ntcok">OK</button></div></div>';
+document.body.appendChild(nm);
+let queue = [], showing = null, busy = false;
+function next() {
+  if (showing || !queue.length) return;
+  if (typeof cutOn !== "undefined" && cutOn) return;               // wait for a video to finish
+  if (document.querySelector(".modal.show")) return;               // and for other pop-ups
+  const n = showing = queue.shift();
+  $("ntce").textContent = ICON[n.kind] || "💬";
+  $("ntch").textContent = n.kind === "fixed" ? "Your report was fixed!" : n.kind === "added" ? "Your idea was added!" : n.kind === "thanks" ? "We saw your suggestion" : "A reply to your suggestion";
+  $("ntcq").innerHTML = n.quote ? "“" + esc(n.quote) + "”" : ""; $("ntcq").style.display = n.quote ? "" : "none";
+  $("ntcp").textContent = n.msg; $("ntcn").textContent = n.sug ? "Suggestion #" + n.sug : "";
+  nm.classList.add("show");
+}
+$("ntcok").onclick = () => {
+  const n = showing; showing = null; nm.classList.remove("show");
+  if (n) call("/notices/seen", { method: "POST", body: JSON.stringify({ ids: [n.id] }) }).catch(() => {});
+  setTimeout(next, 300);
+};
+async function check() {
+  if (busy || !LS.get("bac-token")) return; busy = true;
+  try { const j = await call("/notices?v=" + (typeof FEATURE === "number" ? FEATURE : 0)); for (const n of j.notices || []) if (!queue.some(q => q.id === n.id) && !(showing && showing.id === n.id)) queue.push(n); next(); } catch (e) {}
+  busy = false;
+}
+setTimeout(check, 2500); setInterval(next, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+addEventListener("bac-login", check);
+
+/* ---------- the admin panel ---------- */
+let adminChecked = false;
+async function admin() {
+  if (adminChecked || !LS.get("bac-token")) return; adminChecked = true;
+  try {
+    const j = await call("/me"); if (!(j.user && j.user.admin)) return;
+    const b = document.createElement("button"); b.id = "adm-open"; b.textContent = "🛠 Admin"; $("morelist").appendChild(b); b.onclick = openAdmin;
+  } catch (e) { adminChecked = false; }
+}
+setTimeout(admin, 3000);
+const am = document.createElement("div"); am.className = "modal"; am.id = "admm";
+am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent.</p><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admx">Close</button></div></div>';
+document.body.appendChild(am); $("admx").onclick = () => am.classList.remove("show"); am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
+async function openAdmin() {
+  am.classList.add("show"); const L = $("adml"); L.textContent = "Loading…";
+  try {
+    const j = await call("/admin/suggestions");
+    L.innerHTML = j.suggestions.map(s => `<div class="admr" data-s="${s.id}"><div class="small"><b>#${s.id}</b> · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div><div class="admt">${esc(s.text)}</div><div class="mrow" style="justify-content:flex-start">${["fixed", "added", "thanks"].map(k => `<button data-k="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen" }[k]}</button>`).join("")}<button data-k="custom">Reply…</button></div></div>`).join("") || "No suggestions yet.";
+  } catch (e) { L.textContent = "Couldn’t load: " + e.message; }
+}
+$("adml").onclick = async e => {
+  const bt = e.target.closest("button[data-k]"); if (!bt) return; const row = bt.closest("[data-s]"), id = +row.dataset.s, k = bt.dataset.k; let note = "";
+  if (k === "custom") { note = (prompt("Reply to show this player (they see it with their suggestion quoted):") || "").trim(); if (!note) return; }
+  bt.disabled = true;
+  try { const r = await call("/admin/notice", { method: "POST", body: JSON.stringify({ suggestion: id, status: k, note }) }); bt.textContent = (r.already ? "✔ already sent" : "✔ sent"); }
+  catch (er) { bt.textContent = "⚠ " + er.message; bt.disabled = false; }
+};
+})();
