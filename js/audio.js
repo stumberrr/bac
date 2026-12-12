@@ -91,3 +91,20 @@ addEventListener("pointerdown",()=>{if(!go0){go0=1;auto()}},{once:true});
 setInterval(auto,500);                       // notice windows and tabs quickly (the 2 second wait starts when you open them)
 setVol();
 return{game(k,cue,restart){if(!k){gm=null;stopCur();auto();return}gm=[k,cue||null];if(restart&&cur===k&&el[k]){const T=TR[k];let reg=(cue&&T.cues&&T.cues[cue])||T.loop||T.base;if(!reg&&T.cues)reg=Object.values(T.cues)[0];curReg=reg;curCue=cue||null;curBase=false;baseDone=false;el[k].currentTime=reg[0];el[k].play().catch(()=>{});return}auto()},pos:()=>cur&&el[cur]&&!el[cur].paused?el[cur].currentTime:-1,auto,busy:()=>Date.now()<until||cur=="tim",bonus(k,s,cue){if(!TR[k])return;bk=k;bkCue=cue||null;until=Date.now()+s*1000;auto()},hold(b){held=b;if(b){if(cur){stopCur()}}else auto()},status,setVol,now:()=>cur,reg:()=>curReg,want:()=>pick()[0],wantFull:pick,tracks:TR,trim,loaded:()=>Object.keys(el)}})();
+
+/* ---------- VOICE STAMPS ----------
+   "Stumberr Approved" plays (with a big green stamp) every time a trivia question is answered right (the story quiz popups).
+   "The Stumberrr guarantee has been given" plays on a first Platinum medal in any minigame. Volume follows the "Random clips" slider. */
+const STAMPS = {
+  approved:  {src:"audio/stumberr-approved.mp3",  text:"STUMBERR APPROVED", mark:"✔", cls:"ok",  ms:1900},
+  guarantee: {src:"audio/stumberr-guarantee.mp3", text:"The Stumberrr guarantee has been given", mark:"🤝", cls:"gd", ms:3200}
+};
+const stampAud = {};
+Object.keys(STAMPS).forEach(k => { try { const a = new Audio(STAMPS[k].src); a.preload = "auto"; stampAud[k] = a; } catch (e) {} });
+function stamp(k){
+  const d = STAMPS[k]; if (!d) return;
+  const a = stampAud[k]; if (a) { try { a.volume = Math.min(1, VOL.sfx()); a.currentTime = 0; a.play().catch(() => {}); } catch (e) {} }
+  const el = document.createElement("div"); el.className = "stamp " + d.cls; el.setAttribute("role", "status");
+  el.innerHTML = `<span class="sm">${d.mark}</span><span class="st">${d.text}</span>`;
+  document.body.appendChild(el); setTimeout(() => el.remove(), d.ms);
+}

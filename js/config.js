@@ -21,7 +21,7 @@ const SAVE_SCHEMA = 2;           // save layout number. js/migrate.js upgrades o
    Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
    e.g. "https://bac-api.yourname.workers.dev". Leave it as "" to turn accounts off.
    Remember: when you bump DATA_VERSION above, also bump DATA_VERSION in server/wrangler.toml. */
-const FEATURE = 4;               // which update this page is. The server only shows a "we added your idea" notice once the page has the feature (see server notices)
+const FEATURE = 5;               // which update this page is. The server only shows a "we added your idea" notice once the page has the feature (see server notices)
 const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */

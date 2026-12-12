@@ -115,7 +115,7 @@ function showPick(d){                                    // multiple-choice popu
   pickOpen = true;
   modal(d.icon, d.title, `${d.text}<div class="opts">${d.options.map((o,i)=>`<button class="opt" data-o="${i}">${o[0]}</button>`).join("")}</div>`, "");
   $("mP").onclick = e => { const b = e.target.closest("[data-o]"); if (!b) return; const ok = d.options[+b.dataset.o][1];
-    $("modal").classList.remove("show"); $("mB").style.display = ""; $("mP").onclick = null; pickOpen = false; ok ? storyWin(d) : storyLose(d,true); };
+    $("modal").classList.remove("show"); $("mB").style.display = ""; $("mP").onclick = null; pickOpen = false; if (ok) stamp("approved"); ok ? storyWin(d) : storyLose(d,true); };
 }
 function startCatch(d){                                  // click every target before time runs out
   catchC = {d, n:d.count, got:0, t:d.time, els:[]}; ev = null;

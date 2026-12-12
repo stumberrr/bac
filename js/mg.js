@@ -112,7 +112,7 @@ function mgEnd(score, note){
     if (m > had) { let tot = 0, buff = null; for (let t = had+1; t <= m; t++) { tot += cps()*60*GAME_TIER_MIN[t]; if (GAME_TIER_BUFF[t]) buff = GAME_TIER_BUFF[t]; }
       pay(tot); const parts = [`+${nf(tot)} commitment`];
       if (buff) { const on = Date.now() < buffs.gm; buffs.gx = on ? Math.max(buffs.gx,buff[0]) : buff[0]; buffs.gm = Math.max(on ? buffs.gm : 0, Date.now()+buff[1]*1000); parts.push(`income ×${buff[0]} for ${buff[1]>=60 ? Math.round(buff[1]/60)+" min" : buff[1]+"s"}`); }
-      S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); Aud.bonus("cheer", 8); }
+      S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); Aud.bonus("cheer", 8); if (m === 3) setTimeout(() => stamp("guarantee"), 600); }
     else lines.push(`${MEDAL_IC[m]} ${MEDALS[m]}. This medal's reward is already collected.`);
   } else lines.push(`Reach ${MEDAL_IC[0]} Bronze (${nf(g.tiers[0])}) for a reward.`);
   const old = S.arc[g.id] || 0, best = score > old; S.arc[g.id] = Math.max(old,score); S.gS[g.id] = 1;
