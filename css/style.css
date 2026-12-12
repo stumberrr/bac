@@ -324,3 +324,5 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 @media(prefers-reduced-motion:reduce){#news-open.glow{animation:none;box-shadow:0 0 0 2px #ff4d6d}}
 .modal .newsb,.modal .setb,.modal .admb{text-align:left}
 @media(min-width:701px){#news-open .lb{display:none}#news-open{padding:0 11px}}
+
+#newsall{display:block;margin:12px auto 4px}

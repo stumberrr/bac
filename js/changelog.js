@@ -4,36 +4,56 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
- {n:12, v:"0.12", date:"Dec 12, 2026", title:"The cleanup update", items:[
+ {n:14, v:"0.14", date:"Dec 12, 2026", title:"The cleanup update", items:[
   "⚙️ Settings screen: volume controls moved here, plus “Pause when I switch tabs” (on for everyone) and reel subtitles (off by default).",
   "⏸ Pause button, and 🌙 Lurk Mode: put the call on hold with no events, bosses or bagels. You still click and buy, but earn only 25%, and it doesn’t count for Hands Off.",
   "CC subtitles on the reels (when the subtitle files are installed).",
   "Autoclicker detector rebuilt: fast clicking, drag clicking, trackpads and phones are no longer flagged, and you always get a warning first.",
   "“Stumberr Approved” on every right trivia answer, and “The Stumberrr guarantee has been given” on your first Platinum medal.",
   "When you send a suggestion and it gets fixed or added, you’ll get a pop-up about it.",
-  "The real Comic Sans look everywhere, a new BAC icon, and a much cleaner phone layout.",
+  "The real Comic Sans look everywhere, a new BAC icon, and a much cleaner phone layout. The buttons across the top stay one size.",
   "Removed the “Perfect connection!” golden bagel result.",
   "New: this What’s new window."]},
- {n:11, v:"0.11", date:"Dec 11, 2026", title:"Friends", items:[
-  "Friend requests, a friends-only leaderboard, and a browsable list of players to add.",
+ {n:13, v:"0.13", date:"Dec 10, 2026", title:"Friends", items:[
+  "Friend requests, a friends-only leaderboard, and a browsable A to Z list of players to add.",
   "Turn-based games against friends: Tic-Tac-Toe, Connect Four, Dots and Boxes and Rock Paper Scissors, with win records."]},
- {n:10, v:"0.10", title:"Minigames keep the call going", items:[
-  "Minigames no longer pause the call. Stability drains while you play, so pick your moment.",
-  "Connection stability can drop below 35% now."]},
- {n:9, v:"0.9", title:"Profiles and interruptions", items:[
-  "Richer profile pages (things you haven’t met yet show as “?”) and clickable “who has this achievement” lists.",
-  "Nine rare interruptions that pop up on the main screen, each with its own achievement.",
-  "A 💡 Suggestions button. Log in to send one."]},
- {n:8, v:"0.8", title:"Arcade and achievement rarity", items:[
-  "18 minigames you meet through the story, with medals and an Arcade tab for leaderboards.",
-  "Achievement rarity percentages among logged-in players.",
-  "Profile pictures."]},
- {n:7, v:"0.7", title:"Accounts and music", items:[
-  "Log in with Discord, Google, or a username and password. Cloud saves and leaderboards.",
-  "A new soundtrack and a volume mixer."]},
- {n:6, v:"0.6", title:"Legacy rework", items:[
+ {n:12, v:"0.12", date:"Dec 10, 2026", title:"Richer profiles, and minigames keep the call going", items:[
+  "Profile pages show much more, and anything you haven’t met yet shows as “?” so nothing gets spoiled.",
+  "Unknown callers show a “?” picture. The achievement tooltip shows how rare each one is, and rarity lists show who has it.",
+  "Minigames no longer pause the call. Stability drains while you play, so pick your moment, and the connection can fall below 35% now."]},
+ {n:11, v:"0.11", date:"Dec 10, 2026", title:"Interruptions and suggestions", items:[
+  "Nine rare interruptions that happen on the main screen, each with its own achievement.",
+  "A 💡 Suggestions button (log in to send one)."]},
+ {n:10, v:"0.10", date:"Dec 10, 2026", title:"Profile pictures and password login", items:[
+  "Pick a profile picture for your account.",
+  "Log in with just a username and password, for networks where Discord and Google are blocked."]},
+ {n:9, v:"0.9", date:"Dec 9, 2026", title:"Achievement rarity", items:[
+  "Every achievement shows what percent of players have it.",
+  "The numbers stay accurate as more people play."]},
+ {n:8, v:"0.8", date:"Dec 9, 2026", title:"Minigames and the Arcade", items:[
+  "18 minigames you meet through the story, with Bronze to Platinum medals that pay out once.",
+  "An Arcade tab with high scores and leaderboards."]},
+ {n:7, v:"0.7", date:"Dec 9, 2026", title:"A new soundtrack", items:[
+  "Six new songs, and music is more present around the game.",
+  "A volume mixer: master, music, reels and random clips."]},
+ {n:6, v:"0.6", date:"Dec 9, 2026", title:"Achievements and caller earnings", items:[
+  "New achievements, and the date-specific secret achievements were removed.",
+  "Each caller shows how much it has earned for you.",
+  "A gentle reminder to log in if you’re playing logged out."]},
+ {n:5, v:"0.5", date:"Dec 9, 2026", title:"Speed fixes", items:[
+  "Several rounds of lag fixes so the game stays smooth during long calls."]},
+ {n:4, v:"0.4", date:"Dec 9, 2026", title:"Accounts", items:[
+  "Log in with Discord or Google (up to three Google logins per account, one Discord).",
+  "Unique custom leaderboard names, with the linked Discord name shown on profiles so nobody can impersonate someone.",
+  "Cloud saves, and a privacy page."]},
+ {n:3, v:"0.3", date:"Dec 9, 2026", title:"Legacy rework", items:[
   "Legacy is now a web of nodes you spend points in, balanced so it never snowballs.",
-  "Reel rewatch income removed. Everyone was rebalanced and compensated."]}
+  "Reel rewatch income was removed. Everyone was rebalanced and compensated."]},
+ {n:2, v:"0.2", date:"Dec 9, 2026", title:"Balance passes", items:[
+  "Connection drain and Legacy were tuned so long calls stay challenging."]},
+ {n:1, v:"0.1", date:"Dec 9, 2026", title:"Open beta", items:[
+  "Keep the call alive with Hey, look!, buy callers and upgrades, and survive Timrek and the events.",
+  "Watch the story reels, collect achievements, and climb the leaderboards."]}
 ];
 (() => {
 const KEY = "bac-seen-news", top = CHANGELOG[0].n;
@@ -47,10 +67,16 @@ m.innerHTML = '<div class="box newsb"><div class="vmh"><h2>🆕 What’s new</h2
 document.body.appendChild(m);
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 function badge() { const un = seen < top; $("newsdot").hidden = !un; $("more-btn").classList.toggle("hasnew", un); btn.classList.toggle("glow", un); }
+let showAll = false;
+function render(was) {
+  const list = showAll ? CHANGELOG : CHANGELOG.filter((e, i) => i === 0 || e.n > was), older = CHANGELOG.length - list.length;
+  $("newsl").innerHTML = list.map(e => `<section class="nws${e.n > was ? " fresh" : ""}"><h3>v${esc(e.v)} · ${esc(e.title)}${e.n > was ? ' <span class="newtag">NEW</span>' : ""}</h3>${e.date ? `<div class="small">${esc(e.date)}</div>` : ""}<ul>${e.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></section>`).join("")
+    + (older > 0 ? `<button class="big" id="newsall">📜 Past updates (${older} more)</button>` : (showAll ? '<button id="newsall">Show less</button>' : ""));
+  const b = $("newsall"); if (b) b.onclick = () => { showAll = !showAll; render(was); if (showAll) $("newsl").scrollTop = 0; };
+}
 function show() {
-  $("newsl").innerHTML = CHANGELOG.map(e => `<section class="nws${e.n > seen ? " fresh" : ""}"><h3>v${esc(e.v)} · ${esc(e.title)}${e.n > seen ? ' <span class="newtag">NEW</span>' : ""}</h3>${e.date ? `<div class="small">${esc(e.date)}</div>` : ""}<ul>${e.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></section>`).join("");
-  m.classList.add("show"); $("newsl").scrollTop = 0;
-  seen = top; ls.set(top); badge();                                       // the NEW tags stay for this viewing, the badge goes away
+  showAll = false; render(seen); m.classList.add("show"); $("newsl").scrollTop = 0;
+  seen = top; ls.set(top); badge();                      // the NEW tags stay for this viewing, the badge goes away
 }
 btn.onclick = () => { const mm = $("more"); if (mm) mm.classList.remove("open"); show(); };
 $("newsx").onclick = () => m.classList.remove("show"); m.onclick = e => { if (e.target === m) m.classList.remove("show"); };
