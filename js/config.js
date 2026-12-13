@@ -30,6 +30,7 @@ const LURK_MULT = .25;           // Lurk Mode earns this fraction of normal inco
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
 const DRAIN_BASE = 0.2;          // stability lost per second at the very start of a call (one Hey, look! every 25 s holds it)...
 const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted, so it slowly gets harder...
+const MG_DRAIN_MULT = 0.2;       // while a minigame is open the connection drains this much slower (still drains, and "Hey, look!" still heals it)
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier

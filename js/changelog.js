@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:20, v:"0.20", date:"Dec 12, 2026", title:"Safer minigames", items:[
+  "While a minigame is open, your connection now drains five times slower, so you won’t lose the call in the middle of a game. It still drains, and “Hey, look!” still heals it. Thanks Ahlaan and BrandonMP611!"]},
  {n:19, v:"0.19", date:"Dec 12, 2026", title:"Friends list order", items:[
   "Your friends list now shows whoever synced most recently at the top. Friends who are online around the same time are sorted A to Z."]},
  {n:18, v:"0.18", date:"Dec 12, 2026", title:"Snow Day rework", items:[
