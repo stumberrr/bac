@@ -164,7 +164,7 @@ L("Val’s RNGdle","rolls","RNGdle rolls","🎲",()=>S.rng.rolls,nf,[1,10,30,100
 L("Val’s RNGdle","badges","RNGdle badges","🏅",()=>Object.keys(S.rng.badges).length,v=>v+"/"+RNG_BADGES.length,[1,5,10,RNG_BADGES.length].map(n=>({id:"rb"+n,n,name:n+" badges",d:`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`})));
 A("Val’s RNGdle","rl","Legendary Roll","Roll a Legendary number.",()=>S.rng.best>=4);
 L("Val’s RNGdle","streak","RNGdle streak","🔥",()=>S.rng.streak,v=>v+" days",[[7,"rs7","Week-Long Streak",0],[14,"rs14","Fortnight Of Fate",1],[30,"rs30","Month Of Maybes",1]].map(([n,id,nm,nw])=>({id,n,o:nw?NW:undefined,name:nm,d:`Roll RNGdle ${n} days in a row.`})));
-L("Time","play","Time played","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (time with the game open and visible).`})));
+L("Time","play","Active time","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (time with the game open and visible).`})));
 const seenN = keys => keys.filter(k=>S.seen[k]).length;
 A("Little things","hello","Hello?","Click Hey, look! for the very first time.",()=>S.clicks>=1,{nw:1});
 A("Little things","full","Full House","Own at least one of every caller at the same time.",()=>S.own.every(n=>n>0),{nw:1,prog:()=>[S.own.filter(n=>n>0).length,CALLERS.length]});

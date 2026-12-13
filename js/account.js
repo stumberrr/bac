@@ -29,7 +29,7 @@ function nudgeCheck() {
   document.body.appendChild(n); setTimeout(() => n.remove(), 30000);
 }
 setInterval(nudgeCheck, 15000);
-const BOARDS = { tot: ["Total commitment", nf], best: ["Longest call", dur], leg: ["Legacy", nf], ach: ["Achievements", v => v], boss: ["Timrek defeats", v => v], play: ["Time played", clock] };
+const BOARDS = { tot: ["Total commitment", nf], best: ["Longest call", dur], leg: ["Legacy", nf], ach: ["Achievements", v => v], boss: ["Timrek defeats", v => v], play: ["Active time", clock] };
 const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login check failed. Try again.", expired: "That login took too long. Try again.", discord_token: "Discord didn’t accept the login. Try again.", discord_user: "Couldn’t read your Discord profile. Try again.",
   google_token: "Google didn’t accept the login. Try again.", google_user: "Couldn’t read your Google profile. Try again.", banned: "This account can’t be used here.",
   google_limit: "That would be more than 3 Google accounts on one account. Remove one first.", has_discord: "This account already has a Discord linked. Remove it first to link a different one.",
@@ -129,7 +129,7 @@ function conflict() {
   $("abox").innerHTML = `<div style="font-size:44px">☁️</div><h2>Which save do you want?</h2>
     <p>This device and the cloud each have progress the other doesn’t, so they look like two different games. Nothing changes until you choose.</p>
     <div class="sr"><b></b><b>This device</b><b>Cloud</b></div>
-    ${row("Total earned", nf(L.allTot), nf(C.allTot))}${row("Longest call", dur(L.best), dur(C.best))}${row("Legacy", L.leg, C.leg)}${row("Achievements", L.ach, C.ach)}${row("Time played", clock(L.play), clock(C.play))}
+    ${row("Total earned", nf(L.allTot), nf(C.allTot))}${row("Longest call", dur(L.best), dur(C.best))}${row("Legacy", L.leg, C.leg)}${row("Achievements", L.ach, C.ach)}${row("Active time", clock(L.play), clock(C.play))}
     ${C.updated ? `<p class="small" style="margin-top:8px">Cloud save last updated ${new Date(C.updated).toLocaleString()}</p>` : ""}
     <div class="mrow" style="justify-content:center"><button class="big" data-x="cloud">Use cloud save</button><button data-x="local">Keep this device</button></div>
     <button data-x="later" class="small" style="background:none">Decide later</button>`;
@@ -278,7 +278,7 @@ function profHTML() {
   if (!prof || prof.error) return `<button data-a="back">← Back</button><p class="small">${esc(prof?.error || "Profile not found.")}</p>`;
   const s = prof.stats, R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`;
   return `<button data-a="back">← Back</button><div class="pf">${who(prof)}</div>${prof.discord ? `<p class="small">Discord: <b>@${esc(prof.discord)}</b></p>` : ""}${friendBtn()}
-    ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Time played", clock(s.play))}
+    ${R("Total earned", nf(s.allTot))}${R("Longest call", dur(s.best))}${R("Legacy", nf(s.leg))}${R("Achievements", s.ach)}${R("Timrek defeats", s.bossW)}${R("Story events won", s.evW)}${R("New calls started", s.resets)}${R("Calls ended", s.ends)}${R("Winters survived", s.winters)}${R("Active time", clock(s.play))}
     ${profExtra(s)}
     ${user && user.admin ? `<p class="small">Discord ID (for bans): ${esc(prof.id)}</p>` : ""}<p class="small">Joined ${new Date(prof.joined).toLocaleDateString()} · last synced ${new Date(prof.lastSync).toLocaleString()}</p>`;
 }

@@ -12,7 +12,7 @@ const CHANGELOG = [
   "A red dot now shows on the 🕹️ Arcade tab when you have a minigame you haven’t tried yet.",
   "Until your first Legacy point, the Legacy tab shows how close you are to it (it appears once you’ve earned 1 billion)."]},
  {n:21, v:"0.21", date:"Dec 12, 2026", title:"Fairer play time", items:[
-  "Play time now only counts while your call is actually running. Time spent paused, on the lost-call screen, watching a video or popup, or in Lurk Mode no longer adds to it. Play time that was already counted while idle has been corrected once, so a time-played achievement or two may need to be earned again."]},
+  "Play time now only counts while your call is actually running. Time spent paused, on the lost-call screen, watching a video or popup, or in Lurk Mode no longer adds to it. The “Time played” leaderboard and stats are now called “Active time”. Play time that was already counted while idle has been corrected once, so a time-played achievement or two may need to be earned again."]},
  {n:20, v:"0.20", date:"Dec 12, 2026", title:"Safer minigames", items:[
   "While a minigame is open, your connection now drains five times slower, so you won’t lose the call in the middle of a game. It still drains, and “Hey, look!” still heals it. Thanks Ahlaan and BrandonMP611!"]},
  {n:19, v:"0.19", date:"Dec 12, 2026", title:"Friends list order", items:[

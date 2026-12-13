@@ -268,7 +268,7 @@ function statsHTML(){
     ${Row("Commitment in the bank",nf(S.commit),"commit")}${Row("Earned this call",nf(S.tot))}${Row("Earned all time",nf(S.allTot))}
     ${Row("Commitment per second",nf(cps()),"cps")}${Row("Commitment per Hey, look!",nf(clickV()),"click")}${Row("Call speed",(speed()/CALL_SPEED).toFixed(2)+"x","speed")}
     ${Row("Current call",dur(S.secs))}${Row("Longest call ever",dur(S.best))}${Row("This call started",dateStr(S.runStart))}
-    ${Row("Time played (all time)",clock(S.play),"playtime")}${Row("Time played this call",clock(S.runPlay),"playtime")}${Row("Game started",dateStr(S.t0))}
+    ${Row("Active time (all time)",clock(S.play),"playtime")}${Row("Active time this call",clock(S.runPlay),"playtime")}${Row("Game started",dateStr(S.t0))}
     ${Head("Counters")}${Row("Hey, looks clicked",nf(S.clicks))}${Row("Golden bagels clicked",S.gold,"gold")}${Row("Winters survived",S.winters,"winter")}${Row("Longest freeze",clock(S.wlong),"winter")}
     ${Row("Timrek defeats",S.bossW,"boss")}${Row("Story events won",evCount()+"/"+STORY_EVENTS.length,"events")}${Row("Minigames beaten",gCount()+"/"+MINIGAMES.length,"events")}${Row("Interruptions won",ivWins()+" of "+Object.values(S.iv).reduce((x,y)=>x+(y.n||0),0)+" seen","events")}${Row("Minigame medals",MINIGAMES.reduce((a,g)=>a+(S.gM[g.id]>=0?S.gM[g.id]+1:0),0)+"/"+MINIGAMES.length*4,"events")}${Row("Platinum medals",MINIGAMES.filter(g=>S.gM[g.id]>=3).length+"/"+MINIGAMES.length,"events")}${Row("Calls ended",S.ends)}${Row("Autoclicker strikes",S.bots,"click")}
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
