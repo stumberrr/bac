@@ -25,9 +25,9 @@ function show() {
 }
 async function refresh() {
   if (!LS.get("bac-token")) { st = null; show(); return; }
-  try { st = await call("/daily"); at = Date.now(); if (st.total > (S.dc || 0)) S.dc = st.total; } catch (e) {} show();
+  try { st = await call("/daily"); at = Date.now(); if (st.total > (S.dc || 0)) S.dc = st.total; if (!st.claimed && LS.get(PK) !== st.day) want = true; } catch (e) {} show();
 }
-btn.onclick = async () => {
+async function claim() {
   if (busy) return;
   if (!LS.get("bac-token")) { toast("🎁 Log in to claim your daily bonus (it keeps track of the days for you)."); try { $("acct-open").click(); } catch (e) {} return; }
   busy = true;
@@ -44,7 +44,27 @@ btn.onclick = async () => {
     } else toast("🎁 Already claimed today.");
   } catch (e) { toast("🎁 Couldn’t reach the server: " + e.message); }
   busy = false; show();
-};
+}
+btn.onclick = claim;
+
+/* ---------- the pop-up: first time you are on the game each (New York) day, if unclaimed, it says what you will get ---------- */
+const PK = "bac-daily-popup";
+const pm = document.createElement("div"); pm.className = "modal"; pm.id = "dailym"; pm.style.zIndex = 170;
+pm.innerHTML = '<div class="box dailyb"><div class="dbig">🎁</div><h2>Daily bonus</h2><p id="dailyt"></p><div class="mrow"><button class="big" id="dailygo">Claim it</button><button id="dailylater">Later</button></div><p class="small">You can claim it any time from the ⋯ menu. It resets at midnight New York time.</p></div>';
+document.body.appendChild(pm);
+const shut = () => pm.classList.remove("show");
+$("dailylater").onclick = shut;
+$("dailygo").onclick = async () => { shut(); await claim(); };
+let want = false;
+function tryPop() {
+  if (!want || !st || st.claimed || document.hidden) return;
+  if (cutOn || ended || pickOpen || mgOpen || boss || catchC || ev || document.querySelector(".modal.show")) return;
+  want = false; try { localStorage.setItem(PK, st.day); } catch (e) {}
+  const v = Math.max(cps() * 60 * DAILY_MINUTES, DAILY_FLOOR);
+  $("dailyt").innerHTML = `Claim today’s bonus and you get:<br><b>💰 +${nf(v)} commitment</b> (about ${DAILY_MINUTES} minutes of your income)<br><b>⚡ Income ×${DAILY_BUFF[0]} for ${Math.round(DAILY_BUFF[1] / 60)} minutes</b>` + (st.total ? `<br><span class="small">${st.total} day${st.total === 1 ? "" : "s"} claimed so far</span>` : "");
+  pm.classList.add("show");
+}
+setInterval(tryPop, 2000);
 show(); setTimeout(refresh, 3000); setInterval(show, 30000);
 setInterval(() => { if (!document.hidden && (!st || (st.claimed && left() === 0))) refresh(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
