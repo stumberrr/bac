@@ -362,3 +362,7 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 /* early-game nudges: a dot on the Arcade tab while a new minigame is waiting, and the Legacy tab's progress teaser */
 #tabs button{position:relative}#tabs button.dotted::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#ff4d6d}
 #legp{font-size:.8em;opacity:.8;font-weight:600}
+
+/* "A new version is out" banner */
+#newver{position:fixed;left:50%;transform:translateX(-50%);top:calc(8px + env(safe-area-inset-top,0px));z-index:260;padding:8px 14px;border-radius:999px;border:0;background:#ff4d6d;color:#fff;font-weight:700;font-size:14px;box-shadow:0 4px 18px #0006;cursor:pointer;max-width:calc(100vw - 24px)}
+#newver[hidden]{display:none}

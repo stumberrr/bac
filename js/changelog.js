@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:24, v:"0.24", date:"Dec 12, 2026", title:"Update notice", items:[
+  "When a new version of the game is out while you’re playing, a small banner now lets you reload with one tap, so you never run an old version by accident."]},
  {n:23, v:"0.23", date:"Dec 12, 2026", title:"18 new achievements", items:[
   "New 🕹️ Minigames achievements: games beaten, medals earned and Platinum medals.",
   "Easy early goals for your first hour (play for 10 and 30 minutes, unlock your first reels), plus two silly ones: pause the game, and try Lurk Mode.",
@@ -106,4 +108,20 @@ btn.onclick = () => { const mm = $("more"); if (mm) mm.classList.remove("open");
 $("newsx").onclick = () => m.classList.remove("show"); m.onclick = e => { if (e.target === m) m.classList.remove("show"); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && m.classList.contains("show")) m.classList.remove("show"); });
 badge();
+
+/* ---------- "A new version is out": every few minutes, look at the published changelog.js. If its newest update number is higher than the one this page loaded with,
+   the page is out of date, so show a small banner (never an automatic reload: the player decides when). Pushing an update with a new changelog entry is all it takes. ---------- */
+let stale = false, lastCheck = 0;
+const bar = document.createElement("button"); bar.id = "newver"; bar.hidden = true; bar.textContent = "✨ A new version is out. Tap to reload.";
+bar.onclick = () => { try { save(); } catch (e) {} location.reload(); }; document.body.appendChild(bar);
+async function versionCheck() {
+  if (stale || document.hidden || Date.now() - lastCheck < 120000) return; lastCheck = Date.now();
+  try {
+    const r = await fetch("js/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+    const m = (await r.text()).match(/CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
+    if (m && +m[1] > top) { stale = true; bar.hidden = false; }
+  } catch (e) {}
+}
+setTimeout(versionCheck, 20000); setInterval(versionCheck, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(versionCheck, 1500); });
 })();
