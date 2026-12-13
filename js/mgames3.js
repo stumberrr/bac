@@ -47,33 +47,80 @@ MGI.uno = M => {
 
 /* ---------- Fruit Loops Crush: match-3 where every match KEEPS THE CALL ALIVE (+time per loop cleared). Run out of time and the call drops ---------- */
 MGI.m3 = M => {
-  M.size(480,540); const N = 8, CS = 56, X0 = 16, Y0 = 70, CLR = ["#ff5d73","#ffb347","#ffe45e","#5be28a","#5bb6ff","#c07bff"]; let g = [], fall = [], time = 40, sel = null, ph = "idle", wait = 0, chain = 0, chainMax = 0, swapped = null, pops = [], drag = null;
-  const rnd = () => M.ri(0,5); const at = (r,c) => (r < 0 || r >= N || c < 0 || c >= N) ? -9 : g[r][c];
-  const init = () => { do { g = Array.from({length:N},() => Array.from({length:N},rnd)); fall = Array.from({length:N},() => Array(N).fill(0)); } while (find().length || !hasMove()); };
-  function find(){ const out = new Set(); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const v = g[r][c]; if (v < 0) continue;
-      if (c+2 < N && g[r][c+1] === v && g[r][c+2] === v) { let k = c; while (k < N && g[r][k] === v) { out.add(r*N+k); k++; } }
-      if (r+2 < N && g[r+1][c] === v && g[r+2][c] === v) { let k = r; while (k < N && g[k][c] === v) { out.add(k*N+c); k++; } } } return [...out]; }
-  function hasMove(){ for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr,dc] of [[0,1],[1,0]]) { const r2 = r+dr, c2 = c+dc; if (r2 >= N || c2 >= N) continue; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; const f = find().length > 0; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; if (f) return true; } return false; }
-  const swap = (a,b) => { const t = g[a.r][a.c]; g[a.r][a.c] = g[b.r][b.c]; g[b.r][b.c] = t; };
-  const resolve = () => { const m = find(); if (!m.length) { if (chain > 0) { chain = 0; } ph = "idle"; if (!hasMove()) { init(); } return; } chain++; chainMax = Math.max(chainMax,chain); if (chain >= 5) M.flag("m3_chain");
-    const pts = m.length*30*chain+(m.length > 3 ? (m.length-3)*40 : 0); M.add(pts); time = Math.min(45,time+m.length*.2); M.beep(500+chain*90,.09,"triangle"); m.forEach(i => { pops.push({x:X0+(i%N)*CS+CS/2,y:Y0+(i>>3)*CS+CS/2,t:0,col:CLR[g[i>>3][i%N]]}); g[i>>3][i%N] = -1; }); ph = "clear"; wait = .12; };
-  const gravity = () => { for (let c = 0; c < N; c++) { let w = N-1; for (let r = N-1; r >= 0; r--) if (g[r][c] >= 0) { if (w !== r) { g[w][c] = g[r][c]; fall[w][c] = w-r; g[r][c] = -1; } w--; } for (let r = w; r >= 0; r--) { g[r][c] = rnd(); fall[r][c] = w+1+1; } } ph = "fall"; wait = .17; };
-  const trySwap = (a,b) => { swap(a,b); if (find().length) { swapped = null; resolve(); } else { swapped = [a,b]; ph = "back"; wait = .14; M.beep(150,.08); } };
+  /* Eight-by-eight match-three. Each colour has its own SHAPE too. Match 4 in a line = a LINE BLASTER (clears its row or column), match 5 = a RAINBOW (swap it with any loop to clear every loop of that colour),
+     match in an L or T shape = a BOMB (clears the 3x3 around it). Every match you get adds a full second to the call; the call also runs out faster the longer it goes on. */
+  M.size(480,540); const N = 8, CS = 56, X0 = 16, Y0 = 70, CLR = ["#ff5d73","#ffb347","#ffe45e","#5be28a","#5bb6ff","#c07bff"], RB = 6, MAXT = 45;
+  let g = [], sp = [], fall = [], time = 40, el = 0, sel = null, ph = "idle", wait = 0, chain = 0, chainMax = 0, swapped = null, pops = [], drag = null, plus = [], lastMove = null;
+  const rnd = () => M.ri(0,5);
+  const mk = fn => Array.from({length:N},(_,r) => Array.from({length:N},(_,c) => fn(r,c)));
+  function runs(){ const out = [];
+    for (let r = 0; r < N; r++) { let c = 0; while (c < N) { const v = g[r][c]; let k = c; while (k < N && g[r][k] === v) k++; if (v >= 0 && v < RB && k-c >= 3) { const cells = []; for (let q = c; q < k; q++) cells.push(r*N+q); out.push({cells,dir:"h",v}); } c = k; } }
+    for (let c = 0; c < N; c++) { let r = 0; while (r < N) { const v = g[r][c]; let k = r; while (k < N && g[k][c] === v) k++; if (v >= 0 && v < RB && k-r >= 3) { const cells = []; for (let q = r; q < k; q++) cells.push(q*N+c); out.push({cells,dir:"v",v}); } r = k; } }
+    return out; }
+  const find = () => { const s = new Set(); runs().forEach(x => x.cells.forEach(i => s.add(i))); return [...s]; };
+  function hasMove(){ for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { if (g[r][c] === RB) return true; for (const [dr,dc] of [[0,1],[1,0]]) { const r2 = r+dr, c2 = c+dc; if (r2 >= N || c2 >= N) continue; if (g[r2][c2] === RB) return true; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; const f = runs().length > 0; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; if (f) return true; } } return false; }
+  const init = () => { do { g = mk(rnd); sp = mk(() => 0); fall = mk(() => 0); } while (runs().length || !hasMove()); };
+  const swap = (a,b) => { for (const arr of [g,sp]) { const t = arr[a.r][a.c]; arr[a.r][a.c] = arr[b.r][b.c]; arr[b.r][b.c] = t; } };
+  /* clear a set of cells: specials inside it fire too (chain reaction), new specials (made) stay behind, time and score are paid */
+  function clearSet(first, made, groups, extraPts){
+    const clr = new Set(first), q = [...first]; let fired = 0;
+    while (q.length) { const i = q.pop(), r = i/N|0, c = i%N, t = sp[r][c]; if (!t) continue; fired++;
+      const add = j => { if (!clr.has(j)) { clr.add(j); q.push(j); } };
+      if (t === 1) for (let k = 0; k < N; k++) add(r*N+k); else if (t === 2) for (let k = 0; k < N; k++) add(k*N+c);
+      else if (t === 3) for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r+dr, cc = c+dc; if (rr >= 0 && rr < N && cc >= 0 && cc < N) add(rr*N+cc); } }
+    for (const i of made.keys()) clr.delete(i);
+    chain++; chainMax = Math.max(chainMax,chain); if (chain >= 5) M.flag("m3_chain");
+    const n = clr.size, pts = n*30*chain+(n > 3 ? (n-3)*40 : 0)+fired*100*chain+(extraPts||0); M.add(pts);
+    const secs = groups + fired*.5; time = Math.min(MAXT,time+secs); plus.push({x:X0+N*CS/2,y:Y0-6,t:0,s:"+"+(Math.round(secs*10)/10)+"s"});
+    M.beep(500+chain*90,.09,"triangle"); if (fired) M.beep(180,.12,"sawtooth",.3);
+    clr.forEach(i => { const r = i/N|0, c = i%N; pops.push({x:X0+c*CS+CS/2,y:Y0+r*CS+CS/2,t:0,col:g[r][c] === RB ? "#fff" : CLR[g[r][c]]||"#fff"}); g[r][c] = -1; sp[r][c] = 0; });
+    for (const [i,t] of made) { const r = i/N|0, c = i%N; sp[r][c] = t.t; if (t.t === 4) g[r][c] = RB; else g[r][c] = t.v; }   // new specials appear where the match was
+    ph = "clear"; wait = .12; }
+  const resolve = () => { const rs = runs(); if (!rs.length) { chain = 0; ph = "idle"; if (!hasMove()) init(); return; }
+    // group runs that share a loop: that is one "match" (and one second)
+    const par = rs.map((_,i) => i), fnd = x => par[x] === x ? x : (par[x] = fnd(par[x])); for (let a = 0; a < rs.length; a++) for (let b = a+1; b < rs.length; b++) if (rs[a].v === rs[b].v && rs[a].cells.some(i => rs[b].cells.includes(i))) par[fnd(a)] = fnd(b);
+    const groups = new Set(rs.map((_,i) => fnd(i))).size, cells = new Set(), made = new Map(), pick = (cs) => { const mv = lastMove && cs.find(i => lastMove.includes(i)); return mv !== undefined && mv !== null ? mv : cs[Math.min(1,cs.length-1)]; };
+    const put = (i,t,v) => { const o = made.get(i); if (!o || t > o.t) made.set(i,{t,v}); };
+    rs.forEach(x => x.cells.forEach(i => cells.add(i)));
+    for (const x of rs) { if (x.cells.length >= 5) put(pick(x.cells),4,x.v); else if (x.cells.length === 4) put(pick(x.cells),x.dir === "h" ? 1 : 2,x.v); }
+    for (const a of rs) if (a.dir === "h") for (const b of rs) if (b.dir === "v" && b.v === a.v) { const x = a.cells.find(i => b.cells.includes(i)); if (x !== undefined) put(x,3,a.v); }   // L and T shapes make a bomb
+    lastMove = null; clearSet(cells,made,groups); };
+  const gravity = () => { for (let c = 0; c < N; c++) { let w = N-1; for (let r = N-1; r >= 0; r--) if (g[r][c] >= 0) { if (w !== r) { g[w][c] = g[r][c]; sp[w][c] = sp[r][c]; fall[w][c] = w-r; g[r][c] = -1; sp[r][c] = 0; } w--; } for (let r = w; r >= 0; r--) { g[r][c] = rnd(); sp[r][c] = 0; fall[r][c] = w+2; } } ph = "fall"; wait = .17; };
+  const trySwap = (a,b) => { swap(a,b);
+    if (g[a.r][a.c] === RB || g[b.r][b.c] === RB) {                    // a rainbow: clears every loop of the colour it was swapped with
+      const both = g[a.r][a.c] === RB && g[b.r][b.c] === RB, other = g[a.r][a.c] === RB ? g[b.r][b.c] : g[a.r][a.c], set = new Set([a.r*N+a.c,b.r*N+b.c]);
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (both || g[r][c] === other) set.add(r*N+c);
+      swapped = null; lastMove = null; clearSet(set,new Map(),1,both ? 600 : 250); return; }
+    lastMove = [a.r*N+a.c,b.r*N+b.c];
+    if (runs().length) { swapped = null; resolve(); } else { swapped = [a,b]; ph = "back"; wait = .14; M.beep(150,.08); } };
   init();
   return {
-    dbg:()=>({g,ph,N}),
+    dbg:()=>({g,sp,ph,N,time,RB,clear:clearSet,trySwap,resolve}),
     ptr(t,x,y){ if (t === "u") { drag = null; return; } if (ph !== "idle" || time <= 0) return;
       if (t === "m") { if (!drag || Math.max(Math.abs(x-drag.x),Math.abs(y-drag.y)) < CS*.35) return; const horiz = Math.abs(x-drag.x) > Math.abs(y-drag.y), a = {r:drag.r,c:drag.c}, b = {r:a.r+(horiz ? 0 : y > drag.y ? 1 : -1), c:a.c+(horiz ? (x > drag.x ? 1 : -1) : 0)}; drag = null; if (b.r < 0 || b.r >= N || b.c < 0 || b.c >= N) return; sel = null; trySwap(a,b); return; }
       if (t !== "d") return; const c = Math.floor((x-X0)/CS), r = Math.floor((y-Y0)/CS); if (c < 0 || c >= N || r < 0 || r >= N) { sel = null; drag = null; return; }
       drag = {x,y,r,c};   // SWIPE: drag from a loop toward a neighbour to swap them in one move; two taps still work
       if (!sel) { sel = {r,c}; return; } if (Math.abs(sel.r-r)+Math.abs(sel.c-c) === 1) { const a = sel; sel = null; drag = null; trySwap(a,{r,c}); } else sel = {r,c}; },
-    upd(dt){ time -= dt; if (time <= 0 && ph === "idle") { M.end(M.score, chainMax > 1 ? `Best chain: ${chainMax}.` : ""); return; }
-      for (const p of pops) p.t += dt; pops = pops.filter(p => p.t < .3); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (fall[r][c] > 0) fall[r][c] = Math.max(0,fall[r][c]-dt*14);
+    upd(dt){ el += dt; time -= dt*(1+Math.max(0,(el-40)/80)); if (time <= 0 && ph === "idle") { M.end(M.score, chainMax > 1 ? `Best chain: ${chainMax}.` : ""); return; }   // the longer you last, the faster the call drains
+      for (const p of pops) p.t += dt; pops = pops.filter(p => p.t < .3); for (const p of plus) p.t += dt; plus = plus.filter(p => p.t < .9); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (fall[r][c] > 0) fall[r][c] = Math.max(0,fall[r][c]-dt*14);
       if (ph !== "idle") { wait -= dt; if (wait <= 0) { if (ph === "back") { swap(swapped[0],swapped[1]); ph = "idle"; } else if (ph === "clear") gravity(); else if (ph === "fall") resolve(); } } },
-    drw(c){ M.rect(0,0,480,540,"#2a1633"); M.rect(16,18,230,16,"#ffffff1a",8); M.rect(16,18,230*Math.max(0,Math.min(1,time/45)),16,time > 10 ? "#5be28a" : "#ff5d73",8); M.txt(Math.max(0,Math.ceil(time))+"s of call left",132,48,12,"#cdb"); if (chain > 1) M.txt("Chain ×"+chain+"!",400,34,18,"#ffd84a");
-      for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) { const x = X0+q*CS, y = Y0+r*CS; M.rect(x+2,y+2,CS-4,CS-4,(r+q)%2 ? "#3a2349" : "#33203f",8); const v = g[r][q]; if (v >= 0) { const cy = y+CS/2-fall[r][q]*CS, cx = x+CS/2; c.beginPath(); c.arc(cx,cy,19,0,7); c.arc(cx,cy,7,0,7,true); c.fillStyle = CLR[v]; c.fill("evenodd"); c.beginPath(); c.arc(cx-6,cy-8,4,0,7); c.fillStyle = "#ffffff77"; c.fill(); } if (sel && sel.r === r && sel.c === q) { c.lineWidth = 3; c.strokeStyle = "#fff"; c.strokeRect(x+3,y+3,CS-6,CS-6); } }
-      for (const p of pops) { c.globalAlpha = 1-p.t/.3; M.circ(p.x,p.y,16+p.t*60,p.col); c.globalAlpha = 1; } M.txt("Tap two neighbours to swap · each loop you clear adds a little time",240,524,12,"#c9a"); } };
+    drw(c){ M.rect(0,0,480,540,"#2a1633"); M.rect(16,18,230,16,"#ffffff1a",8); M.rect(16,18,230*Math.max(0,Math.min(1,time/MAXT)),16,time > 10 ? "#5be28a" : "#ff5d73",8); M.txt(Math.max(0,Math.ceil(time))+"s of call left",132,48,12,"#cdb"); if (chain > 1) M.txt("Chain ×"+chain+"!",400,34,18,"#ffd84a");
+      const shape = (v,cx,cy,rad) => { c.beginPath();
+        if (v === 0) c.arc(cx,cy,rad,0,7); else if (v === 1) c.rect(cx-rad*.9,cy-rad*.9,rad*1.8,rad*1.8);
+        else if (v === 2) { c.moveTo(cx,cy-rad*1.08); c.lineTo(cx+rad*1.08,cy+rad*.85); c.lineTo(cx-rad*1.08,cy+rad*.85); c.closePath(); }
+        else if (v === 3) { c.moveTo(cx,cy-rad*1.15); c.lineTo(cx+rad*1.1,cy); c.lineTo(cx,cy+rad*1.15); c.lineTo(cx-rad*1.1,cy); c.closePath(); }
+        else if (v === 4) { for (let k = 0; k < 6; k++) { const a = k*Math.PI/3; k ? c.lineTo(cx+Math.cos(a)*rad*1.08,cy+Math.sin(a)*rad*1.08) : c.moveTo(cx+rad*1.08,cy); } c.closePath(); }
+        else { for (let k = 0; k < 10; k++) { const a = -Math.PI/2+k*Math.PI/5, rr = k%2 ? rad*.55 : rad*1.2; k ? c.lineTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr) : c.moveTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr); } c.closePath(); } };
+      for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) { const x = X0+q*CS, y = Y0+r*CS; M.rect(x+2,y+2,CS-4,CS-4,(r+q)%2 ? "#3a2349" : "#33203f",8); const v = g[r][q]; if (v >= 0) { const cy = y+CS/2-fall[r][q]*CS, cx = x+CS/2, t = sp[r][q];
+          if (v === RB) { for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(cx,cy); c.arc(cx,cy,21,k*Math.PI/3,(k+1)*Math.PI/3); c.closePath(); c.fillStyle = CLR[k]; c.fill(); } c.lineWidth = 3; c.strokeStyle = "#fff"; c.beginPath(); c.arc(cx,cy,21,0,7); c.stroke(); M.txt("★",cx,cy,18,"#fff"); }
+          else { shape(v,cx,cy,19); c.moveTo(cx+7,cy); c.arc(cx,cy,7,0,7,true); c.fillStyle = CLR[v]; c.fill("evenodd"); c.beginPath(); c.arc(cx-6,cy-8,4,0,7); c.fillStyle = "#ffffff77"; c.fill();
+            if (t) { c.lineWidth = 3; c.strokeStyle = "#fff"; c.beginPath(); c.arc(cx,cy,22,0,7); c.stroke(); M.txt(t === 1 ? "↔" : t === 2 ? "↕" : "✸",cx,cy,22,"#fff"); } } }
+        if (sel && sel.r === r && sel.c === q) { c.lineWidth = 3; c.strokeStyle = "#fff"; c.strokeRect(x+3,y+3,CS-6,CS-6); } }
+      for (const p of pops) { c.globalAlpha = 1-p.t/.3; M.circ(p.x,p.y,16+p.t*60,p.col); c.globalAlpha = 1; }
+      for (const p of plus) { c.globalAlpha = 1-p.t/.9; M.txt(p.s,p.x,p.y-p.t*26,16,"#9dffb8"); c.globalAlpha = 1; }
+      M.txt("Swipe or tap · match = +1s · 4 = blaster · 5 = rainbow · L/T = bomb",240,524,11,"#c9a"); } };
 };
+
 
 /* ---------- Do Not Use If Glowing: Minesweeper ---------- */
 MGI.mine = M => {

@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:43, v:"0.43", date:"Dec 13, 2026", title:"Fruit Loops Crush: shapes, powerups and a second per match", items:[
+  "🍩 Every colour in Fruit Loops Crush now has its own shape (circle, square, triangle, diamond, hexagon, star), so they are easy to tell apart.",
+  "💥 Powerups: match 4 in a row for a line blaster (clears its row or column), match 5 for a rainbow (swap it with any loop to clear every loop of that colour), or match an L or T shape for a bomb (clears the 3x3 around it). They set each other off in chains.",
+  "⏱ Every match now adds a full second to the call. To keep it from going on forever, the call also drains faster the longer you last.",
+  "Medals stay at 2,500 / 5,000 / 8,000 / 12,000."]},
  {n:42, v:"0.42", date:"Dec 13, 2026", title:"Day 100/200/300 scene, rarity sort and a fairer Fruit Loops Crush", items:[
   "🎆 Reaching 100, 200 and 300 days in a call now plays a short scene: the logo counts up, flashes and turns into its new colors. You watch it the first time; after that you can skip it.",
   "📊 The Achievements page has an Order menu: by category, most common first, or rarest first. Every tier of a line is its own row.",
