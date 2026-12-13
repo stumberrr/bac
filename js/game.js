@@ -87,7 +87,7 @@ function recompute(){                                   // call after buying any
   TIER = CALLERS.map((c,i)=>S.up.filter(x=>x.startsWith("b"+i+"_")).length);
   CLICKUPS = S.up.filter(x=>x[0]==="c").length; TIMEUPS = S.up.filter(x=>x[0]==="t").length;
 }
-const fx = k => FX[k] || 0;                             // total Legacy-tree bonus for an effect key
+const fx = k => (FX[k] || 0) + (MAYOR_FX[k] || 0);                             // total Legacy-tree bonus for an effect key
 /* ---------- device settings (kept on this device, not in the save) ----------
    pauseHidden: freeze the game while the tab/window is in the background (on for everyone by default)
    cc: subtitles on the reels (off by default)   lurk: Lurk Mode (see tick())   Their screen is js/settings.js */

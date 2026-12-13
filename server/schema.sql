@@ -98,3 +98,11 @@ CREATE INDEX IF NOT EXISTS idx_gifts_rx ON gifts (receiver, cday);
 CREATE TABLE IF NOT EXISTS challenges (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, stat TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, start INTEGER, endt INTEGER, a0 REAL, b0 REAL, ac REAL, bc REAL, af INTEGER NOT NULL DEFAULT 0, bf INTEGER NOT NULL DEFAULT 0, winner TEXT);
 CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status);
 CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status);
+
+-- mayor elections: one vote per player per New York day; mayor_days says who is mayor on each day (and the election that decided it); mayor_meta remembers the first election day
+CREATE TABLE IF NOT EXISTS mayor_votes (day TEXT NOT NULL, user_id TEXT NOT NULL, cand TEXT NOT NULL, PRIMARY KEY (day, user_id));
+CREATE TABLE IF NOT EXISTS mayor_days (day TEXT PRIMARY KEY, mayor TEXT NOT NULL DEFAULT '', last TEXT, info TEXT);
+CREATE TABLE IF NOT EXISTS mayor_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+-- impeachment of a rigged mayor: signatures (won fights) per term, and per player and day (limits how many count)
+CREATE TABLE IF NOT EXISTS impeach (term TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, done TEXT);
+CREATE TABLE IF NOT EXISTS impeach_user (term TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (term, user_id, day));

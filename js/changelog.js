@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:50, v:"0.50", date:"Dec 13, 2026", title:"Mayors: a new election every day", items:[
+  "🏛️ Mayor elections! Every day (New York time) 5 callers run for mayor. Open “Mayor” in the ⋯ menu, check their perks and vote (you need to be logged in to vote, and you can change your vote until midnight). The winner becomes mayor for the next day and their small perks apply to everyone, logged in or not. Every caller has their own mayor with 3 perks. The first mayor takes office at midnight tonight, so voting is open now.",
+  "❌ The ✕ button on the Friends panel can no longer get hidden behind your phone’s address bar, and it is bigger (suggested by BrandonMP611)."
+ ]},
  {n:49, v:"0.49", date:"Dec 13, 2026", title:"Rebalance fix for click builds, Lurk Mode income and bagels over the Friends panel", items:[
   "⚖️ Rebalance, round two: callers earn more (about 15% more than the last version) and Legacy \u201CHey, look! stronger\u201D nodes give a lot more income, so players who built around clicking are back to about the income they had before the first rebalance. Hey, look! can also pay more with a big click build.",
   "🌙 Lurk Mode now keeps a trickle of income (a quarter of normal) coming in while you are around. It pauses after 10 minutes with no tap or click, so it can't be left on overnight, and the banner counts down (suggested by Horsey2800).",

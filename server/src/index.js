@@ -87,6 +87,11 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS friendships (a TEXT NOT NULL, b TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (a, b))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_friend_b ON friendships (b)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS fgames (id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, p0 TEXT NOT NULL, p1 TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created INTEGER NOT NULL, moved INTEGER NOT NULL, note TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_votes (day TEXT NOT NULL, user_id TEXT NOT NULL, cand TEXT NOT NULL, PRIMARY KEY (day, user_id))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_days (day TEXT PRIMARY KEY, mayor TEXT NOT NULL DEFAULT '', last TEXT, info TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS impeach (term TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, done TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS impeach_user (term TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (term, user_id, day))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fgames_p0 ON fgames (p0)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fgames_p1 ON fgames (p1)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS frecord (a TEXT NOT NULL, b TEXT NOT NULL, game TEXT NOT NULL, aw INTEGER NOT NULL DEFAULT 0, bw INTEGER NOT NULL DEFAULT 0, dr INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b, game))"),
@@ -587,6 +592,101 @@ async function logProgress(env, uid, raw, st, now) {
 /* ---------- daily bonus: once per New York calendar day (the server decides what day it is, so changing a device clock does nothing) ---------- */
 const nyDay = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const secsToNyMidnight = (d = new Date()) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(d).map(x => [x.type, +x.value])); return 86400 - (p.hour * 3600 + p.minute * 60 + p.second); };
+/* ---------- MAYOR ELECTIONS ----------
+   Every New York day there is an election: 5 candidates (callers, picked by a seeded shuffle of the date, so everyone sees the same five; about 1 in 12 elections one of the
+   five is Timrek). Logged-in players vote; at New York midnight the winner becomes mayor for the next day (a Timrek win lasts 3-5 days and the elections during it are closed: "rigged").
+   mayor_days has one row per day: who is mayor that day, and the election that decided it. It is filled in lazily and never changes once written.
+   MAYOR_N must match the number of callers in js/config.js. The perks themselves live in js/mayor.js (the server only decides WHO). */
+const MAYOR_N = 26, MAYOR_TIM_CHANCE = 0.08, MAYOR_TIM_BONUS = 1.25;
+const TIM_CAP = 9, IMP_OPEN = 3, IMP_TARGET = 100, IMP_PER_DAY = 3;   // Timrek leaves by himself after TIM_CAP days at the latest. From his 4th day (IMP_OPEN) everybody can sign the impeachment: IMP_PER_DAY wins a day each, IMP_TARGET wins in total
+const hash32 = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const dayAdd = (day, n) => { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dayDiff = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+function mayorCands(day, noTim) {
+  const r = mulberry(hash32("cands:" + day)), pool = Array.from({ length: MAYOR_N }, (_, i) => i), out = [];
+  while (out.length < 5) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  const slot = Math.floor(r() * 5);
+  if (r() < MAYOR_TIM_CHANCE && !noTim) out[slot] = "tim";
+  return out.map(String);
+}
+async function mayorTally(env, day, cands) {
+  const { results } = await env.DB.prepare("SELECT cand, COUNT(*) AS n FROM mayor_votes WHERE day = ? GROUP BY cand").bind(day).all();
+  const t = Object.fromEntries(cands.map(c => [c, 0])); for (const r of results) if (r.cand in t) t[r.cand] = r.n; return t;
+}
+function mayorWinner(day, cands, tally) {   // most votes wins (Timrek's count is "adjusted"); ties and empty ballots are settled by a seeded dice roll
+  const score = c => c === "tim" ? Math.ceil(tally[c] * MAYOR_TIM_BONUS) : tally[c], top = Math.max(...cands.map(score)), tied = cands.filter(c => score(c) === top);
+  return tied[hash32("win:" + day) % tied.length];
+}
+const impDone = async (env, term) => { const r = await env.DB.prepare("SELECT done FROM impeach WHERE term = ?").bind(term).first(); return r ? r.done : null; };
+async function mayorFill(env, today) {
+  await env.DB.prepare("INSERT OR IGNORE INTO mayor_meta (k, v) VALUES ('first', ?)").bind(today).run();
+  const first = (await env.DB.prepare("SELECT v FROM mayor_meta WHERE k = 'first'").first()).v;
+  let row = await env.DB.prepare("SELECT day, mayor, last FROM mayor_days ORDER BY day DESC LIMIT 1").first();
+  if (!row) { await env.DB.prepare("INSERT OR IGNORE INTO mayor_days (day, mayor, last, info) VALUES (?, '', NULL, NULL)").bind(first).run(); row = { day: first, mayor: "", last: null }; }
+  let x = row.day, m = row.mayor ? { id: row.mayor, last: row.last } : null, guard = 0;
+  while (x < today && guard++ < 60) {                       // work out the mayor of day x+1 from the election held on day x
+    const done = m && m.id === "tim" ? await impDone(env, m.last) : null, timOn = !!(m && m.id === "tim" && x < m.last && !(done && done <= x));
+    let info = null, n = m;
+    if (!timOn) {
+      const cands = mayorCands(x, !!done), tally = await mayorTally(env, x, cands), win = mayorWinner(x, cands, tally);
+      if (win === "tim") { const start = dayAdd(x, 1), last = dayAdd(start, TIM_CAP); n = { id: "tim", last }; await env.DB.prepare("INSERT OR IGNORE INTO mayor_meta (k, v) VALUES (?, ?)").bind("ts:" + last, start).run(); }
+      else n = { id: win, last: dayAdd(x, 1) };
+      info = { day: x, cands, tally, win };
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO mayor_days (day, mayor, last, info) VALUES (?, ?, ?, ?)").bind(dayAdd(x, 1), n ? n.id : "", n ? n.last : null, info ? JSON.stringify(info) : null).run();
+    m = n; x = dayAdd(x, 1);
+  }
+  const cur = await env.DB.prepare("SELECT mayor, last, info FROM mayor_days WHERE day = ?").bind(today).first();
+  return { first, mayor: cur && cur.mayor ? { id: cur.mayor, last: cur.last } : null, info: cur && cur.info ? JSON.parse(cur.info) : null };
+}
+async function mayorState(env, today) {   // who is mayor right now, and is Timrek's rigged term (still) running?
+  const st = await mayorFill(env, today); let m = st.mayor, rigged = false, impeached = false, term = null, dayNo = 0;
+  if (m && m.id === "tim") {
+    term = m.last; const done = await impDone(env, term);
+    if (done && done <= today) { m = null; impeached = done === today; }       // impeached: the perks end at once, today's ballot has no Timrek
+    else if (today < m.last) { rigged = true; const ts = await env.DB.prepare("SELECT v FROM mayor_meta WHERE k = ?").bind("ts:" + term).first(); dayNo = ts ? dayDiff(ts.v, today) : 0; }
+  }
+  return { st, m, rigged, impeached, term, dayNo };
+}
+async function mayorView(req, env, user) {
+  const today = nyDay(), z = await mayorState(env, today), m = z.m;
+  const out = {   // (how long Timrek stays is never sent to the page)
+    day: today, ends: Date.now() + secsToNyMidnight() * 1000,
+    mayor: m ? { id: m.id === "tim" ? "tim" : Number(m.id) } : null, impeached: z.impeached || undefined,
+    prev: z.st.info ? { day: z.st.info.day, win: z.st.info.win === "tim" ? "tim" : Number(z.st.info.win), tally: z.st.info.tally } : null,
+  };
+  if (z.rigged) {
+    out.election = { rigged: true, cands: ["tim", "tim", "tim", "tim", "tim"], tally: {}, mine: null };   // the "re-election": five Timreks on the ballot
+    if (z.dayNo >= IMP_OPEN) {
+      const h = await env.DB.prepare("SELECT hits FROM impeach WHERE term = ?").bind(z.term).first(), u = user ? await env.DB.prepare("SELECT n FROM impeach_user WHERE term = ? AND user_id = ? AND day = ?").bind(z.term, user.id, today).first() : null;
+      out.imp = { hits: h ? h.hits : 0, target: IMP_TARGET, left: user ? Math.max(0, IMP_PER_DAY - (u ? u.n : 0)) : null, perDay: IMP_PER_DAY };
+    }
+  } else {
+    const cands = mayorCands(today, z.impeached), mine = user ? await env.DB.prepare("SELECT cand FROM mayor_votes WHERE day = ? AND user_id = ?").bind(today, user.id).first() : null;
+    out.election = { cands: cands.map(c => c === "tim" ? "tim" : Number(c)), tally: await mayorTally(env, today, cands), mine: mine ? (mine.cand === "tim" ? "tim" : Number(mine.cand)) : null };
+  }
+  return json(req, env, out);
+}
+async function mayorVote(req, env, user) {
+  const b = await req.json().catch(() => ({})), c = String(b.cand), today = nyDay(), z = await mayorState(env, today);
+  if (z.rigged) return fail(req, env, 400, "Every candidate on the ballot is Timrek the Terrific. Your vote was counted. Probably.");
+  if (!mayorCands(today, z.impeached).includes(c)) return fail(req, env, 400, "That is not one of today’s candidates.");
+  await env.DB.prepare("INSERT OR REPLACE INTO mayor_votes (day, user_id, cand) VALUES (?, ?, ?)").bind(today, user.id, c).run();
+  return mayorView(req, env, user);
+}
+async function mayorImpeach(req, env, user) {   // one won impeachment fight = one signature. The fight itself runs in the page, so the server only limits how many count per player and day
+  const today = nyDay(), z = await mayorState(env, today);
+  if (!z.rigged || z.dayNo < IMP_OPEN) return fail(req, env, 400, "There is nothing to impeach right now.");
+  const u = await env.DB.prepare("SELECT n FROM impeach_user WHERE term = ? AND user_id = ? AND day = ?").bind(z.term, user.id, today).first();
+  if (u && u.n >= IMP_PER_DAY) return fail(req, env, 429, "You have used all " + IMP_PER_DAY + " of your signatures for today. Come back tomorrow.");
+  await env.DB.prepare("INSERT OR IGNORE INTO impeach (term, hits) VALUES (?, 0)").bind(z.term).run();
+  await env.DB.prepare("INSERT INTO impeach_user (term, user_id, day, n) VALUES (?, ?, ?, 1) ON CONFLICT (term, user_id, day) DO UPDATE SET n = n + 1").bind(z.term, user.id, today).run();
+  await env.DB.prepare("UPDATE impeach SET hits = hits + 1 WHERE term = ?").bind(z.term).run();
+  const h = await env.DB.prepare("SELECT hits FROM impeach WHERE term = ?").bind(z.term).first();
+  if (h.hits >= IMP_TARGET) await env.DB.prepare("UPDATE impeach SET done = ? WHERE term = ? AND done IS NULL").bind(today, z.term).run();
+  return mayorView(req, env, user);
+}
 async function dailyGet(req, env, user) {
   const r = await env.DB.prepare("SELECT day, total FROM daily WHERE user_id = ?").bind(user.id).first(), today = nyDay();
   return json(req, env, { day: today, claimed: !!r && r.day === today, total: r ? r.total : 0, next: secsToNyMidnight() });
@@ -1085,6 +1185,7 @@ export default {
       if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
+      if (path === "/mayor" && m === "GET") return mayorView(req, env, await authUser(req, env).catch(() => null));
       if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
       if (path === "/achwho" && m === "GET") return achWho(req, env, ctx, url);
       const avm = /^\/avatar\/(\d+)$/.exec(path);
@@ -1097,6 +1198,8 @@ export default {
 
       if (path === "/notices" && m === "GET") return noticesGet(req, env, url, user);
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
+      if (path === "/mayor/vote" && m === "POST") return mayorVote(req, env, user);
+      if (path === "/mayor/impeach" && m === "POST") return mayorImpeach(req, env, user);
       if (path === "/daily" && m === "GET") return dailyGet(req, env, user);
       if (path === "/daily" && m === "POST") return dailyClaim(req, env, user);
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);

@@ -419,3 +419,30 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 #buffs .bf.up{border-color:#ffc857aa}#buffs .bf.up u{background:var(--warn)}#buffs .bf.dn{border-color:#ff4d6daa}#buffs .bf.dn u{background:var(--bad)}
 #buffs .bf.ice{border-color:#6ec6ffcc;background:#6ec6ff22}
 .cmain #buffs{grid-column:1 / -1}
+/* mayor */
+html.grey{filter:grayscale(1)}
+#mayor-open.tyrant{color:#aaa}
+.mayorb{max-width:520px;width:calc(100vw - 24px);max-height:88vh;overflow:auto}
+#mayorbody,#mayorbody *{text-align:left}
+#mayorbody .mclosed{text-align:left}
+.mnow,.mcand{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--line,#8884);border-radius:10px;margin:8px 0}
+.mnow>div:last-child,.mcand>div:nth-child(2){flex:1;min-width:0}
+.mnow b,.mcand b{display:block}.mcand b{display:inline}
+.mnow small,.mnow em{display:block}.mcand em{font-size:.85em;opacity:.7}
+.mcand.mine{border-color:#3ddc97;box-shadow:0 0 0 1px #3ddc97 inset}
+.mnow.tyr,.mcand.tyr{border-color:#777;background:#7772}
+.mperks{margin:4px 0 0;padding-left:18px;font-size:.85em}
+.mbar{height:5px;background:#8883;border-radius:3px;margin-top:6px;overflow:hidden}.mbar i{display:block;height:100%;background:#4aa3ff}
+.mvote{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:.8em}
+.mclosed{padding:10px;border:1px dashed #777;border-radius:10px}
+
+/* Friends panel: on phones 100vh is taller than what you can see (the browser's address bar covers the top), which pushed the ✕ off screen. dvh = the visible height. */
+@supports (height:100dvh){
+.frp{height:min(640px,calc(100dvh - 90px))}
+.frp.z1{height:min(820px,calc(100dvh - 40px))}.frp.z2{height:calc(100dvh - 24px)}
+@media(max-width:700px){.frp{height:min(78dvh,640px)}.frp.z1,.frp.z2{height:calc(100dvh - 12px)}}
+}
+.frp .frh{flex:none;position:sticky;top:0}
+.frp #frx{min-width:48px;min-height:40px;font-size:18px}
+.mimp{padding:10px;border:1px dashed #777;border-radius:10px;margin:8px 0}.mimp.done{border-color:#3ddc97}
+.mvote2{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:.85em}

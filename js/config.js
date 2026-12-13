@@ -384,3 +384,41 @@ const TIPS = {
  progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
  events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever."
 };
+
+/* ---------- MAYORS ----------
+   The daily election (js/mayor.js, server in index.js) picks one of 5 callers. Each mayor gives a few SMALL perks, using the same effect keys as the Legacy tree (see FX_TEXT).
+   MAYORS[i] belongs to CALLERS[i], so keep the order. The text of each perk is made from FX_TEXT. To tune a mayor, change the numbers here (nothing on the server).
+   TIMREK is the rare evil one: slightly worse income, a connection that drains faster, rarer golden bagels, a tougher boss, and the game goes grey. His text is written by hand because the numbers are negative. */
+const MAYORS = [
+ {title:"Everything Bagel",fx:{gbf:0.15,gbd:2,lucky:0.2}},
+ {title:"Cut To The Beat",fx:{gl:0.03,spd:0.04,frzt:5}},
+ {title:"Owner's Orders",fx:{gl:0.04,achb:0.001,cost:-0.02}},
+ {title:"Lucky Roll",fx:{luck:0.1,rwd:0.25,crit:0.01}},
+ {title:"Time Lord",fx:{spd:0.05,frz:1,bt:2}},
+ {title:"Founder's Patience",fx:{drain:-0.05,heal:0.5,kept:0.05}},
+ {title:"Cat In The Heater",fx:{evw:0.005,wrath:-0.15,crit:0.01}},
+ {title:"The Afker",fx:{kept:0.08,drain:-0.04,dbn:5}},
+ {title:"Best Friends (Finley)",fx:{dbn:5,gl:0.02,cost:-0.02}},
+ {title:"Best Friends (Seabury)",fx:{drain:-0.06,heal:0.5,kept:0.05}},
+ {title:"Viking Raid",fx:{bhp:-0.05,brw:0.25,bt:2}},
+ {title:"Mirror Mirror",fx:{achb:0.001,luck:0.1,cps:0.03}},
+ {title:"Hello? Anyone?",fx:{cost:-0.04,gbd:2,dbn:5}},
+ {title:"Takes One To Know One",fx:{crit:0.02,frzt:5,luck:0.1}},
+ {title:"Aussie Frew",fx:{wrath:-0.2,gbf:0.1,bless:0.25}},
+ {title:"Shorts Demon",fx:{spd:0.04,frzt:5,crit:0.01}},
+ {title:"Candhorno Rising",fx:{frz:1,gbf:0.1,gl:0.02}},
+ {title:"Iced Tea Break",fx:{heal:0.5,drain:-0.04,cost:-0.02}},
+ {title:"The Bryce Situation",fx:{gl:0.03,lucky:0.25,bhp:-0.04}},
+ {title:"Dude He's Awesome",fx:{gl:0.04,achb:0.001,evw:0.005}},
+ {title:"DNDemon",fx:{luck:0.15,rwd:0.25,crit:0.01}},
+ {title:"Giraffe Guy",fx:{gbd:3,gbf:0.1,bt:2}},
+ {title:"Horse Defender",fx:{drain:-0.05,bhp:-0.05,heal:0.5}},
+ {title:"Serves His Country",fx:{cost:-0.04,dbn:5,kept:0.05}},
+ {title:"Placeholder Party",fx:{gl:0.02,luck:0.1,crit:0.01}},
+ {title:"GG",fx:{medb:0.001,gl:0.02,brw:0.25}}
+];
+const TIMREK = {title:"Rigged Election", slogan:"The votes were counted. Twice.", fx:{gl:-.1,drain:.1,gbf:-.25,bhp:.15},
+  // on the ballot he is "Timrek the Terrific" and promises nonsense; in office he is "Timrek the Terrible" and these (real) lines apply
+  promises:["A free bagel for everyone*","The call will never drop**","Absolutely no rigging whatsoever","*terms apply  **until it does"],
+  lines:["-10% to ALL income (taxes)","Connection drains 10% faster (budget cuts)","Golden bagels appear 25% less often (confiscated)","Timrek has 15% more health (re-election fund)","Everything is… grey (mandatory)"]};
+let MAYOR_FX = {};   // the perks of today's mayor (set by js/mayor.js); fx() adds them to the Legacy tree
