@@ -36,6 +36,7 @@ function newSave(){ return {
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
   cw:0,   // friend challenges won (the server counts too)
   gs:0,   // daily gifts sent to friends (the server counts too)
+  sc:0,   // suspicious clicks (autoclicker-like), left out of friend challenges
   dmv:0,  // which 100/200/300-day cutscenes you have seen (bit per level), so they can be skipped next time
   dc:0,   // daily bonus days claimed (kept in step with the server's count)
   hp:0, lk:0,   // pressed Pause once, used Lurk Mode once (for two little achievements)
@@ -103,7 +104,7 @@ const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
 let lastIn = Date.now();                                                 // last real tap / key / scroll anywhere on the page: play time stops counting after IDLE_PLAY_MS without one (asleep or away with the tab open)
-["pointerdown","keydown","touchstart","wheel"].forEach(ev => addEventListener(ev, () => { lastIn = Date.now(); }, {passive:true, capture:true}));
+["pointerdown","keydown","touchstart","wheel"].forEach(ev => addEventListener(ev, e => { if (e.target && e.target.closest && e.target.closest("#hey")) return; lastIn = Date.now(); }, {passive:true, capture:true}));   // (clicks on the big button count only when heyClick judges them human, so an autoclicker can not keep play time running)
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
 const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
 const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigames beaten
@@ -243,10 +244,13 @@ const botDet = BotCheck.create({coarse: (() => { const t0 = Date.now(); let a = 
 function botCheck(e){          // returns "ok" | "ignore" | "warn" | "bot" (plus .first on the warning that starts a run)
   return botDet.click({t: e.timeStamp, trusted: e.isTrusted, detail: e.detail});
 }
+let runT0 = 0, lastClickT = -1e9;                          // start of the current unbroken streak of clicks (no pause over 1 s)
 let cw = [];                                                   // timestamps of recent clicks (for the best-in-10-seconds counter)
 function heyClick(e){
   const bc = botCheck(e), v = bc.v; if (v === "ignore") return;
-  const g = clickV();
+  const g = clickV(); const nt = e.timeStamp; if (nt - lastClickT > 1000) runT0 = nt; lastClickT = nt;
+  const clean = v === "ok" && nt - runT0 < CH_MARATHON_MS;   // clicks that look suspicious (flagged run, or 3+ minutes of clicking with no pause at all) still earn, but do not count for friend challenges or keep play time running
+  if (clean) lastIn = Date.now(); else if (v !== "bot") S.sc = (S.sc || 0) + 1;
   if (v === "bot") {                                    // caught: REMOVE commitment instead
     S.bots++; const loss = Math.min(S.commit, g*3 + S.commit*.003); S.commit -= loss; fl(e,"-"+nf(loss),"var(--bad)");
     if (botN++ % 6 === 0) { const l = BOT_LINES[Math.random()*BOT_LINES.length|0]; say(l,"🤖"); toast(l); }

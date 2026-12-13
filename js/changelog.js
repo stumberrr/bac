@@ -9,6 +9,7 @@ const CHANGELOG = [
   "📊 The Achievements page has an Order menu: by category, most common first, or rarest first. Every tier of a line is its own row.",
   "🍩 Fruit Loops Crush: the call time ran out far too fast, so you now start with 40 seconds instead of 22, every cleared loop gives more time back, and you can hold up to 45 seconds. You can also swipe a loop toward its neighbour to swap (two taps still work), and animations are quicker. Medals are now 2,500 / 5,000 / 8,000 / 12,000.",
   "⏱ Active time now pauses after 10 minutes with no tap or key, so leaving the tab open overnight no longer adds hours. The old play-time check (time that counted while the call clock was not running) ran again for everyone, so anyone it missed gets corrected on their next load.",
+  "👆 Clicks that look like an autoclicker (a flagged run, or 3+ minutes of clicking with no pause at all) no longer count toward friend challenges, and they no longer keep Active time running. Normal clicking is unaffected.",
   "Achievement tooltips no longer say every achievement gives +1%."]},
  {n:41, v:"0.41", date:"Dec 13, 2026", title:"Easier Platinum medals in the arcade", items:[
   "🐦 Two Birds is much gentler: bigger gaps, softer flaps, slower pipes. Medals are now 60 / 150 / 300 / 500.",

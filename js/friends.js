@@ -216,7 +216,7 @@ async function claimGifts(b) {
 }
 
 /* ---------- friend challenges: 24 hours, whoever GAINS more wins (so being far ahead is no head start). Just for fun: a win record and achievements. ---------- */
-const CHS = { clicks: { ic: "👆", nm: "Hey, look clicks", val: () => S.clicks, fmt: v => nf(Math.floor(v)) }, play: { ic: "⏱", nm: "Active time", val: () => S.play, fmt: v => clock(v) } };
+const CHS = { clicks: { ic: "👆", nm: "Hey, look clicks", val: () => S.clicks - (S.sc || 0), fmt: v => nf(Math.floor(v)) }, play: { ic: "⏱", nm: "Active time", val: () => S.play, fmt: v => clock(v) } };
 const chKey = id => "bac-ch-" + id, chLoad = id => { try { return JSON.parse(LS.get(chKey(id)) || "{}"); } catch (e) { return {}; } }, chSave = (id, o) => { try { localStorage.setItem(chKey(id), JSON.stringify(o)); } catch (e) {} };
 const chLeft = c => { const s = Math.max(0, Math.floor((c.end - Date.now()) / 1000)), h = Math.floor(s / 3600); return h ? h + "h " + Math.floor(s % 3600 / 60) + "m" : Math.max(1, Math.floor(s / 60)) + "m"; };
 function chUpdate(list, wins) {

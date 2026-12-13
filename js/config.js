@@ -27,6 +27,7 @@ const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
 const LURK_MULT = .25;           // Lurk Mode earns this fraction of normal income (the price of a call with no risk)
+const CH_MARATHON_MS = 3*60*1000;   // clicking this long with no pause over 1 second stops counting for friend challenges until you pause
 const IDLE_PLAY_MS = 10*60*1000;   // "Active time" stops counting after this long with no tap, key or scroll (so leaving the tab open overnight does not add hours)
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
 const DRAIN_BASE = 0.2;          // stability lost per second at the very start of a call (one Hey, look! every 25 s holds it)...
