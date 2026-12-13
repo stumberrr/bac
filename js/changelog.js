@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:38, v:"0.38", date:"Dec 12, 2026", title:"What’s new opens after an update", items:[
+  "After an update, the What’s new window now opens by itself the first time you play (once the call is quiet), so you can see what changed without hunting for the button."]},
  {n:37, v:"0.37", date:"Dec 12, 2026", title:"Faster update notice", items:[
   "The “new version is out” banner now checks every minute (and when you come back to the tab), so it shows up soon after an update is published."]},
  {n:36, v:"0.36", date:"Dec 12, 2026", title:"Platinum medals give permanent income", items:[
@@ -138,6 +140,13 @@ function show() {
   seen = top; ls.set(top); badge();                      // the NEW tags stay for this viewing, the badge goes away
 }
 btn.onclick = () => { const mm = $("more"); if (mm) mm.classList.remove("open"); show(); };
+/* The first time you are on the game after an update (for example right after pressing the "new version" banner), the What's new window opens by itself once, as soon as nothing else is going on. */
+let wantNews = seen < top;
+setInterval(() => {
+  if (!wantNews || document.hidden || m.classList.contains("show")) return;
+  if (cutOn || ended || pickOpen || mgOpen || boss || catchC || ev || document.querySelector(".modal.show, .frp.show")) return;
+  wantNews = false; show();
+}, 2500);
 $("newsx").onclick = () => m.classList.remove("show"); m.onclick = e => { if (e.target === m) m.classList.remove("show"); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && m.classList.contains("show")) m.classList.remove("show"); });
 badge();
