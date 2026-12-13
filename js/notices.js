@@ -53,30 +53,41 @@ async function admin() {
   try {
     const j = await call("/me"); if (!(j.user && j.user.admin)) return;
     const b = document.createElement("button"); b.id = "adm-open"; b.textContent = "🛠 Admin"; $("morelist").appendChild(b); b.onclick = openAdmin;
+    adminOn = true; pending(); setInterval(() => { if (!document.hidden) pending(); }, 5 * 60 * 1000);
   } catch (e) { adminChecked = false; }
 }
+/* the red number: suggestions nobody has dealt with yet (not hidden, and no Fixed / Added / Seen / Decline / reply sent) */
+let adminOn = false;
+async function pending() {
+  if (!adminOn) return;
+  try {
+    const j = await call("/admin/suggestions"), n = j.suggestions.filter(x => !x.sent.length).length, b = $("adm-open"); if (!b) return;
+    b.textContent = n ? `🛠 Admin · ${n} new` : "🛠 Admin"; b.classList.toggle("hasnew", n > 0); $("more-btn").classList.toggle("hasadm", n > 0);
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pending(); });
 setTimeout(admin, 3000);
 const am = document.createElement("div"); am.className = "modal"; am.id = "admm";
 am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent. <b>Hide</b> removes a suggestion from this list and tells the player nothing.</p><label class="chk small"><input type="checkbox" id="admh"> Show hidden</label><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admx">Close</button></div></div>';
-document.body.appendChild(am); $("admx").onclick = () => am.classList.remove("show"); $("admh").onchange = openAdmin; am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
+document.body.appendChild(am); $("admx").onclick = () => { am.classList.remove("show"); pending(); }; $("admh").onchange = openAdmin; am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
 async function openAdmin() {
   am.classList.add("show"); const L = $("adml"); L.textContent = "Loading…";
   try {
     const j = await call("/admin/suggestions" + ($("admh").checked ? "?hidden=1" : ""));
-    L.innerHTML = j.suggestions.map(s => `<div class="admr" data-s="${s.id}"><div class="small"><b>#${s.id}</b> · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div><div class="admt">${esc(s.text)}</div><div class="mrow" style="justify-content:flex-start">${["fixed", "added", "thanks", "declined"].map(k => `<button data-k="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<button data-k="custom">${s.sent.includes("custom") ? "✔ " : ""}Reply…</button><button data-k="hide">${s.hidden ? "Unhide" : "Hide"}</button></div></div>`).join("") || "No suggestions yet.";
+    L.innerHTML = j.suggestions.map(s => `<div class="admr" data-s="${s.id}"><div class="small">${s.sent.length ? "" : '<span class="admnew">NEW</span> '}<b>#${s.id}</b> · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div><div class="admt">${esc(s.text)}</div><div class="mrow" style="justify-content:flex-start">${["fixed", "added", "thanks", "declined"].map(k => `<button data-k="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<button data-k="custom">${s.sent.includes("custom") ? "✔ " : ""}Reply…</button><button data-k="hide">${s.hidden ? "Unhide" : "Hide"}</button></div></div>`).join("") || "No suggestions yet.";
   } catch (e) { L.textContent = "Couldn’t load: " + e.message; }
 }
 $("adml").onclick = async e => {
   const bt = e.target.closest("button[data-k]"); if (!bt) return; const row = bt.closest("[data-s]"), id = +row.dataset.s, k = bt.dataset.k; let note = "";
   if (k === "hide") {
     bt.disabled = true; const un = bt.textContent === "Unhide";
-    try { await call("/admin/hide", { method: "POST", body: JSON.stringify({ suggestion: id, hidden: !un }) }); if ($("admh").checked) bt.textContent = un ? "Hide" : "Unhide"; else row.remove(); bt.disabled = false; }
+    try { await call("/admin/hide", { method: "POST", body: JSON.stringify({ suggestion: id, hidden: !un }) }); if ($("admh").checked) bt.textContent = un ? "Hide" : "Unhide"; else row.remove(); bt.disabled = false; pending(); }
     catch (er) { bt.textContent = "⚠ " + er.message; bt.disabled = false; }
     return;
   }
   if (k === "custom") { note = (prompt("Reply to show this player (they see it with their suggestion quoted):") || "").trim(); if (!note) return; }
   bt.disabled = true;
-  try { const r = await call("/admin/notice", { method: "POST", body: JSON.stringify({ suggestion: id, status: k, note }) }); bt.textContent = (r.already ? "✔ already sent" : "✔ sent"); }
+  try { const r = await call("/admin/notice", { method: "POST", body: JSON.stringify({ suggestion: id, status: k, note }) }); bt.textContent = (r.already ? "✔ already sent" : "✔ sent"); row.querySelector(".admnew") && row.querySelector(".admnew").remove(); pending(); }
   catch (er) { bt.textContent = "⚠ " + er.message; bt.disabled = false; }
 };
 })();

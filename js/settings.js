@@ -7,7 +7,6 @@
 const m = $("setm"), open = () => { Aud.setVol(); paint(); m.classList.add("show"); }, close = () => m.classList.remove("show");
 $("vmb").onclick = open; $("vmx").onclick = close; m.onclick = e => { if (e.target === m) close(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && m.classList.contains("show")) close(); });
-$("lurk-pct").textContent = Math.round(LURK_MULT*100) + "%";
 
 /* ---------- the plain on/off settings ---------- */
 $("set-pause").onchange = e => { SET.pauseHidden = e.target.checked; saveSet(); lastTick = Date.now(); };
@@ -37,7 +36,7 @@ function lurkBusy() {      // what stops you turning it on
 function setLurk(on) {
   if (on) { const why = lurkBusy(); if (why) { toast("🌙 " + why); return; } document.querySelectorAll(".gold").forEach(g => g.remove()); }
   SET.lurk = on; saveSet(); lastAct = Date.now(); recompute && recompute();
-  toast(on ? `🌙 Lurk Mode on. The call is on hold. No passive income, and clicks earn ${Math.round(LURK_MULT*100)}%.` : "🌙 Lurk Mode off. The call is live again!");
+  toast(on ? `🌙 Lurk Mode on. The call is on hold. No passive income, and clicks are worth less.` : "🌙 Lurk Mode off. The call is live again!");
   paint(); ui();
 }
 $("set-lurk").onclick = () => setLurk(!SET.lurk);

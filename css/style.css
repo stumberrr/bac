@@ -353,3 +353,8 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 .tb{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 @media(max-width:700px){.th{padding-top:calc(10px + env(safe-area-inset-top,0px))}}
 .frp{padding-top:env(safe-area-inset-top,0px)}.modal{padding-top:max(20px,env(safe-area-inset-top,0px));padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
+
+/* admin: a red dot on the ⋯ button and a "N new" tag when suggestions are waiting for an answer */
+#more-btn.hasadm::after{content:"";position:absolute;top:3px;right:3px;width:10px;height:10px;border-radius:50%;background:#ff4d6d}
+#adm-open.hasnew{color:#ff4d6d;font-weight:700}
+.admnew{display:inline-block;background:#ff4d6d;color:#fff;font-size:.7rem;font-weight:700;padding:1px 6px;border-radius:8px;margin-right:4px}
