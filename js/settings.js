@@ -36,14 +36,19 @@ function lurkBusy() {      // what stops you turning it on
 function setLurk(on) {
   if (on) { const why = lurkBusy(); if (why) { toast("🌙 " + why); return; } document.querySelectorAll(".gold").forEach(g => g.remove()); }
   SET.lurk = on; if (on) S.lk = 1; saveSet(); lastAct = Date.now(); recompute && recompute();
-  toast(on ? `🌙 Lurk Mode on. The call is on hold. No passive income, and clicks are worth less.` : "🌙 Lurk Mode off. The call is live again!");
+  toast(on ? `🌙 Lurk Mode on. The call is on hold. You earn a quarter of normal income while you are around (it pauses after 10 minutes with no tap or click).` : "🌙 Lurk Mode off. The call is live again!");
   paint(); ui();
 }
 $("set-lurk").onclick = () => setLurk(!SET.lurk);
+function lurkBanner() {   // shows how long the trickle of income keeps going without you touching anything
+  if (!SET.lurk) return; const left = IDLE_PLAY_MS - (Date.now() - lastIn), m = Math.floor(left / 60000), sec = Math.floor(left % 60000 / 1000);
+  banner.textContent = left > 0 ? `🌙 Lurk Mode · income pauses in ${m}:${String(sec).padStart(2, "0")} unless you tap or click (tap to change)` : `🌙 Lurk Mode · income paused: tap or click anything to start it again`;
+}
+setInterval(lurkBanner, 1000);
 function paint() {
   $("set-pause").checked = !!SET.pauseHidden; $("set-cc").checked = !!SET.cc;
   $("set-lurk").textContent = SET.lurk ? "Turn off Lurk Mode" : "Turn on Lurk Mode";
-  banner.hidden = !SET.lurk; banner.textContent = `🌙 Lurk Mode · call on hold · no passive income (tap to change)`;
+  banner.hidden = !SET.lurk; lurkBanner();
   $("av").classList.toggle("lurk", !!SET.lurk);
 }
 paint();

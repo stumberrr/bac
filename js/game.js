@@ -368,8 +368,9 @@ function tick(){
   if (paused || (document.hidden && SET.pauseHidden)) { lastAct += dt*1e3; return; }   // paused by the player, or the tab is in the background (setting)
   if (cutOn || ended || pickOpen || document.querySelector("#ntcm.show, #newsm.show, #dailym.show")) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused (also while a suggestion notice, What's new or the daily bonus box is open, so clicking through them can never cost you the call)
   if (SET.lurk) {                                                       // LURK MODE: the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames.
-    lastAct = now;                                                      // clicking and buying still work, clicks earn LURK_MULT of normal, passive income is zero, and it never counts toward "Hands Off"
-    specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
+    lastAct = now;                                                      // clicking and buying still work, and it never counts toward "Hands Off". Income is LURK_MULT of normal.
+    if (now - lastIn < IDLE_PLAY_MS) { pay(cps()*dt); creditCallers(dt); }   // passive income keeps trickling in, but ONLY while you are around (a tap, click or key in the last 10 minutes): leave it overnight and it stops
+    specials(now); Aud.auto(); checkAch(); ui();
     if (now - lastSave > 5e3) { lastSave = now; save(); } return;
   }
   if (!document.hidden) S.runRT = (S.runRT || 0) + dt;               // the real time this call has been running (not gated on input): the Fast Forward achievements use this one

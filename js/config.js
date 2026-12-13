@@ -43,9 +43,9 @@ const MG_DRAIN_MULT = 0.2;       // while a minigame is open the connection drai
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
-const PASSIVE_BOOST = 2.6;        // every caller earns this much more than it used to (Dec 2026 rebalance: clicking got much weaker, idle income stronger)
-const CLICK_CAP_BASE = 0.03, CLICK_CAP_HEADSET = 0.008, CLICK_CAP_NODE = 0.4;   // ONE Hey, look! can never pay more than (3% + 0.8% per headset) x (1 + 40% for every +100% of Legacy click bonus) of your income per second
-const CLICK_NODE_INCOME = 0.15; // every +100% of Legacy "Hey, look! stronger" also gives +15% income to everything, and every headset +8% (veterans put their points and coins there, so they keep their value)
+const PASSIVE_BOOST = 3;        // every caller earns this much more than it used to (Dec 2026 rebalance: clicking got much weaker, idle income stronger)
+const CLICK_CAP_BASE = 0.03, CLICK_CAP_HEADSET = 0.008, CLICK_CAP_NODE = 0.5;   // ONE Hey, look! can never pay more than (3% + 0.8% per headset) x (1 + 40% for every +100% of Legacy click bonus) of your income per second
+const CLICK_NODE_INCOME = 0.35; // every +100% of Legacy "Hey, look! stronger" also gives +15% income to everything, and every headset +8% (veterans put their points and coins there, so they keep their value)
 const CLICK_HEADSET_INCOME = 0.08;
 const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
 const BOSS_HP_MAX = 120;         // Timrek never needs more clicks than this, so late fights stay beatable by hand

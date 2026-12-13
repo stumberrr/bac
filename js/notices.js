@@ -30,11 +30,19 @@ function next() {
   $("ntce").textContent = ICON[n.kind] || "💬";
   $("ntch").textContent = n.kind === "fixed" ? "Your report was fixed!" : n.kind === "added" ? "Your idea was added!" : n.kind === "thanks" ? "We saw your suggestion" : n.kind === "declined" ? "About your suggestion" : "A reply to your suggestion";
   $("ntcq").innerHTML = n.quote ? "“" + esc(n.quote) + "”" : ""; $("ntcq").style.display = n.quote ? "" : "none";
-  $("ntcp").textContent = n.msg; $("ntcn").textContent = n.sug ? "Suggestion #" + n.sug : "";
+  $("ntcp").textContent = n.msg; $("ntcn").textContent = (n.sug ? "Suggestion #" + n.sug : "") + (thanks(n) ? " · 🎁 Thank-you gift: " + (n.kind === "added" ? "an hour" : "half an hour") + " of income when you press OK" : "");
   nm.classList.add("show");
 }
+/* A thank-you for a good idea (an hour of income) or a bug report (half an hour): paid once per notice when the player presses OK, and remembered in the save so the same notice can never pay twice. */
+const thanks = n => n && n.sug && (n.kind === "added" || n.kind === "fixed") && typeof pay === "function";
+function giveThanks(n) {
+  if (!thanks(n)) return; S.nrw = Array.isArray(S.nrw) ? S.nrw : []; if (S.nrw.includes(n.id)) return;
+  S.nrw.push(n.id); if (S.nrw.length > 300) S.nrw.shift();
+  const g = Math.max(1000, cps() * (n.kind === "added" ? 3600 : 1800)); pay(g); save();
+  toast("🎁 Thank you! +" + nf(g) + " commitment for your " + (n.kind === "added" ? "idea" : "bug report") + ".");
+}
 $("ntcok").onclick = () => {
-  const n = showing; showing = null; nm.classList.remove("show");
+  const n = showing; showing = null; nm.classList.remove("show"); giveThanks(n);
   if (n) call("/notices/seen", { method: "POST", body: JSON.stringify({ ids: [n.id] }) }).catch(() => {});
   setTimeout(next, 300);
 };

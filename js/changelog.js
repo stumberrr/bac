@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:49, v:"0.49", date:"Dec 13, 2026", title:"Rebalance fix for click builds, Lurk Mode income and bagels over the Friends panel", items:[
+  "⚖️ Rebalance, round two: callers earn more (about 15% more than the last version) and Legacy \u201CHey, look! stronger\u201D nodes give a lot more income, so players who built around clicking are back to about the income they had before the first rebalance. Hey, look! can also pay more with a big click build.",
+  "🌙 Lurk Mode now keeps a trickle of income (a quarter of normal) coming in while you are around. It pauses after 10 minutes with no tap or click, so it can't be left on overnight, and the banner counts down (suggested by Horsey2800).",
+  "🎁 When an idea of yours is added you now get a thank-you gift of an hour of income, and half an hour when a bug you reported is fixed (suggested by Horsey2800).",
+  "🥯 Bagels now appear in front of the Friends panel instead of hiding behind it."]},
  {n:48, v:"0.48", date:"Dec 13, 2026", title:"Chess, Tic-Tac-Teleport, effect timers and automatic updates", items:[
   "♟️ New friend game: Chess! The whole game: castling, en passant, promotion, check, checkmate and draws.",
   "🌀 Tic-Tac-Toe is now Tic-Tac-Teleport: nine tic-tac-toe boards in one. The square you play in sends your friend to that board. Win boards to win the game. If nobody gets three boards in a row, whoever has the most boards wins, so it never ends in a tie. (Tic-Tac-Toe games you already started can still be finished.)",
