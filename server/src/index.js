@@ -101,6 +101,8 @@ function ensureSchema(env) {
       env.DB.prepare("INSERT OR IGNORE INTO identities (user_id, provider, sub, created) SELECT id, 'discord', id, created FROM users"),
     ]);
     await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users (discord_id)").run();
+    const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
+    if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
     await seedNotices(env);
   })().catch(e => { schemaReady = null; throw e; });
   return schemaReady;
@@ -112,7 +114,7 @@ function ensureSchema(env) {
    `need` is the game feature level the player's page must have (FEATURE in config.js) before the notice shows, so a notice for
    something that is not live yet waits until the page they load actually has it. Admins create notices from the in-game
    🛠 Admin panel (POST /admin/notice); the ones below were written for suggestions that were answered before the system existed. */
-const NOTICE_KINDS = { fixed: "Fixed", added: "Added", thanks: "Seen", custom: "Reply" };
+const NOTICE_KINDS = { fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Declined", custom: "Reply" };
 const SEEDS = [   // [suggestion id, who sent it (user id, "" = anyone), text must contain, kind, feature level, message]
   [14, "724707771190214756", "", "fixed", 3, "The warning always shows now. Every time the game thinks you might be using an autoclicker you get a warning and some free clicks first, and nobody loses commitment without seeing it."],
   [13, "724707771190214756", "", "fixed", 3, "The autoclicker detection was rewritten. Fast clicking, drag clicking, trackpads and phones are no longer flagged. It only reacts to things no human can do, like perfect robot timing."],
@@ -135,10 +137,18 @@ async function noticesSeen(req, env, user) {
   if (ids.length) await env.DB.prepare(`UPDATE notices SET seen = 1 WHERE user_id = ? AND id IN (${ids.map(() => "?").join(",")})`).bind(user.id, ...ids).run();
   return json(req, env, { ok: true });
 }
-async function adminSuggestions(req, env, user) {
+async function adminSuggestions(req, env, user, url) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
-  const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s ORDER BY s.id DESC LIMIT 60").all();
-  return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, sent: r.sent ? r.sent.split(",") : [] })) });
+  const all = url.searchParams.get("hidden") === "1";
+  const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, s.hidden, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s " + (all ? "" : "WHERE s.hidden = 0 ") + "ORDER BY s.id DESC LIMIT 60").all();
+  return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, sent: r.sent ? r.sent.split(",") : [] })) });
+}
+async function adminHide(req, env, user) {      // hide (or unhide) a suggestion from the admin list. The player is told nothing.
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  const b = await req.json().catch(() => ({})), id = parseInt(b.suggestion, 10);
+  if (!id) return fail(req, env, 400, "Need a suggestion number.");
+  await env.DB.prepare("UPDATE suggestions SET hidden = ? WHERE id = ?").bind(b.hidden === false ? 0 : 1, id).run();
+  return json(req, env, { ok: true });
 }
 async function adminNotice(req, env, user) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
@@ -148,7 +158,7 @@ async function adminNotice(req, env, user) {
   if (!sg || !sg.user_id) return fail(req, env, 404, "No suggestion with that number.");
   const note = String(b.note || "").replace(/\r/g, "").trim().slice(0, 500);
   if (kind === "custom" && !note) return fail(req, env, 400, "Write the reply first.");
-  const msg = note || { fixed: "This has been fixed. Thank you for reporting it!", added: "This has been added to the game. Thank you for the idea!", thanks: "We read this and it’s on the list. Thank you!" }[kind];
+  const msg = note || { fixed: "This has been fixed. Thank you for reporting it!", added: "This has been added to the game. Thank you for the idea!", thanks: "We read this and it’s on the list. Thank you!", declined: "We read this, and it isn’t something we’re going to add right now. Thank you for taking the time to send it!" }[kind];
   const r = await env.DB.prepare("INSERT OR IGNORE INTO notices (user_id, sug_id, kind, quote, msg, need, created) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(sg.user_id, id, kind, sg.text.slice(0, 300), msg, Date.now()).run();
   return json(req, env, { ok: true, sent: !!(r.meta && r.meta.changes), already: !(r.meta && r.meta.changes) });
 }
@@ -892,8 +902,9 @@ export default {
 
       if (path === "/notices" && m === "GET") return noticesGet(req, env, url, user);
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
-      if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user);
+      if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
+      if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
       if (path === "/friends/state" && m === "GET") return friendsState(req, env, url, user);
       if (path === "/friends/search" && m === "GET") return friendSearch(req, env, url, user);
       if (path === "/friends/board" && m === "GET") return friendsBoard(req, env, url, user);

@@ -15,7 +15,7 @@ const call = async (path, opt) => {
   const r = await fetch(API + path, Object.assign({ headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" } }, opt)), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "error"); return j;
 };
-const ICON = { fixed: "🔧", added: "🎉", thanks: "👀", custom: "💬" };
+const ICON = { fixed: "🔧", added: "🎉", thanks: "👀", declined: "💬", custom: "💬" };
 /* ---------- the pop-up players see ---------- */
 const nm = document.createElement("div"); nm.className = "modal"; nm.id = "ntcm"; nm.style.zIndex = 170;
 nm.innerHTML = '<div class="box ntcb"><div id="ntce" style="font-size:42px"></div><h2 id="ntch"></h2><blockquote id="ntcq" class="ntcq"></blockquote><p id="ntcp"></p><div class="small" id="ntcn"></div><div class="mrow" style="justify-content:center"><button class="big" id="ntcok">OK</button></div></div>';
@@ -27,7 +27,7 @@ function next() {
   if (document.querySelector(".modal.show")) return;               // and for other pop-ups
   const n = showing = queue.shift();
   $("ntce").textContent = ICON[n.kind] || "💬";
-  $("ntch").textContent = n.kind === "fixed" ? "Your report was fixed!" : n.kind === "added" ? "Your idea was added!" : n.kind === "thanks" ? "We saw your suggestion" : "A reply to your suggestion";
+  $("ntch").textContent = n.kind === "fixed" ? "Your report was fixed!" : n.kind === "added" ? "Your idea was added!" : n.kind === "thanks" ? "We saw your suggestion" : n.kind === "declined" ? "About your suggestion" : "A reply to your suggestion";
   $("ntcq").innerHTML = n.quote ? "“" + esc(n.quote) + "”" : ""; $("ntcq").style.display = n.quote ? "" : "none";
   $("ntcp").textContent = n.msg; $("ntcn").textContent = n.sug ? "Suggestion #" + n.sug : "";
   nm.classList.add("show");
@@ -57,17 +57,23 @@ async function admin() {
 }
 setTimeout(admin, 3000);
 const am = document.createElement("div"); am.className = "modal"; am.id = "admm";
-am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent.</p><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admx">Close</button></div></div>';
-document.body.appendChild(am); $("admx").onclick = () => am.classList.remove("show"); am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
+am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent. <b>Hide</b> removes a suggestion from this list and tells the player nothing.</p><label class="chk small"><input type="checkbox" id="admh"> Show hidden</label><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admx">Close</button></div></div>';
+document.body.appendChild(am); $("admx").onclick = () => am.classList.remove("show"); $("admh").onchange = openAdmin; am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
 async function openAdmin() {
   am.classList.add("show"); const L = $("adml"); L.textContent = "Loading…";
   try {
-    const j = await call("/admin/suggestions");
-    L.innerHTML = j.suggestions.map(s => `<div class="admr" data-s="${s.id}"><div class="small"><b>#${s.id}</b> · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div><div class="admt">${esc(s.text)}</div><div class="mrow" style="justify-content:flex-start">${["fixed", "added", "thanks"].map(k => `<button data-k="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen" }[k]}</button>`).join("")}<button data-k="custom">Reply…</button></div></div>`).join("") || "No suggestions yet.";
+    const j = await call("/admin/suggestions" + ($("admh").checked ? "?hidden=1" : ""));
+    L.innerHTML = j.suggestions.map(s => `<div class="admr" data-s="${s.id}"><div class="small"><b>#${s.id}</b> · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div><div class="admt">${esc(s.text)}</div><div class="mrow" style="justify-content:flex-start">${["fixed", "added", "thanks", "declined"].map(k => `<button data-k="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<button data-k="custom">Reply…</button><button data-k="hide">${s.hidden ? "Unhide" : "Hide"}</button></div></div>`).join("") || "No suggestions yet.";
   } catch (e) { L.textContent = "Couldn’t load: " + e.message; }
 }
 $("adml").onclick = async e => {
   const bt = e.target.closest("button[data-k]"); if (!bt) return; const row = bt.closest("[data-s]"), id = +row.dataset.s, k = bt.dataset.k; let note = "";
+  if (k === "hide") {
+    bt.disabled = true; const un = bt.textContent === "Unhide";
+    try { await call("/admin/hide", { method: "POST", body: JSON.stringify({ suggestion: id, hidden: !un }) }); if ($("admh").checked) bt.textContent = un ? "Hide" : "Unhide"; else row.remove(); bt.disabled = false; }
+    catch (er) { bt.textContent = "⚠ " + er.message; bt.disabled = false; }
+    return;
+  }
   if (k === "custom") { note = (prompt("Reply to show this player (they see it with their suggestion quoted):") || "").trim(); if (!note) return; }
   bt.disabled = true;
   try { const r = await call("/admin/notice", { method: "POST", body: JSON.stringify({ suggestion: id, status: k, note }) }); bt.textContent = (r.already ? "✔ already sent" : "✔ sent"); }
