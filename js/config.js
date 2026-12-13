@@ -43,6 +43,10 @@ const MG_DRAIN_MULT = 0.2;       // while a minigame is open the connection drai
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)
 const CLICK_HEAL = 5;            // stability gained by each "Hey, look!" (this is how you keep the call alive)
 const COST_GROWTH = 1.15;        // every caller you buy makes the next one 15% pricier
+const PASSIVE_BOOST = 2.2;        // every caller earns this much more than it used to (Dec 2026 rebalance: clicking got much weaker, idle income stronger)
+const CLICK_CAP_BASE = 0.02, CLICK_CAP_HEADSET = 0.005, CLICK_CAP_NODE = 0.01;   // ONE Hey, look! can never pay more than (2% + 0.5% per headset) x (1 + 1% for every +100% of Legacy click bonus) of your income per second
+const CLICK_NODE_INCOME = 0.15; // every +100% of Legacy "Hey, look! stronger" also gives +15% income to everything, and every headset +8% (veterans put their points and coins there, so they keep their value)
+const CLICK_HEADSET_INCOME = 0.08;
 const CLICK_SHARE = 0.03;        // each "Hey, look!" also pays this share of your income per second (3% = about 1.5 seconds of income)
 const BOSS_HP_MAX = 120;         // Timrek never needs more clicks than this, so late fights stay beatable by hand
 const BLESSED_CHANCE = 0.07;     // chance that a counterfeit (red) bagel is secretly BLESSED: looks identical, hugely good
@@ -108,7 +112,7 @@ while (COSTS.length < CALLERS.length) { COSTS.push(COSTS[COSTS.length-1]*14.5); 
    Every caller gets 5 "x2" upgrades. They appear when you own this many of that caller: */
 const UPGRADE_NEED = [1,5,25,50,100];
 const UPGRADE_COST_MULT = [10,50,500,5e3,5e4];           // x the caller's base cost
-const CLICK_UPGRADES = [["Cracked Headset",0],["Gaming Headset",50],["Studio Mic",200],["Noise-Cancelling Cans",1e3],["Hey, Look Megaphone",5e3],["The Golden Headset",2e4]]; // [name, clicks needed to unlock] doubles Hey, look!
+const CLICK_UPGRADES = [["Cracked Headset",0],["Gaming Headset",25],["Studio Mic",100],["Noise-Cancelling Cans",400],["Hey, Look Megaphone",1500],["The Golden Headset",5000]]; // [name, clicks needed to unlock] doubles Hey, look!
 const TIME_UPGRADES  = [["Faster Clock",1],["Overclocked Timer",10],["Fast-Forward Button",40],["Time Warp Drive",100],["Hourglass Heist",250]];  // [name, best call days needed] +20% call speed each
 const AUTO_UP_NAMES  = ["Rookie","Regular","Veteran","Master","Legend"];  // used for callers without their own "up" list
 
@@ -266,7 +270,7 @@ const FX_TEXT = {
  spd:v=>`Call time passes ${Math.round(v*100)}% faster`,
  drain:v=>`Connection drains ${Math.round(-v*100)}% slower`, heal:v=>`Hey, look! restores ${v} extra stability`,
  revive:()=>`Once per call, a dropped connection revives at 50% instead of ending the call`,
- cps:v=>`+${Math.round(v*100)}% commitment from all callers`, click:v=>`Hey, look! is ${Math.round(v*100)}% stronger`,
+ cps:v=>`+${Math.round(v*100)}% commitment from all callers`, click:v=>`Hey, look! is ${Math.round(v*100)}% stronger and all income +${Math.round(v*CLICK_NODE_INCOME*100)}%`,
  gbf:v=>`Golden bagels appear ${Math.round(v*100)}% more often`, gbd:v=>`Golden bagels stay ${v}s longer`,
  frz:v=>`Frenzy multiplier +${v}x`, wrath:v=>`${Math.round(-v*100)}% fewer counterfeit bagels`, lucky:v=>`Lucky bagels pay ${v+1}x`,
  cost:v=>`Callers cost ${Math.round(-v*100)}% less`, start:v=>`Every new call starts with ${v>=1e3?v.toLocaleString():v} commitment`,
@@ -359,11 +363,11 @@ const LEG_TOTAL_COST = LEG_NODES.reduce((a,n)=>a+n.cost, 0);
 const TIPS = {
  commit:"Commitment is the money of this game. Callers and clicking earn it. You spend it on callers and upgrades.",
  cps:"Commitment per second, from all your callers combined, with every bonus included.",
- click:"How much commitment one Hey, look! gives. Click upgrades and Legacy make it stronger. Autoclickers are detected and punished!",
+ click:"How much commitment one Hey, look! gives. One click is worth at most a few percent of your income per second, so clicking helps but the callers do the heavy lifting. Headsets and Legacy raise that limit. Autoclickers are detected and punished!",
  stab:"Connection stability. It is always draining, and every Hey, look! refills some, so just keep clicking and it holds. The longer the call lasts, the faster it drains, but only up to a limit, and at zero the call ends. Callers do NOT keep it up for you.",
  speed:"How fast call time passes. The day counter drives reels, milestones and difficulty. Time upgrades and Legacy speed it up.",
  callers:"Callers make commitment every second. Each one you buy costs 15% more than the last. Upgrades appear as you own more of them.",
- upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets double Hey, look!. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
+ upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets make Hey, look! pay more. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
  legacy:"Legacy is prestige. Starting a NEW CALL resets your callers, upgrades and commitment, and pays out the Legacy points your lifetime earnings have earned so far (so restarting over and over does not help, and points keep getting harder to earn). Every point gives a small permanent income bonus, spent or not, and you also spend points in the Legacy web.",
  tree:"The Legacy web. Start at the Midnight node in the center and grow outward along the arms. A node needs ANY node it is attached to; the far capstones need BOTH of theirs. Drag to pan, pinch or scroll to zoom, tap a node to read it, then press Buy. You can refund the whole web once per call.",
  val:"Val’s RNGdle! You get one roll a day, plus bonus rolls from Val’s random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",

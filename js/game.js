@@ -96,9 +96,9 @@ const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET
 let paused = false;                                   // the Pause button
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
 const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + fx("medb")*medalsTot()) * (1 + fx("nodeb")*Object.keys(S.tree).length) * (1 + GAME_WIN_BONUS*gCount()) * (1 + GAME_PLAT_BONUS*platTot()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
-  * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
+  * PASSIVE_BOOST * (1 + CLICK_NODE_INCOME*fx("click")) * (1 + CLICK_HEADSET_INCOME)**CLICKUPS * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
-const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
+const clickV = () => { const c = cps(), raw = (1 + c*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")); return Math.min(raw, 1 + CLICKUPS*.5 + c*(CLICK_CAP_BASE + CLICK_CAP_HEADSET*CLICKUPS)*(1 + CLICK_CAP_NODE*fx("click"))) * (Date.now()<buffs.cl ? 777 : 1); };   // one click is capped at a small share of income/s: clicking helps, it is not required
 const cost = i => Math.ceil(COSTS[i] * COST_GROWTH**S.own[i] * Math.max(.35, 1 + fx("cost")));
 const bq = () => (S.bq === 10 || S.bq === 100) ? S.bq : 1;                       // current buy amount (x1 / x10 / x100)
 const costN = (i, q) => { const k = COSTS[i] * Math.max(.35, 1 + fx("cost")) * COST_GROWTH**S.own[i];   // price of the next q callers in one go
@@ -130,7 +130,7 @@ CALLERS.forEach((c,i)=>UPGRADE_NEED.forEach((n,t)=>{
   const u = c.up ? c.up[t] : [`${c.name} ${AUTO_UP_NAMES[t]} Pass`, "Placeholder flavor text. Edit it in config.js."];
   UP.push({id:"b"+i+"_"+t,k:"b",i,need:n,cost:COSTS[i]*UPGRADE_COST_MULT[t],name:u[0],ic:c.tag,d:`Doubles everything ${c.name} produce.`,f:`${u[1]} (unlocks at ${n} ${c.name} owned)`});
 }));
-CLICK_UPGRADES.forEach((u,t)=>UP.push({id:"c"+t,k:"c",need:u[1],cost:100*10**t,name:u[0],ic:"🎧",d:"Hey, look! earns twice as much commitment.",f:`Unlocks after ${nf(u[1])} Hey, looks.`}));
+CLICK_UPGRADES.forEach((u,t)=>UP.push({id:"c"+t,k:"c",need:u[1],cost:100*10**t,name:u[0],ic:"🎧",d:"Hey, look! pays more, and all your income goes up 8%.",f:`Unlocks after ${nf(u[1])} Hey, looks.`}));
 TIME_UPGRADES.forEach((u,t)=>UP.push({id:"t"+t,k:"t",need:u[1],cost:1e4*30**t,name:u[0],ic:"⏳",d:"Call time passes 20% faster, so reels and milestones arrive sooner.",f:`Unlocks after a ${u[1]}-day call.`}));
 const UPM = Object.fromEntries(UP.map(u=>[u.id,u]));         // look an upgrade up by id
 const upUnlocked = u => u.k==="b" ? S.own[u.i]>=u.need : u.k==="c" ? S.clicks>=u.need : S.best>=u.need*DAY;

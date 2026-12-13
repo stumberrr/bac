@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:46, v:"0.46", date:"Dec 13, 2026", title:"Rebalance: callers earn more, Hey, look! matters less", items:[
+  "🧘 Clicking is no longer the main way to earn. Every Hey, look! now pays a small share of your income per second, so you can click less and still do well. It still helps, it just isn't required (suggested by bagel❄️).",
+  "📈 All callers earn much more commitment, so the game moves faster, especially early on.",
+  "🎧 Headsets now also give +8% income each, and Legacy \u201CHey, look! stronger\u201D nodes also give extra income, so your upgrades and Legacy points keep their value.",
+  "Call stability is unchanged: Hey, look! still heals it the same, and the drain is the same."]},
  {n:45, v:"0.45", date:"Dec 13, 2026", title:"Fairer late-game achievements and Hide completed in the progress page", items:[
   "☑️ The Achievement progress page has a “Hide completed” checkbox too (it shares the setting with the main list).",
   "🔧 One of the secret achievements could get out of reach late in the game. It is fair at any stage now (no spoilers!).",
