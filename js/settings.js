@@ -17,7 +17,7 @@ const pm = $("pzm");
 function setPause(on) {
   if (on) {
     if (cutOn || ended || pickOpen || (typeof mgOpen !== "undefined" && mgOpen) || (typeof ivA !== "undefined" && ivA)) { toast("You can’t pause during a video, popup, minigame or interruption."); return; }
-    paused = true; pm.classList.add("show");
+    paused = true; S.hp = 1; pm.classList.add("show");
   } else { paused = false; lastTick = Date.now(); pm.classList.remove("show"); }
 }
 $("pause-btn").onclick = () => setPause(true); $("pz-go").onclick = () => setPause(false);
@@ -35,7 +35,7 @@ function lurkBusy() {      // what stops you turning it on
 }
 function setLurk(on) {
   if (on) { const why = lurkBusy(); if (why) { toast("🌙 " + why); return; } document.querySelectorAll(".gold").forEach(g => g.remove()); }
-  SET.lurk = on; saveSet(); lastAct = Date.now(); recompute && recompute();
+  SET.lurk = on; if (on) S.lk = 1; saveSet(); lastAct = Date.now(); recompute && recompute();
   toast(on ? `🌙 Lurk Mode on. The call is on hold. No passive income, and clicks are worth less.` : "🌙 Lurk Mode off. The call is live again!");
   paint(); ui();
 }

@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:23, v:"0.23", date:"Dec 12, 2026", title:"18 new achievements", items:[
+  "New 🕹️ Minigames achievements: games beaten, medals earned and Platinum medals.",
+  "Easy early goals for your first hour (play for 10 and 30 minutes, unlock your first reels), plus two silly ones: pause the game, and try Lurk Mode.",
+  "If you already qualify you get them straight away."]},
  {n:22, v:"0.22", date:"Dec 12, 2026", title:"Arcade dot and Legacy preview", items:[
   "A red dot now shows on the 🕹️ Arcade tab when you have a minigame you haven’t tried yet.",
   "Until your first Legacy point, the Legacy tab shows how close you are to it (it appears once you’ve earned 1 billion)."]},

@@ -34,6 +34,7 @@ function newSave(){ return {
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   ivV:1, run:0, iv:{}, ivB:{}, ivX:{},    // interruptions: save version, new calls started (incl. ended calls), per-event {n seen, w won}, 'not until a new call' holds for old saves, achievement counters
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
+  hp:0, lk:0,   // pressed Pause once, used Lurk Mode once (for two little achievements)
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
   bq:1,                                    // buy amount for callers: 1, 10 or 100
@@ -201,9 +202,22 @@ A("Secrets","ivpix","Pixel Perfect","Hit the screensaver corner dead centre.",()
 A("Secrets","ivmort","Mortimer Overload","Count a roll call with 7 or more Mortimers in it.",()=>S.ivX.mort>=1,SEC);
 L("Real call","real","Real call length","📅",()=>realDays(),days,REAL_MILESTONES.map(([d,l])=>({id:"real"+d,n:d,name:"Real call: "+l,d:`Our real Discord call reaches ${l}.`})));
 A("Real call","meta","Back And Committed","Earn EVERY other achievement. The game is maxed out.",()=>ACH.every(a=>a.id==="meta"||S.ach.includes(a.id)));
+/* ---- added Dec 2026: Arcade achievements and easy first-hour goals ---- */
+const NB = {nw:1, nb:1};   // nb = worth NO income (the easy early goals: everyone gets them, so veterans don't get a free boost)
+const medalsTot = () => MINIGAMES.reduce((a,g) => a + (S.gM[g.id] === undefined ? 0 : S.gM[g.id]+1), 0);
+const platTot = () => MINIGAMES.filter(g => S.gM[g.id] === 3).length;
+L("Minigames","gwon","Minigames beaten","🕹️",gCount,nf,[[1,"mw1","Player One"],[5,"mw5","Arcade Regular"],[10,"mw10","Cabinet Collector"],[20,"mw20","Joystick Jockey"],[MINIGAMES.length,"mwall","Arcade Legend"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Beat every minigame (Bronze or better).":`Beat ${n} minigame${n>1?"s":""} (Bronze or better).`})));
+L("Minigames","medals","Medals earned","🏅",medalsTot,nf,[[5,"md5","Pocket Change"],[15,"md15","Shelf Space"],[40,"md40","Trophy Case"],[80,"md80","Medal Hoarder"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Collect ${n} medals across all minigames (each game’s Bronze, Silver, Gold and Platinum count).`})));
+L("Minigames","plat","Platinum medals","💎",platTot,nf,[[1,"pt1","Stumberrr Guaranteed"],[5,"pt5","Platinum Habit"],[15,"pt15","Platinum Plated"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Earn a Platinum medal in ${n} different minigame${n>1?"s":""}.`})));
+A("Time","still10","Still Here","Play for 10 minutes.",()=>S.play>=600,NB);
+A("Time","settle30","Settling In","Play for 30 minutes.",()=>S.play>=1800,NB);
+A("Story","reel1","Roll Tape","Unlock your first video reel.",()=>S.st>=2,NB);
+A("Story","reel5","High Five","Unlock 5 video reels.",()=>S.st>=6,NB);
+A("Little things","holdp","Hold, Please","Press the pause button.",()=>S.hp>=1,NW);
+A("Little things","lurk1","Out Of Office","Turn on Lurk Mode.",()=>S.lk>=1,NW);
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
 let achKey = "", achOld = 0, achNew = 0;
-function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; a && a.nw ? achNew++ : achOld++; }); }
+function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; if (a && a.nb) return; a && a.nw ? achNew++ : achOld++; }); }
   const b = fx("achb"); return achOld*(.01+b) + achNew*(ACH_NEW_BONUS + b*ACH_NEW_BONUS/.01); }
 /* Secrets stay hidden until every visible achievement (except the final 100% one) is owned; then their hints appear so a completionist can finish them. */
 const secretsOpen = () => ACH.every(a => a.sec || a.id === "meta" || S.ach.includes(a.id));
