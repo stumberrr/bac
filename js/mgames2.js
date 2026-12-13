@@ -62,18 +62,19 @@ MGI.dash = M => {
 };
 
 /* ---------- Two Birds: TWO birds, two lanes, one hand each. Tap the LEFT half to flap the top bird, the RIGHT half for the bottom bird. If either one crashes, the call drops ---------- */
+const FP = {gap:150, imp:215, grav:600, s0:110, smax:150, acc:.6, sp:[250,310]};   // Two Birds tuning: gap size, flap strength, gravity, start/top speed, speed-up per gap, pipe spacing
 MGI.flap = M => {
-  M.size(480,540); const LH = [[48,278],[300,530]], GAP = 112, BX = 130; const mkB = ci => ({y:0, vy:0, ci}); const birds = [mkB(M.ri(0,NC-1)), mkB((M.ri(0,NC-1)+7)%NC)]; birds[0].y = 163; birds[1].y = 415;
-  const lanes = [{pipes:[], dist:60},{pipes:[], dist:190}]; let pass = 0, started = false, dead = false, spd = 150, el = 0;
-  const flap = i => { if (dead) return; started = true; birds[i].vy = -300; M.beep(i ? 520 : 640,.04,"triangle"); };
+  M.size(480,540); const LH = [[48,278],[300,530]], GAP = FP.gap, BX = 130; const mkB = ci => ({y:0, vy:0, ci}); const birds = [mkB(M.ri(0,NC-1)), mkB((M.ri(0,NC-1)+7)%NC)]; birds[0].y = 163; birds[1].y = 415;
+  const lanes = [{pipes:[], dist:60},{pipes:[], dist:190}]; let pass = 0, started = false, dead = false, spd = FP.s0, el = 0;
+  const flap = i => { if (dead) return; started = true; birds[i].vy = -FP.imp; M.beep(i ? 520 : 640,.04,"triangle"); };
   const die = msg => { if (dead) return; dead = true; M.beep(110,.3,"sawtooth"); setTimeout(() => M.end(M.score, msg+` You flew through ${pass} gaps.`), 600); };
   return {
     dbg:()=>({birds,lanes,started,dead,LH,GAP}),
     ptr(t,x){ if (t === "d") flap(x < 240 ? 0 : 1); }, key(d,k){ if (!d) return; if (k === "KeyA" || k === "ArrowLeft") flap(0); else if (k === "KeyL" || k === "KeyD" || k === "ArrowRight") flap(1); else if (k === "Space" || k === "ArrowUp") { flap(0); flap(1); } },
     upd(dt){ if (dead) return; if (!started) { birds.forEach((b,i) => b.y = (LH[i][0]+LH[i][1])/2+Math.sin(M.t*4+i)*6); return; }
-      el += dt; spd = Math.min(215,150+pass*1.6);
-      birds.forEach((b,i) => { b.vy += 950*dt; b.y += b.vy*dt; const [lo,hi] = LH[i]; if (b.y-13 < lo) { b.y = lo+13; b.vy = Math.max(0,b.vy); } if (b.y+13 > hi) die(i ? "The bottom bird hit the floor." : "The top bird hit the floor."); });
-      lanes.forEach((L,i) => { L.dist -= spd*dt; if (L.dist <= 0) { L.dist = M.rnd(215,265); const [lo,hi] = LH[i]; L.pipes.push({x:510, gy:M.rnd(lo+GAP/2+20,hi-GAP/2-20), p:0}); }
+      el += dt; spd = Math.min(FP.smax,FP.s0+pass*FP.acc);
+      birds.forEach((b,i) => { b.vy += FP.grav*dt; b.y += b.vy*dt; const [lo,hi] = LH[i]; if (b.y-13 < lo) { b.y = lo+13; b.vy = Math.max(0,b.vy); } if (b.y+13 > hi) die(i ? "The bottom bird hit the floor." : "The top bird hit the floor."); });
+      lanes.forEach((L,i) => { L.dist -= spd*dt; if (L.dist <= 0) { L.dist = M.rnd(FP.sp[0],FP.sp[1]); const [lo,hi] = LH[i]; L.pipes.push({x:510, gy:M.rnd(lo+GAP/2+20,hi-GAP/2-20), p:0}); }
         for (const p of L.pipes) { p.x -= spd*dt; const b = birds[i]; if (BX+12 > p.x && BX-12 < p.x+56 && (b.y-12 < p.gy-GAP/2 || b.y+12 > p.gy+GAP/2)) { die(i ? "The bottom bird hit a pipe." : "The top bird hit a pipe."); return; }
           if (!p.p && p.x+56 < BX) { p.p = 1; pass++; M.add(10); M.beep(800+i*120,.04); } }
         L.pipes = L.pipes.filter(p => p.x > -80); }); },

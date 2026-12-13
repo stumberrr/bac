@@ -18,7 +18,7 @@ MGI.uno = M => {
     if (card.v === "S") skip = true; else if (card.v === "R") { dir = -dir; skip = false; } else if (card.v === "+") { for (let i = 0; i < 2; i++) hands[nxt].push(draw()); skip = true; } else if (card.v === "4") { for (let i = 0; i < 4; i++) hands[nxt].push(draw()); skip = true; }
     return skip; }
   function play(p,i,color){ const card = hands[p].splice(i,1)[0]; disc.push(card); cur = card.c === -1 ? color : card.c; M.beep(card.c === -1 ? 700 : 400,.06,"triangle");
-    if (hands[p].length === 0) { over = true; const left = hands[1].length+hands[2].length; if (p === 0) { if (calledOk) M.flag("uno_called"); setTimeout(() => M.end(500+15*Math.min(14,left), `You went out! They held ${left} cards.`), 700); } else setTimeout(() => M.end(0,`${names[p]} went out first.`), 700); return; }
+    if (hands[p].length === 0) { over = true; const left = hands[1].length+hands[2].length; if (p === 0) { if (calledOk) M.flag("uno_called"); setTimeout(() => M.end(500+20*Math.min(14,left), `You went out! They held ${left} cards.`), 700); } else setTimeout(() => M.end(0,`${names[p]} went out first.`), 700); return; }
     if (p === 0 && hands[0].length === 1) { if (said) { calledOk = true; } else { for (let k = 0; k < 2; k++) hands[0].push(draw()); setMsg("You forgot to say UNO! Draw 2."); } }
     const echo = disc.length >= 3 && typeof card.v === "number" && disc[disc.length-2].v === card.v && disc[disc.length-2].c === card.c && card.c >= 0; let skip = applyCard(p,card); if (echo) { turn = p; setMsg(p === 0 ? "Echo! Play again" : names[p]+" echoed and plays again"); } else turn = nextIdx(p,skip ? 2 : 1); tLeft = 10; thinkT = 0; st = turn === 0 ? "me" : "ai"; wait = M.rnd(1.3,2.2); if (turn === 0) { canDraw = true; said = false; if (!msg.startsWith("You forgot") && !msg.startsWith("Echo")) setMsg("Your turn"); } }
   const aiPlay = p => { const h = hands[p], opts = h.map((c,i) => [c,i]).filter(([c]) => ok(c));
@@ -56,7 +56,7 @@ MGI.m3 = M => {
   function hasMove(){ for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr,dc] of [[0,1],[1,0]]) { const r2 = r+dr, c2 = c+dc; if (r2 >= N || c2 >= N) continue; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; const f = find().length > 0; [g[r][c],g[r2][c2]] = [g[r2][c2],g[r][c]]; if (f) return true; } return false; }
   const swap = (a,b) => { const t = g[a.r][a.c]; g[a.r][a.c] = g[b.r][b.c]; g[b.r][b.c] = t; };
   const resolve = () => { const m = find(); if (!m.length) { if (chain > 0) { chain = 0; } ph = "idle"; if (!hasMove()) { init(); } return; } chain++; chainMax = Math.max(chainMax,chain); if (chain >= 5) M.flag("m3_chain");
-    const pts = m.length*30*chain+(m.length > 3 ? (m.length-3)*40 : 0); M.add(pts); time = Math.min(30,time+m.length*.14); M.beep(500+chain*90,.09,"triangle"); m.forEach(i => { pops.push({x:X0+(i%N)*CS+CS/2,y:Y0+(i>>3)*CS+CS/2,t:0,col:CLR[g[i>>3][i%N]]}); g[i>>3][i%N] = -1; }); ph = "clear"; wait = .16; };
+    const pts = m.length*30*chain+(m.length > 3 ? (m.length-3)*40 : 0); M.add(pts); time = Math.min(30,time+m.length*.18); M.beep(500+chain*90,.09,"triangle"); m.forEach(i => { pops.push({x:X0+(i%N)*CS+CS/2,y:Y0+(i>>3)*CS+CS/2,t:0,col:CLR[g[i>>3][i%N]]}); g[i>>3][i%N] = -1; }); ph = "clear"; wait = .16; };
   const gravity = () => { for (let c = 0; c < N; c++) { let w = N-1; for (let r = N-1; r >= 0; r--) if (g[r][c] >= 0) { if (w !== r) { g[w][c] = g[r][c]; fall[w][c] = w-r; g[r][c] = -1; } w--; } for (let r = w; r >= 0; r--) { g[r][c] = rnd(); fall[r][c] = w+1+1; } } ph = "fall"; wait = .22; };
   init();
   return {

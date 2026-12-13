@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:41, v:"0.41", date:"Dec 13, 2026", title:"Easier Platinum medals in the arcade", items:[
+  "🐦 Two Birds is much gentler: bigger gaps, softer flaps, slower pipes. Medals are now 60 / 150 / 300 / 500.",
+  "🍩 Fruit Loops Crush gives more time back for every loop you clear, so Gold and Platinum are reachable. Medals are now 2,500 / 4,500 / 7,000 / 11,000.",
+  "🂡 BAC Cards pays 20 per card your opponents are still holding (was 15). Medals are now 500 / 560 / 620 / 700, so Platinum means winning while they hold 10 cards between them.",
+  "Platinum is a bit lower in Crossy Call (65), Geometry Dash-In (520), Name That Caller (720) and The Long Call (360). Medals you already have stay yours."]},
  {n:40, v:"0.40", date:"Dec 13, 2026", title:"More arcade achievements", items:[
   "🏆 New arcade achievements: Platinum in every minigame (The Perfect Cabinet), and Gold or better in 3, 9 and every minigame.",
   "The top medal achievement used to ask for 80 medals, but there are only 72 to find, so it now asks for 60 (Medal Hoarder). Likewise “Joystick Jockey” asked for 20 beaten minigames when there are 18, so it now asks for 15. Nobody could have had either.",
