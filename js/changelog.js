@@ -6,7 +6,7 @@
 const CHANGELOG = [
  {n:45, v:"0.45", date:"Dec 13, 2026", title:"Fairer late-game achievements and Hide completed in the progress page", items:[
   "☑️ The Achievement progress page has a “Hide completed” checkbox too (it shares the setting with the main list).",
-  "🪙 Down To The Last Cent works at any stage now: buy a caller that costs 1K or more and leave less than 1 commitment, or less than a quarter of a second of your income.",
+  "🔧 One of the secret achievements could get out of reach late in the game. It is fair at any stage now (no spoilers!).",
   "⚡ Quick Draw is now “beat Timrek averaging 7 clicks a second”. Timrek gets more clicks to beat with every win, so the old “3/4 of the time left” got harder the more you won.",
   "Fast Forward and Time Warp now use real running time for the call, so leaving the game idle can’t shorten them."]},
  {n:44, v:"0.44", date:"Dec 13, 2026", title:"Hide the achievements you already have", items:[
