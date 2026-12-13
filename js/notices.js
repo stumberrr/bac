@@ -25,6 +25,7 @@ function next() {
   if (showing || !queue.length) return;
   if (typeof cutOn !== "undefined" && cutOn) return;               // wait for a video to finish
   if (document.querySelector(".modal.show")) return;               // and for other pop-ups
+  if (typeof boss !== "undefined" && (boss || catchC || ev || ended || pickOpen || mgOpen || (typeof ivA !== "undefined" && ivA))) { setTimeout(next, 2500); return; }   // and for a quiet moment in the call (no boss, event or minigame)
   const n = showing = queue.shift();
   $("ntce").textContent = ICON[n.kind] || "💬";
   $("ntch").textContent = n.kind === "fixed" ? "Your report was fixed!" : n.kind === "added" ? "Your idea was added!" : n.kind === "thanks" ? "We saw your suggestion" : n.kind === "declined" ? "About your suggestion" : "A reply to your suggestion";

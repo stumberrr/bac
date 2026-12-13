@@ -363,7 +363,7 @@ function creditCallers(dt){                               // adds each caller's 
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (paused || (document.hidden && SET.pauseHidden)) { lastAct += dt*1e3; return; }   // paused by the player, or the tab is in the background (setting)
-  if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
+  if (cutOn || ended || pickOpen || document.querySelector("#ntcm.show, #newsm.show, #dailym.show")) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused (also while a suggestion notice, What's new or the daily bonus box is open, so clicking through them can never cost you the call)
   if (SET.lurk) {                                                       // LURK MODE: the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames.
     lastAct = now;                                                      // clicking and buying still work, clicks earn LURK_MULT of normal, passive income is zero, and it never counts toward "Hands Off"
     specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
