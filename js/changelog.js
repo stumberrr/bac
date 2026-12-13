@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:51, v:"0.51", date:"Dec 13, 2026", title:"Offer a draw in friend games", items:[
+  "🤝 You can now offer a draw in any friend game, Tic-Tac-Teleport included. Your friend gets Accept and Decline buttons, and just making a move counts as a no. You can offer up to 3 times per game (suggested by BrandonMP611)."
+ ]},
  {n:50, v:"0.50", date:"Dec 13, 2026", title:"Mayors: a new election every day", items:[
   "🏛️ Mayor elections! Every day (New York time) 5 callers run for mayor. Open “Mayor” in the ⋯ menu, check their perks and vote (you need to be logged in to vote, and you can change your vote until midnight). The winner becomes mayor for the next day and their small perks apply to everyone, logged in or not. Every caller has their own mayor with 3 perks. The first mayor takes office at midnight tonight, so voting is open now.",
   "❌ The ✕ button on the Friends panel can no longer get hidden behind your phone’s address bar, and it is bigger (suggested by BrandonMP611)."

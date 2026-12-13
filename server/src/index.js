@@ -1151,6 +1151,25 @@ async function gameMove(req, env, url, user, action) {
   const out = async gg => { const oid = gg.p0 === user.id ? gg.p1 : gg.p0, o = await env.DB.prepare("SELECT id, name, avatar, discord_name FROM users WHERE id = ?").bind(oid).first(); return gameOut(gg, user.id, { [oid]: o ? fInfo(url.origin, o) : undefined }, url.origin); };
   if (g.status !== "active") return fail(req, env, 409, "That game is over.", { game: await out(g) });
   const me = g.p0 === user.id ? 0 : 1, now = Date.now();
+  if (action === "draw") {   // draw offers: b.act = "offer" | "accept" | "decline". The offer sits in the game state (st.dr = who offered); a move by the other player counts as a "no". Each player can offer at most 3 times a game.
+    const st = JSON.parse(g.state), o = 1 - me, act = String(b.act);
+    st.dn = st.dn || [0, 0];
+    if (act === "offer") {
+      if (st.dr !== undefined && st.dr !== null) return fail(req, env, 400, st.dr === me ? "You already offered a draw." : "They already offered a draw. Accept it or decline.");
+      if (st.dn[me] >= 3) return fail(req, env, 400, "You have used your 3 draw offers in this game.");
+      st.dn[me]++; st.dr = me;
+    } else if (act === "accept") {
+      if (st.dr !== o) return fail(req, env, 400, "There is no draw offer to accept.", { game: await out(g) });
+      st.dr = null; st.res = "d"; st.t = -1; st.why = "agreed";
+    } else if (act === "decline") {
+      if (st.dr !== o) return fail(req, env, 400, "There is no draw offer to decline.", { game: await out(g) });
+      st.dr = null;
+    } else return fail(req, env, 400, "Bad request.");
+    const fin = st.res === "d", r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = ?, moved = ?, note = ? WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(st), fin ? "done" : "active", fin ? now : g.moved, fin ? "draw" : g.note, id, g.rev).run();
+    if (!(r.meta && r.meta.changes)) return fail(req, env, 409, "The board changed. Here is the latest.", { game: await out(await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first()) });
+    if (fin) await finishRecord(env, g, "d");
+    return json(req, env, { ok: true, game: await out(await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first()) });
+  }
   if (action === "resign") {
     const res = me === 0 ? 1 : 0, st = JSON.parse(g.state); st.res = res; st.t = -1; st.resigned = me;
     const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = 'done', moved = ?, note = 'resigned' WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(st), now, id, g.rev).run();
@@ -1160,6 +1179,7 @@ async function gameMove(req, env, url, user, action) {
   if (Number(b.rev) !== g.rev) return fail(req, env, 409, "The board changed. Here is the latest.", { game: await out(g) });
   const res = BACFG.move(JSON.parse(g.state), me, b.move);
   if (res.error) return fail(req, env, 400, res.error);
+  if (res.state.dr === 1 - me) res.state.dr = null;   // moving on = turning down their draw offer
   const done = res.state.res !== null;
   const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = ?, moved = ? WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(res.state), done ? "done" : "active", now, id, g.rev).run();
   const cur = await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first();
@@ -1220,6 +1240,7 @@ export default {
       if (path === "/fgames/new" && m === "POST") return gameNew(req, env, url, user);
       if (path === "/fgames/move" && m === "POST") return gameMove(req, env, url, user, "move");
       if (path === "/fgames/resign" && m === "POST") return gameMove(req, env, url, user, "resign");
+      if (path === "/fgames/draw" && m === "POST") return gameMove(req, env, url, user, "draw");
       if (path === "/me" && m === "GET") {
         const c = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
         const ids = (await env.DB.prepare("SELECT id, provider, email, picture FROM identities WHERE user_id = ? ORDER BY id").bind(user.id).all()).results;

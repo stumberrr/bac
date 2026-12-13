@@ -39,7 +39,8 @@ const frOf = id => FR.friends.find(f => f.id === id);
 const rel = id => frOf(id) ? "friend" : FR.outgoing.some(f => f.id === id) ? "sent" : FR.incoming.some(f => f.id === id) ? "incoming" : null;
 const recOf = (oid, g) => (FR.records[oid] && FR.records[oid][g]) || { w: 0, l: 0, d: 0 };
 const recTotal = oid => { let w = 0, l = 0, d = 0; for (const r of Object.values(FR.records[oid] || {})) { w += r.w; l += r.l; d += r.d; } return { w, l, d }; };
-const myTurnCount = () => FR.games.filter(g => g.status === "active" && g.mine).length;
+const myTurnCount = () => FR.games.filter(g => g.status === "active" && (g.mine || drawFor(g))).length;
+const drawFor = g => g.status === "active" && g.state && g.state.dr === 1 - g.me;   // the friend has offered a draw
 const gameById = id => FR.games.find(g => g.id === id);
 const active = () => FR.games.filter(g => g.status === "active");
 
@@ -210,10 +211,17 @@ function extraLine(g) {
   if (g.game === "bs") { const ft = a => a.filter(x => x === 1).length; return `<p class="small">Hits: <b style="color:var(--pri)">You ${ft(s.sh[g.me])}</b> · <b style="color:var(--bad)">${o} ${ft(s.sh[1 - g.me])}</b> of 17${live && s.sank ? ` · ${g.mine ? o + " sank your" : "You sank their"} ${s.sank}-square ship!` : ""}</p>`; }
   return "";
 }
+function drawHTML(g) {   // offer / accept / decline a draw (in Tic-Tac-Teleport only when both agree)
+  const s = g.state, n = (s.dn || [0, 0])[g.me];
+  if (s.dr === 1 - g.me) return `<p class="frdraw">🤝 ${esc(g.opp.name)} offers a draw. <button class="ok" data-a="drawyes">Accept</button> <button data-a="drawno">Decline</button></p>`;
+  if (s.dr === g.me) return `<p class="small">🤝 Draw offered. Waiting for ${esc(g.opp.name)}…</p>`;
+  return n >= 3 ? "" : `<p><button class="frb2" data-a="drawoffer">🤝 Offer a draw</button></p>`;
+}
 function gameHTML(g) {
   if (!g) return `<button class="frb2" data-a="back">← Back</button><p class="small">That game isn’t available any more.</p>`;
   const over = g.status !== "active", mkb = BOARD[g.game](g);
   return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${extraLine(g)}${mkb}${recLine(g)}
+    ${over ? "" : drawHTML(g)}
     <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
 }
 
@@ -396,6 +404,12 @@ async function sendMove(m) {
   if (r.ok && r.j.game.status === "done") await loadGames();
   badge(); render(); schedule();
 }
+async function drawAct(act) {
+  const g = gameById(gview); if (!g) return;
+  const r = await post("/fgames/draw", { id: g.id, act });
+  if (r.j && r.j.game) FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); if (!r.ok) msg = (r.j && r.j.error) || "Couldn’t do that. Check your connection."; else msg = "";
+  await loadGames(); badge(); render();
+}
 async function resign() {
   const g = gameById(gview); if (!g) return;
   if (armed !== "r" + g.id) { armed = "r" + g.id; setTimeout(() => { if (armed === "r" + g.id) { armed = ""; render(); } }, 3000); render(); return; }
@@ -441,6 +455,9 @@ P.addEventListener("click", async e => {
   else if (a === "new") newGame(id, b.dataset.g);
   else if (a === "bk") { boardKey = b.dataset.k; FR.board = null; render(); loadBoard(); }
   else if (a === "resign") resign();
+  else if (a === "drawoffer") drawAct("offer");
+  else if (a === "drawyes") drawAct("accept");
+  else if (a === "drawno") drawAct("decline");
   else if (a === "rematch") { const g = gameById(gview); if (g) newGame(g.opp.id, g.game); }
   else act(a, id, b);
 });
