@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:31, v:"0.31", date:"Dec 12, 2026", title:"Play time clean-up", items:[
+  "Players who stopped playing before the active time fix now have their idle time removed too, so the Active time leaderboard is fair for everyone."]},
  {n:30, v:"0.30", date:"Dec 12, 2026", title:"Legacy: the far reaches", items:[
   "🕸️ The Legacy web keeps going! Past the tip of every arm there is now a chain of five new nodes, then four Mythic nodes that join neighbouring arms, and one last node at the very end. 45 new nodes in all.",
   "New kinds of bonus: critical Hey, look! clicks, a second revive, longer frenzies, income from every minigame medal and every Legacy node you own, a bigger daily bonus, and slower minigame drain.",

@@ -156,6 +156,25 @@ async function adminPlayers(req, env, user) {      // when each player last sync
   const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
   return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, banned: !!r.banned })) });
 }
+async function adminTrimPlay(req, env, user) {   // one-time: remove idle play time from saves of players who have not synced in a day (anyone who comes back trims their own save the same way). apply:false just lists what would change.
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  const b = await req.json().catch(() => ({})), apply = b.apply === true, now = Date.now();
+  const rows = (await env.DB.prepare("SELECT s.user_id, s.data, s.rev, s.play AS col, u.name FROM saves s JOIN users u ON u.id = s.user_id WHERE s.updated < ? LIMIT 500").bind(now - DAY).all()).results;
+  const out = [];
+  for (const r of rows) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    if (!d || d.ptfix === 1 || !Array.isArray(d.ach)) continue;
+    const ex = (Number(d.runPlay) || 0) - (Number(d.secs) || 0) / 480 - 120;   // the same rule the game uses (480 = CALL_SPEED)
+    if (!(ex > 0)) continue;
+    const before = Number(d.play) || 0;
+    d.runPlay -= ex; d.play = Math.max(d.runPlay, before - ex);
+    const gone = [3600, 36000, 86400, 360000].filter(n => d.play < n && d.ach.includes("pl" + n));
+    d.ach = d.ach.filter(a => !gone.some(n => a === "pl" + n)); d.ptfix = 1;
+    if (apply) await env.DB.prepare("UPDATE saves SET data = ?, play = ?, ach = ? WHERE user_id = ? AND rev = ?").bind(JSON.stringify(d), d.play, d.ach.length, r.user_id, r.rev).run();
+    out.push({ name: r.name, before, after: d.play, lostAch: gone.length });
+  }
+  return json(req, env, { applied: apply, checked: rows.length, changes: out });
+}
 async function adminHide(req, env, user) {      // hide (or unhide) a suggestion from the admin list. The player is told nothing.
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const b = await req.json().catch(() => ({})), id = parseInt(b.suggestion, 10);
@@ -1081,6 +1100,7 @@ export default {
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
+      if (path === "/admin/trim-play" && m === "POST") return adminTrimPlay(req, env, user);
       if (path === "/challenges/new" && m === "POST") return chNew(req, env, user);
       if (path === "/challenges/respond" && m === "POST") return chRespond(req, env, user);
       if (path === "/challenges/report" && m === "POST") return chReport(req, env, user);
