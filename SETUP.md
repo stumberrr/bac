@@ -247,6 +247,12 @@ Nothing to configure. Redeploy the Worker (`cd server`, `npx wrangler deploy`): 
 - Games (Tic-Tac-Toe, Connect Four, Dots and Boxes, Rock Paper Scissors) are refereed by the Worker using `server/src/fgames.js`, which must stay identical to `js/fgames.js`. A game with no move for 14 days ends quietly and counts for nobody.
 - The panel polls the Worker (3s while you wait on a friend's move, 5s with games running, 10 to 45s otherwise, slower in a hidden tab). That is all well inside the free plan for a community this size; if you ever grow a lot, raise the intervals in `interval()` in `js/friends.js`.
 
+## Daily bonus, gifts and challenges (Worker version 0.25+)
+Nothing to configure, just redeploy the Worker. It creates the tables `daily`, `gifts` and `challenges` by itself (`schema.sql` lists them too).
+- Daily bonus: once per New York day per account; the server keeps the date. Gifts: one per friend per New York day, 3 can be opened per day, fixed size. Challenges: 24 hours, whoever gains more of one stat wins; the numbers are clamped to what is humanly possible.
+- Admin panel: 🧹 Fix play time lists and applies the one-time idle-time clean-up for players who have not synced in a day.
+- The export script (`tools/export_data.ps1`) also writes `daily.json`, `gifts.json` and `challenges.json`.
+
 ## Fonts, icons and the phone layout
 - **Real Comic Sans:** copy `comic.ttf` (regular) and `comicbd.ttf` (bold) from `C:\Windows\Fonts` into the game's `fonts` folder (right-click the file in File Explorer, Copy, paste into `bac-game\fonts`). The site serves them to everyone as "Comic Sans MS", so every phone and computer shows the same font. Until you add them the free lookalike Comic Relief (already in `fonts`) is used. Nunito (the body font) is now served from `fonts` too, so the game no longer contacts Google Fonts.
 - **Icons:** `img/icons` holds the BAC logo as the tab icon, the home-screen icon (`apple-touch-icon.png`, `icon-192`, `icon-512`, a padded `icon-maskable-512` for Android) and `manifest.webmanifest` names the installed app "Back And Committed". Phones cache home-screen icons, so remove and re-add the shortcut to see the new one.

@@ -11,6 +11,9 @@ $queries = [ordered]@{
   "progress" = "SELECT u.name, p.t, p.play, p.all_tot, p.leg, p.ach, p.resets, p.st, p.clicks, p.nodes, p.games, p.medals FROM progress_log p JOIN users u ON u.id = p.user_id ORDER BY p.user_id, p.t";
   "arcade" = "SELECT a.game, u.name, a.score, a.updated FROM arcade a JOIN users u ON u.id = a.user_id";
   "friend_games" = "SELECT game, status, COUNT(*) AS n FROM fgames GROUP BY game, status";
+  "daily" = "SELECT u.name, d.day, d.total FROM daily d JOIN users u ON u.id = d.user_id";
+  "gifts" = "SELECT day, COUNT(*) AS sent, SUM(cday IS NOT NULL) AS opened FROM gifts GROUP BY day ORDER BY day";
+  "challenges" = "SELECT a.name AS challenger, b.name AS friend, c.stat, c.status, c.winner, c.created, c.start, c.endt, c.a0, c.ac, c.b0, c.bc FROM challenges c JOIN users a ON a.id = c.a JOIN users b ON b.id = c.b ORDER BY c.id";
   "suggestions" = "SELECT id, created, name, kind, text FROM suggestions ORDER BY id";
 }
 foreach ($k in $queries.Keys) {

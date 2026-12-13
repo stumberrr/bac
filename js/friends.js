@@ -186,6 +186,7 @@ function gameHTML(g) {
 }
 
 /* ---------- daily gifts ---------- */
+const nameList = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
 function giftBuff(n) {   // the receiver's boost never depends on who sent it: x1.5 for 5 minutes each, in total never more than GIFT_MAX_SECS ahead, and it never lowers a bigger boost
   const now = Date.now(), on = now < buffs.gm;
   buffs.gx = on ? Math.max(buffs.gx, GIFT_BUFF[0]) : GIFT_BUFF[0];
@@ -210,7 +211,7 @@ async function claimGifts(b) {
   const r = await post("/gifts/claim", {});
   if (!r.ok) { toast("🎁 Couldn’t open the gifts right now."); if (b) b.disabled = false; return; }
   FR.gifts = { ...FR.gifts, ...r.j };
-  if (r.j.n > 0) { giftBuff(r.j.n); say(`${r.j.n} gift${r.j.n === 1 ? "" : "s"} from friends! Income x${GIFT_BUFF[0]} for ${Math.round(Math.min(GIFT_MAX_SECS, r.j.n * GIFT_BUFF[1]) / 60)} min.`, "🎁"); try { Aud.bonus("cheer", 6); } catch (e) {} ui(); }
+  if (r.j.n > 0) { giftBuff(r.j.n); say(`${r.j.n} gift${r.j.n === 1 ? "" : "s"} from ${r.j.claimedFrom && r.j.claimedFrom.length ? nameList(r.j.claimedFrom) : "friends"}! Income x${GIFT_BUFF[0]} for ${Math.round(Math.min(GIFT_MAX_SECS, r.j.n * GIFT_BUFF[1]) / 60)} min.`, "🎁"); try { Aud.bonus("cheer", 6); } catch (e) {} ui(); }
   badge(); render();
 }
 
@@ -261,7 +262,7 @@ function friendsTab() {
   let h = "";
   if (FR.incoming.length) h += `<h4>Friend requests</h4>` + FR.incoming.map(u => `<div class="frr">${rowWho(u)}<span><button class="ok" data-a="accept" data-id="${esc(u.id)}">Accept</button><button data-a="decline" data-id="${esc(u.id)}">✕</button></span></div>`).join("");
   const G = FR.gifts;
-  if (G && G.waiting > 0) h += `<div class="frgift"><b>🎁 ${G.waiting} gift${G.waiting === 1 ? "" : "s"} waiting!</b><small>Each one is income ×${GIFT_BUFF[0]} for ${GIFT_BUFF[1] / 60} minutes.</small><button class="ok" data-a="gclaim">Open ${G.waiting === 1 ? "it" : "them"}</button></div>`;
+  if (G && G.waiting > 0) h += `<div class="frgift"><b>🎁 ${G.waiting} gift${G.waiting === 1 ? "" : "s"} waiting${G.from && G.from.length ? " from " + nameList(G.from) : ""}!</b><small>Each one is income ×${GIFT_BUFF[0]} for ${GIFT_BUFF[1] / 60} minutes.</small><button class="ok" data-a="gclaim">Open ${G.waiting === 1 ? "it" : "them"}</button></div>`;
   if (FR.ch.length) h += `<h4>⚔️ Challenges</h4>` + FR.ch.map(chCard).join("");
   h += `<h4>Your friends (${FR.friends.length})</h4>`;
   if (G && FR.friends.length) h += `<p class="small">🎁 Send each friend one free gift a day. They get a short income boost${G.rewardLeft > 0 ? `, and you get a little commitment for your first ${G.rewardLeft} gift${G.rewardLeft === 1 ? "" : "s"} today` : ""}.</p>`;

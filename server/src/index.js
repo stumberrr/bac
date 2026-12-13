@@ -680,7 +680,9 @@ async function giftInfo(env, uid, today = nyDay()) {
   const wait = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday IS NULL AND day IN (?, ?)").bind(uid, today, yday).first()).n;
   const got = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday = ?").bind(uid, today).first()).n;
   const tot = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE sender = ?").bind(uid).first()).n;
-  return { sentTo: sent, waiting: Math.min(wait, Math.max(0, GIFT_CAP - got)), gotToday: got, cap: GIFT_CAP, sentTotal: tot, rewardLeft: Math.max(0, GIFT_REWARD_N - sent.length) };
+  const w = Math.min(wait, Math.max(0, GIFT_CAP - got));
+  const from = w ? (await env.DB.prepare("SELECT u.name FROM gifts g JOIN users u ON u.id = g.sender WHERE g.receiver = ? AND g.cday IS NULL AND g.day IN (?, ?) ORDER BY g.day, g.sender LIMIT ?").bind(uid, today, yday, w).all()).results.map(r => r.name) : [];
+  return { sentTo: sent, waiting: w, from, gotToday: got, cap: GIFT_CAP, sentTotal: tot, rewardLeft: Math.max(0, GIFT_REWARD_N - sent.length) };
 }
 async function giftSend(req, env, user) {
   let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
@@ -698,15 +700,16 @@ async function giftClaim(req, env, user) {
   const today = nyDay(), yday = nyDay(new Date(Date.now() - 24 * 3600e3));
   const got = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday = ?").bind(user.id, today).first()).n;
   const room = Math.max(0, GIFT_CAP - got);
-  let n = 0;
+  let n = 0; const from = [];
   if (room) {
     const rows = (await env.DB.prepare("SELECT sender, day FROM gifts WHERE receiver = ? AND cday IS NULL AND day IN (?, ?) ORDER BY day, sender LIMIT ?").bind(user.id, today, yday, room).all()).results;
     for (const r of rows) {   // each row is claimed by an UPDATE that only works once, so two taps at the same time can't double up
       const w = await env.DB.prepare("UPDATE gifts SET cday = ? WHERE sender = ? AND receiver = ? AND day = ? AND cday IS NULL").bind(today, r.sender, user.id, r.day).run();
-      if (w.meta && w.meta.changes) n++;
+      if (w.meta && w.meta.changes) { n++; from.push(r.sender); }
     }
   }
-  return json(req, env, { ok: true, n, ...(await giftInfo(env, user.id, today)) });
+  const names = from.length ? (await env.DB.prepare(`SELECT name FROM users WHERE id IN (${from.map(() => "?").join(",")})`).bind(...from).all()).results.map(r => r.name) : [];
+  return json(req, env, { ...(await giftInfo(env, user.id, today)), ok: true, n, claimedFrom: names });
 }
 async function putSave(req, env, user) {
   let body; try { body = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
