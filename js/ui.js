@@ -22,6 +22,7 @@ function botShow(){ $("botb").hidden=false; clearTimeout(botT); botT=setTimeout(
 function imgFb(i){ if(!i.dataset.t){ i.dataset.t=1; i.src=i.src.replace(/\.png(\?.*)?$/,".svg"); } else i.style.display="none"; }
 /* ---------- Legacy: how far away is the next point? ----------
    Points come from LIFETIME earnings (see config.js section 11), so this looks at everything you have ever earned. */
+function arcFresh(){ return MINIGAMES.filter(g => (S.gS[g.id] || S.gD[g.id]) && S.arc[g.id] === undefined && !S.gD[g.id] && !(S.gK || []).includes(g.id)).map(g => g.id); }   // unlocked but never played, and not yet looked at in the Arcade tab
 function legNext(){
   const have = legFor(S.allTot), at = legAt(have+1), from = legAt(have);
   const need = Math.max(0, at-S.allTot), rate = cps(), lo = Math.log10(from), hi = Math.log10(at);
@@ -131,6 +132,11 @@ function uiNow(){
   if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. The original ones give +1% each, the newer ones +${(ACH_NEW_BONUS*100).toFixed(1)}%.`); }
   if ($("achp").classList.contains("show")) apRender();
   const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
+  { const lp = $("legp");                                           // a teaser on the Legacy tab until your very first Legacy point: how close you are (log scale, from 1B earned)
+    const t = !S.leg && !S.resets && S.allTot >= 1e9 ? (legGain() >= 1 ? "· ready!" : "· " + Math.max(0, Math.min(99, Math.floor((Math.log10(S.allTot) - 9) / (Math.log10(legAt(1)) - 9) * 100))) + "%") : "";
+    if (lp.textContent !== t) lp.textContent = t; }
+  { const ab = document.querySelector('#tabs [data-t="arc"]'), f = arcFresh().length > 0;   // a dot on the Arcade tab while a minigame you have unlocked has never been played
+    if (ab && ab.classList.contains("dotted") !== f) ab.classList.toggle("dotted", f); }
   if (!$("p-leg").hidden) sH($("legt"), `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`);
   $("pre").disabled = legGain() < 1;
   if ($("tree").classList.contains("show")) treeHead();
@@ -301,7 +307,7 @@ $("tzin").onclick = () => treeZoom(1.3); $("tzout").onclick = () => treeZoom(1/1
 treePointer();
 $("tree-open").onclick = () => { see("web"); selN = null; $("tree").classList.add("show"); if (!LV.ready) { treeFit(); LV.ready = true; } treeRender(); treeInfo(null); };
 $("tclose").onclick = () => $("tree").classList.remove("show");
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); if (b.dataset.t === "arc") renderArc(); if (b.dataset.t === "ach") arsLoad(); ui(); };
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; see(b.dataset.t); if (b.dataset.t === "arc") S.gK = arcFresh().concat(S.gK || []); document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll(".pane").forEach(p=>p.hidden = p.id !== "p-"+b.dataset.t); if (b.dataset.t === "arc") renderArc(); if (b.dataset.t === "ach") arsLoad(); ui(); };
 $("theme").onclick = () => { S.theme = effTheme()==="dark" ? "light" : "dark"; applyTheme(); save(); };
 $("crd").onclick = () => modal("🎬","Credits",'<div style="text-align:left;font-size:13px;color:var(--muted)"><b>BAC videos</b><br>Directed by Timer, Peter from the Theatre and Jason. Produced by Jason, Bagel and Brandon. Thumbnails by Brandon. Featuring Jason, Bagel, Mortimer, Brandon, ValorVanquish, Timrek, Jakob, Intell, NameWhere and [REDACTED]. Special thanks to Finley, Samuel Seabury, Allan and everyone who stayed on the call.<br><br><br><br><b>Music</b><br>Danse Morialta, Monkeys Spinning Monkeys and Crisis by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0). Terry And June by John Lloyd Shakespeare. Story of My Life by Arlo Young. Moon Men by Jake Chudnow. Firework, Sweet Caroline, Best Day Of My Life, Mr. Blue Sky, Hey Jude, We Are The Champions and others belong to their artists.<br><br>Together, we are #BAC.</div>',"Back to the call");
 addEventListener("resize", () => { lastFit = ""; fitText($("logo"),"BAC"); });
