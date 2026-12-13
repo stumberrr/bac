@@ -80,7 +80,7 @@ function mgPlay(id){
   mgx.setTransform(DPR,0,0,DPR,0,0); mgx.clearRect(0,0,480,540);
   Aud.game(g.music[0], g.music[1]); mgIntro();
 }
-const rwTxt = t => { const b = GAME_TIER_BUFF[t]; return "+"+GAME_TIER_MIN[t]+" min income"+(b ? " and ×"+b[0]+" for "+(b[1] >= 60 ? Math.round(b[1]/60)+" min" : b[1]+"s") : ""); };
+const rwTxt = t => { const b = GAME_TIER_BUFF[t]; return "+"+GAME_TIER_MIN[t]+" min of income (at least "+(GAME_TIER_PCT[t]*100).toFixed(1)+"% of what you have earned)"+(b ? " and ×"+b[0]+" for "+(b[1] >= 60 ? Math.round(b[1]/60)+" min" : b[1]+"s") : ""); };
 function mgIntro(){
   const g = G.g, got = S.gM[g.id] === undefined ? -1 : S.gM[g.id];
   const tier = g.tiers.map((t,i)=>`<span class="${i <= got ? "got" : ""}" title="${rwTxt(i)}">${MEDAL_IC[i]} ${nf(t)}${i <= got ? " ✓" : ""}</span>`).join("");
@@ -107,9 +107,9 @@ function mgEnd(score, note){
   if (!G || G.state !== "run") return; G.state = "over"; cancelAnimationFrame(G.raf); score = Math.max(0, Math.floor(score)); const g = G.g, M = G.M;
   const m = medalOf(g,score), lines = []; M.set(score);
   if (m >= 0) {                                           // ---- rewards: every medal of every game pays once, ever ----
-    if (!S.gD[g.id]) { S.gD[g.id] = 1; const v = cps()*60*GAME_WIN_MIN+500; pay(v); lines.push(`🎉 First clear! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever and +${nf(v)} commitment.`); say(`${g.name} beaten! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever.`, g.icon); }
+    if (!S.gD[g.id]) { S.gD[g.id] = 1; const v = Math.max(cps()*60*GAME_WIN_MIN, S.tot*GAME_WIN_PCT)+500; pay(v); lines.push(`🎉 First clear! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever and +${nf(v)} commitment.`); say(`${g.name} beaten! +${(GAME_WIN_BONUS*100).toFixed(1)}% income forever.`, g.icon); }
     const had = S.gM[g.id] === undefined ? -1 : S.gM[g.id];
-    if (m > had) { let tot = 0, buff = null; for (let t = had+1; t <= m; t++) { tot += cps()*60*GAME_TIER_MIN[t]; if (GAME_TIER_BUFF[t]) buff = GAME_TIER_BUFF[t]; }
+    if (m > had) { let tot = 0, buff = null; for (let t = had+1; t <= m; t++) { tot += Math.max(cps()*60*GAME_TIER_MIN[t], S.tot*GAME_TIER_PCT[t]); if (GAME_TIER_BUFF[t]) buff = GAME_TIER_BUFF[t]; }
       pay(tot); const parts = [`+${nf(tot)} commitment`];
       if (buff) { const on = Date.now() < buffs.gm; buffs.gx = on ? Math.max(buffs.gx,buff[0]) : buff[0]; buffs.gm = Math.max(on ? buffs.gm : 0, Date.now()+buff[1]*1000); parts.push(`income ×${buff[0]} for ${buff[1]>=60 ? Math.round(buff[1]/60)+" min" : buff[1]+"s"}`); }
       S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); Aud.bonus("cheer", 8); if (m === 3) setTimeout(() => stamp("guarantee"), 600); }

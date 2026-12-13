@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:17, v:"0.17", date:"Dec 12, 2026", title:"Better arcade medals", items:[
+  "Arcade medals now pay more the further you are: up to 20 minutes of income, or a share of everything you have earned, whichever is bigger. Thanks Horsey2800!",
+  "Medals still pay once ever, so replaying the arcade never farms anything."]},
  {n:16, v:"0.16", date:"Dec 12, 2026", title:"Menus you can always close", items:[
   "Fixed menus (like Account) that couldn’t be closed on phones: the Close button no longer hides under the status bar or notch.",
   "Your phone’s Back button now closes the open menu instead of leaving the game."]},

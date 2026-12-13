@@ -173,8 +173,10 @@ const IV_NEW_GAP = 300;                // a kind you have never seen can come th
    (no permanent bonus), once per tier per call. music = [song, part] (see audio.js).
    The code for each game lives in mgames*.js (keyed by id); the framework is mg.js.                         */
 const GAME_WIN_BONUS = 0.005;                         // +0.5% income for each minigame beaten (permanent)
-const GAME_WIN_MIN = 2;                                // first win pays this many minutes of income
-const GAME_TIER_MIN = [1, 2, 4, 6];                    // minutes of income paid the first time you reach Bronze / Silver / Gold / Platinum in a call
+const GAME_WIN_MIN = 5;                                // first win pays this many minutes of income
+const GAME_TIER_MIN = [3, 6, 12, 20];                    // minutes of income paid the first time you reach Bronze / Silver / Gold / Platinum in a call
+const GAME_TIER_PCT = [.003, .007, .015, .03];          // ...or this share of everything you have earned this call, whichever is bigger (so a medal is still worth something late on)
+const GAME_WIN_PCT = .008;                              // same idea for the first clear
 const GAME_TIER_BUFF = [null, [1.5, 60], [2, 120], [2, 180]];   // [income multiplier, seconds] for Silver / Gold / Platinum (the buffs don't stack: the better one wins)
 const MINIGAMES = [
  {id:"brk",name:"Bagel Cracker",icon:"🥯",after:"Bagel Cracker",tiers:[150,300,440,580],music:["fire","chorus"],how:"Crack the callers with the bagel, but the wall keeps creeping down on you. Catch ⏳ to freeze it and 📞 for a wide paddle. 3 bagels."},
