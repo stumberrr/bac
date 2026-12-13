@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:47, v:"0.47", date:"Dec 13, 2026", title:"Hey, look! buffed for Legacy click builds", items:[
+  "🖱 Your Legacy \u201CHey, look! stronger\u201D nodes now raise how much one Hey, look! can pay a lot more, so a big click build really pays off again (a heavy build can earn about as much from clicking as from its callers).",
+  "📈 Callers earn a bit more again (+18%). Players who don't click much are not affected by the click change."]},
  {n:46, v:"0.46", date:"Dec 13, 2026", title:"Rebalance: callers earn more, Hey, look! matters less", items:[
   "🧘 Clicking is no longer the main way to earn. Every Hey, look! now pays a small share of your income per second, so you can click less and still do well. It still helps, it just isn't required (suggested by bagel❄️).",
   "📈 All callers earn much more commitment, so the game moves faster, especially early on.",
