@@ -32,6 +32,10 @@ const DRAIN_BASE = 0.2;          // stability lost per second at the very start 
 const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted, so it slowly gets harder...
 const DAILY_MINUTES = 5;            // the daily bonus pays this many minutes of income...
 const DAILY_FLOOR = 2000;           // ...but never less than this much commitment (so brand-new players get something real)
+const GIFT_BUFF = [1.5, 300];      // a friend's gift: income x1.5 for 300 s each (the same for everyone, whoever sends it)
+const GIFT_MAX_SECS = 900;         // ...and gifts never stack the boost past 15 minutes
+const GIFT_SEND_SECS = 30;         // sending: 30 s of your income (at least GIFT_SEND_FLOOR) for your first 3 gifts each day
+const GIFT_SEND_FLOOR = 200;
 const DAILY_BUFF = [2, 120];        // ...plus income x2 for 120 seconds
 const MG_DRAIN_MULT = 0.2;       // while a minigame is open the connection drains this much slower (still drains, and "Hey, look!" still heals it)
 const DRAIN_MAX = 0.55;          // ...until it reaches this cap and stops getting worse (5 stability per click / 0.55 = one Hey, look! every ~9 s holds it)

@@ -58,7 +58,7 @@ $("dailygo").onclick = async () => { shut(); await claim(); };
 let want = false;
 function tryPop() {
   if (!want || !st || st.claimed || document.hidden) return;
-  if (cutOn || ended || pickOpen || mgOpen || boss || catchC || ev || document.querySelector(".modal.show")) return;
+  if (cutOn || ended || pickOpen || mgOpen || boss || catchC || ev || document.querySelector(".modal.show, .frp.show")) return;
   want = false; try { localStorage.setItem(PK, st.day); } catch (e) {}
   const v = Math.max(cps() * 60 * DAILY_MINUTES, DAILY_FLOOR);
   $("dailyt").innerHTML = `Claim today’s bonus and you get:<br><b>💰 +${nf(v)} commitment</b> (about ${DAILY_MINUTES} minutes of your income)<br><b>⚡ Income ×${DAILY_BUFF[0]} for ${Math.round(DAILY_BUFF[1] / 60)} minutes</b>` + (st.total ? `<br><span class="small">${st.total} day${st.total === 1 ? "" : "s"} claimed so far</span>` : "");

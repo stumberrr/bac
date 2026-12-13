@@ -89,3 +89,7 @@ CREATE INDEX IF NOT EXISTS idx_progress_user ON progress_log (user_id, t);
 
 -- daily bonus: the last New York day each player claimed, and how many days they have claimed in total
 CREATE TABLE IF NOT EXISTS daily (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0);
+
+-- daily gifts: one row per (sender, friend, New York day); cday is the day the receiver collected it (empty until then)
+CREATE TABLE IF NOT EXISTS gifts (sender TEXT NOT NULL, receiver TEXT NOT NULL, day TEXT NOT NULL, cday TEXT, PRIMARY KEY (sender, receiver, day));
+CREATE INDEX IF NOT EXISTS idx_gifts_rx ON gifts (receiver, cday);

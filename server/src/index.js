@@ -97,6 +97,8 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS progress_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, t INTEGER NOT NULL, play REAL, all_tot REAL, leg INTEGER, ach INTEGER, resets INTEGER, st INTEGER, clicks INTEGER, nodes INTEGER, games INTEGER, medals INTEGER)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_progress_user ON progress_log (user_id, t)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS daily (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS gifts (sender TEXT NOT NULL, receiver TEXT NOT NULL, day TEXT NOT NULL, cday TEXT, PRIMARY KEY (sender, receiver, day))"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_gifts_rx ON gifts (receiver, cday)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -577,6 +579,43 @@ async function dailyClaim(req, env, user) {
   if (!(w.meta && w.meta.changes)) return json(req, env, { ok: false, already: true, day: today, total: now ? now.total : 0, next: secsToNyMidnight() });   // a second tap at the same moment
   return json(req, env, { ok: true, day: today, total: now.total, next: secsToNyMidnight() });
 }
+/* ---------- daily gifts: one free gift per friend per New York day. The receiver gets a FIXED boost (the client decides the size, the server
+   only counts), so a rich player gifting a new one changes nothing. Receiving is capped per day; the sender gets a tiny reward for their first few gifts of the day. ---------- */
+const GIFT_CAP = 3, GIFT_REWARD_N = 3;
+async function giftInfo(env, uid, today = nyDay()) {
+  const sent = (await env.DB.prepare("SELECT receiver FROM gifts WHERE sender = ? AND day = ?").bind(uid, today).all()).results.map(r => r.receiver);
+  const yday = nyDay(new Date(Date.now() - 24 * 3600e3));
+  const wait = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday IS NULL AND day IN (?, ?)").bind(uid, today, yday).first()).n;
+  const got = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday = ?").bind(uid, today).first()).n;
+  const tot = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE sender = ?").bind(uid).first()).n;
+  return { sentTo: sent, waiting: Math.min(wait, Math.max(0, GIFT_CAP - got)), gotToday: got, cap: GIFT_CAP, sentTotal: tot, rewardLeft: Math.max(0, GIFT_REWARD_N - sent.length) };
+}
+async function giftSend(req, env, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
+  const to = String(b.to || "");
+  if (!to || to === user.id) return fail(req, env, 400, "Pick a friend.");
+  if (!(await areFriends(env, user.id, to))) return fail(req, env, 403, "You can only gift friends.");
+  const rx = await env.DB.prepare("SELECT banned FROM users WHERE id = ?").bind(to).first();
+  if (!rx || rx.banned) return fail(req, env, 404, "Player not found.");
+  const today = nyDay(), w = await env.DB.prepare("INSERT OR IGNORE INTO gifts (sender, receiver, day) VALUES (?, ?, ?)").bind(user.id, to, today).run();
+  const info = await giftInfo(env, user.id, today);
+  if (!(w.meta && w.meta.changes)) return json(req, env, { ok: false, already: true, ...info });
+  return json(req, env, { ok: true, reward: info.sentTo.length <= GIFT_REWARD_N, ...info });   // reward: this was one of the first few gifts today
+}
+async function giftClaim(req, env, user) {
+  const today = nyDay(), yday = nyDay(new Date(Date.now() - 24 * 3600e3));
+  const got = (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE receiver = ? AND cday = ?").bind(user.id, today).first()).n;
+  const room = Math.max(0, GIFT_CAP - got);
+  let n = 0;
+  if (room) {
+    const rows = (await env.DB.prepare("SELECT sender, day FROM gifts WHERE receiver = ? AND cday IS NULL AND day IN (?, ?) ORDER BY day, sender LIMIT ?").bind(user.id, today, yday, room).all()).results;
+    for (const r of rows) {   // each row is claimed by an UPDATE that only works once, so two taps at the same time can't double up
+      const w = await env.DB.prepare("UPDATE gifts SET cday = ? WHERE sender = ? AND receiver = ? AND day = ? AND cday IS NULL").bind(today, r.sender, user.id, r.day).run();
+      if (w.meta && w.meta.changes) n++;
+    }
+  }
+  return json(req, env, { ok: true, n, ...(await giftInfo(env, user.id, today)) });
+}
 async function putSave(req, env, user) {
   let body; try { body = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
   const baseRev = Number(body.baseRev) || 0, now = Date.now();
@@ -802,6 +841,7 @@ async function friendsState(req, env, url, user) {
     if (r.status === "accepted") out.friends.push(i); else if (r.a === user.id) out.outgoing.push(i); else out.incoming.push(i);
   }
   out.friends = sortFriends(out.friends);
+  try { out.gifts = await giftInfo(env, user.id); } catch (e) { out.gifts = null; }
   return json(req, env, out);
 }
 async function friendSearch(req, env, url, user) {
@@ -966,6 +1006,8 @@ export default {
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
+      if (path === "/friends/gift" && m === "POST") return giftSend(req, env, user);
+      if (path === "/gifts/claim" && m === "POST") return giftClaim(req, env, user);
       if (path === "/friends/state" && m === "GET") return friendsState(req, env, url, user);
       if (path === "/friends/search" && m === "GET") return friendSearch(req, env, url, user);
       if (path === "/friends/board" && m === "GET") return friendsBoard(req, env, url, user);

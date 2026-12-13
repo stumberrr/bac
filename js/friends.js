@@ -13,7 +13,7 @@ const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { ret
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const A = () => window.BACAcct || {};
 const logged = () => !!LS.get("bac-token");
-const FR = { friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
+const FR = { gifts: null, friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
 let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
 const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
 
@@ -44,7 +44,7 @@ const gameById = id => FR.games.find(g => g.id === id);
 const active = () => FR.games.filter(g => g.status === "active");
 
 /* ---------- loading and polling ---------- */
-async function loadFriends() { const r = await call("/friends/state"); if (!r.ok) return false; FR.friends = r.j.friends; FR.incoming = r.j.incoming; FR.outgoing = r.j.outgoing; FR.frAt = Date.now(); return true; }
+async function loadFriends() { const r = await call("/friends/state"); if (!r.ok) return false; FR.friends = r.j.friends; FR.incoming = r.j.incoming; FR.outgoing = r.j.outgoing; FR.gifts = r.j.gifts || FR.gifts; FR.frAt = Date.now(); return true; }
 async function loadGames() {
   const r = await call("/fgames"); if (!r.ok) return false;
   const old = new Map(FR.games.map(g => [g.id, g])); FR.games = r.j.games; FR.records = r.j.records;
@@ -72,7 +72,7 @@ function interval() {
 function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (polling) return schedule(); polling = true; try { await refresh(); } finally { polling = false; } schedule(); }, interval()); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && logged()) { clearTimeout(timer); timer = setTimeout(async () => { await refresh(); schedule(); }, 200); } });
 function badge() {
-  const n = myTurnCount() + FR.incoming.length, b = $("frbadge"); b.textContent = n > 9 ? "9+" : n; b.hidden = !n;
+  const n = myTurnCount() + FR.incoming.length + (FR.gifts ? FR.gifts.waiting : 0), b = $("frbadge"); b.textContent = n > 9 ? "9+" : n; b.hidden = !n;
   btn.classList.toggle("frpulse", myTurnCount() > 0);
 }
 
@@ -185,16 +185,48 @@ function gameHTML(g) {
     <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
 }
 
+/* ---------- daily gifts ---------- */
+function giftBuff(n) {   // the receiver's boost never depends on who sent it: x1.5 for 5 minutes each, in total never more than GIFT_MAX_SECS ahead, and it never lowers a bigger boost
+  const now = Date.now(), on = now < buffs.gm;
+  buffs.gx = on ? Math.max(buffs.gx, GIFT_BUFF[0]) : GIFT_BUFF[0];
+  const base = on ? buffs.gm : now; buffs.gm = Math.max(base, Math.min(now + GIFT_MAX_SECS * 1000, base + n * GIFT_BUFF[1] * 1000));   // never shortens a boost you already have
+}
+async function sendGift(id, b) {
+  if (b) b.disabled = true;
+  const r = await post("/friends/gift", { to: id });
+  if (!r.ok) { toast("🎁 " + (r.j.error || "Couldn’t send that right now.")); if (b) b.disabled = false; return; }
+  FR.gifts = { ...FR.gifts, ...r.j };
+  const f = frOf(id), nm = f ? f.name : "your friend";
+  if (r.j.ok) {
+    S.gs = Math.max(S.gs || 0, r.j.sentTotal || 0);
+    let t = `🎁 Gift sent to ${nm}!`;
+    if (r.j.reward) { const v = Math.max(cps() * GIFT_SEND_SECS, GIFT_SEND_FLOOR); pay(v); t += ` +${nf(v)} commitment for you.`; }
+    toast(t); save(); checkAch(); ui();
+  } else toast(`🎁 You already sent ${nm} a gift today.`);
+  render();
+}
+async function claimGifts(b) {
+  if (b) b.disabled = true;
+  const r = await post("/gifts/claim", {});
+  if (!r.ok) { toast("🎁 Couldn’t open the gifts right now."); if (b) b.disabled = false; return; }
+  FR.gifts = { ...FR.gifts, ...r.j };
+  if (r.j.n > 0) { giftBuff(r.j.n); say(`${r.j.n} gift${r.j.n === 1 ? "" : "s"} from friends! Income x${GIFT_BUFF[0]} for ${Math.round(Math.min(GIFT_MAX_SECS, r.j.n * GIFT_BUFF[1]) / 60)} min.`, "🎁"); try { Aud.bonus("cheer", 6); } catch (e) {} ui(); }
+  badge(); render();
+}
+
 /* ---------- tabs ---------- */
 const rowWho = u => `<a href="#" data-prof="${esc(u.id)}" class="frwho">${A().who ? A().who(u) : esc(u.name)}</a>`;
 function friendsTab() {
   let h = "";
   if (FR.incoming.length) h += `<h4>Friend requests</h4>` + FR.incoming.map(u => `<div class="frr">${rowWho(u)}<span><button class="ok" data-a="accept" data-id="${esc(u.id)}">Accept</button><button data-a="decline" data-id="${esc(u.id)}">✕</button></span></div>`).join("");
+  const G = FR.gifts;
+  if (G && G.waiting > 0) h += `<div class="frgift"><b>🎁 ${G.waiting} gift${G.waiting === 1 ? "" : "s"} waiting!</b><small>Each one is income ×${GIFT_BUFF[0]} for ${GIFT_BUFF[1] / 60} minutes.</small><button class="ok" data-a="gclaim">Open ${G.waiting === 1 ? "it" : "them"}</button></div>`;
   h += `<h4>Your friends (${FR.friends.length})</h4>`;
+  if (G && FR.friends.length) h += `<p class="small">🎁 Send each friend one free gift a day. They get a short income boost${G.rewardLeft > 0 ? `, and you get a little commitment for your first ${G.rewardLeft} gift${G.rewardLeft === 1 ? "" : "s"} today` : ""}.</p>`;
   if (!FR.friends.length) h += `<p class="small">No friends yet. Use the <b>➕ Add</b> tab to search by name, or open someone’s profile on the leaderboards and press “Add friend”.</p>`;
   for (const u of FR.friends) {
     const t = recTotal(u.id), ga = active().filter(g => g.opp.id === u.id), mineN = ga.filter(g => g.mine).length;
-    h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span><button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
+    h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span>${G ? (G.sentTo.includes(u.id) ? `<button disabled class="gsent" title="Already gifted today">🎁 ✔</button>` : `<button data-a="gift" data-id="${esc(u.id)}" title="Send a free daily gift">🎁</button>`) : ""}<button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
       <small class="frm">${u.seen ? "last synced " + ago(u.seen) : ""}${t.w + t.l + t.d ? ` · games: you ${t.w}–${t.l}${t.d ? "–" + t.d : ""}` : ""}</small>`;
     if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
     h += `</div>`;
@@ -308,6 +340,8 @@ P.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
   if (a === "login") { P.classList.remove("show"); $("acct-open").click(); }
   else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "add") loadBrowse(true); if (tab === "friends") loadFriends().then(render); render(); }
+  else if (a === "gift") sendGift(id, b);
+  else if (a === "gclaim") claimGifts(b);
   else if (a === "more") loadBrowse();
   else if (a === "back") { gview = null; msg = ""; armed = ""; $("frbody").dataset.h = ""; render(); }
   else if (a === "open") { gview = Number(id); msg = ""; render(); schedule(); }

@@ -373,3 +373,4 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 @media(prefers-reduced-motion:reduce){#daily-open.glow{animation:none;box-shadow:0 0 0 2px #ffb703}}
 
 .dailyb{text-align:center;max-width:360px}.dailyb .dbig{font-size:54px;line-height:1}.dailyb p{margin:10px 0;line-height:1.5}.dailyb .mrow{justify-content:center;margin-top:12px}
+.frgift{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px;margin:6px 0;border:1px solid var(--gold,#e8b84a);border-radius:10px;background:rgba(232,184,74,.1)}.frgift small{flex:1 1 100%;opacity:.8}.frgift button{margin-left:auto}.frr button.gsent{opacity:.6}

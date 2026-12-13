@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:28, v:"0.28", date:"Dec 12, 2026", title:"Daily gifts for friends", items:[
+  "🎁 You can now send each friend one free gift a day from the Friends panel. A gift gives them income ×1.5 for 5 minutes, and it is the same for everyone no matter who sends it. You can open up to 3 gifts a day, and the boost never builds past 15 minutes.",
+  "Your first 3 gifts each day also give you a little commitment. New achievements for gifts sent."]},
  {n:27, v:"0.27", date:"Dec 12, 2026", title:"Friends leaderboard", items:[
   "👥 The leaderboards now have a Friends tab (when you are logged in): see how you rank against just your friends on every board, even if they keep their profile private."]},
  {n:26, v:"0.26", date:"Dec 12, 2026", title:"Daily bonus pop-up", items:[
