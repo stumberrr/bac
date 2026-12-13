@@ -382,3 +382,5 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 .winh{cursor:grab;touch-action:none}.winh:active{cursor:grabbing}.frhb{display:flex;gap:4px}
 .frp.z1{width:min(560px,calc(100vw - 24px));height:min(820px,calc(100vh - 40px))}.frp.z2{width:min(920px,calc(100vw - 24px));height:calc(100vh - 24px)}
 @media(max-width:700px){.frp.z1,.frp.z2{height:calc(100vh - 12px)}.winh{cursor:auto}#mgz{display:none}}
+
+.ar .ab{display:block;color:var(--warn);opacity:.8;font-size:11px}

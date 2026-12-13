@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:40, v:"0.40", date:"Dec 13, 2026", title:"More arcade achievements", items:[
+  "🏆 New arcade achievements: Platinum in every minigame (The Perfect Cabinet), and Gold or better in 3, 9 and every minigame.",
+  "The top medal achievement used to ask for 80 medals, but there are only 72 to find, so it now asks for 60 (Medal Hoarder). Likewise “Joystick Jockey” asked for 20 beaten minigames when there are 18, so it now asks for 15. Nobody could have had either.",
+  "Every achievement now shows its own income bonus on its row, instead of the old “original vs newer” explanation. The four easy early ones (10 and 30 minutes played, first video reel, 5 reels) used to give nothing and now give +0.2% like the rest."]},
  {n:38, v:"0.38", date:"Dec 12, 2026", title:"What’s new opens after an update", items:[
   "After an update, the What’s new window now opens by itself the first time you play (once the call is quiet), so you can see what changed without hunting for the button."]},
  {n:37, v:"0.37", date:"Dec 12, 2026", title:"Faster update notice", items:[

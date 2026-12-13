@@ -61,7 +61,7 @@ function loadSave(){
 function fixAch(s){
   if (s.arcV !== 2) { s.arc = {}; s.arcV = 2; }                              // one-time: the minigames were reworked, so everyone's old Arcade bests are cleared
   if (s.ach.includes("w5")) s.ach[s.ach.indexOf("w5")] = "wn5";
-  s.ach = s.ach.filter(id => !/^(mg_|gx_|mgn\d|mgp\d)/.test(id));       // the minigame achievements were removed: they vanish from old saves (no compensation)
+  s.ach = s.ach.filter(id => !/^(mg_|gx_|mgn\d|mgp\d)/.test(id) && id !== "top1");       // the minigame achievements were removed: they vanish from old saves (no compensation)
   if (s.ach.includes("w1")) { if (s.winters >= 1 && !s.ach.includes("wn1")) s.ach.push("wn1"); if (!(s.bossW >= 1)) s.ach.splice(s.ach.indexOf("w1"), 1); }
   return s;
 }
@@ -206,12 +206,14 @@ A("Secrets","ivmort","Mortimer Overload","Count a roll call with 7 or more Morti
 L("Real call","real","Real call length","📅",()=>realDays(),days,REAL_MILESTONES.map(([d,l])=>({id:"real"+d,n:d,name:"Real call: "+l,d:`Our real Discord call reaches ${l}.`})));
 A("Real call","meta","Back And Committed","Earn EVERY other achievement. The game is maxed out.",()=>ACH.every(a=>a.id==="meta"||S.ach.includes(a.id)));
 /* ---- added Dec 2026: Arcade achievements and easy first-hour goals ---- */
-const NB = {nw:1, nb:1};   // nb = worth NO income (the easy early goals: everyone gets them, so veterans don't get a free boost)
+const NB = {nw:1};   // the easy early goals: worth the small +0.2% like every newer achievement
 const medalsTot = () => MINIGAMES.reduce((a,g) => a + (S.gM[g.id] === undefined ? 0 : S.gM[g.id]+1), 0);
 const platTot = () => MINIGAMES.filter(g => S.gM[g.id] === 3).length;
-L("Minigames","gwon","Minigames beaten","🕹️",gCount,nf,[[1,"mw1","Player One"],[5,"mw5","Arcade Regular"],[10,"mw10","Cabinet Collector"],[20,"mw20","Joystick Jockey"],[MINIGAMES.length,"mwall","Arcade Legend"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Beat every minigame (Bronze or better).":`Beat ${n} minigame${n>1?"s":""} (Bronze or better).`})));
-L("Minigames","medals","Medals earned","🏅",medalsTot,nf,[[5,"md5","Pocket Change"],[15,"md15","Shelf Space"],[40,"md40","Trophy Case"],[80,"md80","Medal Hoarder"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Collect ${n} medals across all minigames (each game’s Bronze, Silver, Gold and Platinum count).`})));
-L("Minigames","plat","Platinum medals","💎",platTot,nf,[[1,"pt1","Stumberrr Guaranteed"],[5,"pt5","Platinum Habit"],[15,"pt15","Platinum Plated"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Earn a Platinum medal in ${n} different minigame${n>1?"s":""}.`})));
+const goldTot = () => MINIGAMES.filter(g => S.gM[g.id] >= 2).length;     // Gold or Platinum
+L("Minigames","gwon","Minigames beaten","🕹️",gCount,nf,[[1,"mw1","Player One"],[5,"mw5","Arcade Regular"],[10,"mw10","Cabinet Collector"],[15,"mw15","Joystick Jockey"],[MINIGAMES.length,"mwall","Arcade Legend"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Beat every minigame (Bronze or better).":`Beat ${n} minigame${n>1?"s":""} (Bronze or better).`})));
+L("Minigames","medals","Medals earned","🏅",medalsTot,nf,[[5,"md5","Pocket Change"],[15,"md15","Shelf Space"],[40,"md40","Trophy Case"],[60,"md60","Medal Hoarder"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Collect ${n} medals across all minigames (each game’s Bronze, Silver, Gold and Platinum count).`})));
+L("Minigames","plat","Platinum medals","💎",platTot,nf,[[1,"pt1","Stumberrr Guaranteed"],[5,"pt5","Platinum Habit"],[15,"pt15","Platinum Plated"],[MINIGAMES.length,"ptall","The Perfect Cabinet"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Earn a Platinum medal in every single minigame.":`Earn a Platinum medal in ${n} different minigame${n>1?"s":""}.`})));
+L("Minigames","gold","Gold medals or better","🥇",goldTot,nf,[[3,"gd3","Going for Gold"],[9,"gd9","Golden Arcade"],[MINIGAMES.length,"gdall","Gold Standard"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Earn at least a Gold medal in every minigame.":`Earn a Gold (or Platinum) medal in ${n} different minigames.`})));
 L("Time","daily","Daily bonuses claimed","🎁",()=>S.dc||0,nf,[[1,"dc1","Day One"],[7,"dc7","Week One"],[14,"dc14","Fortnight Regular"],[30,"dc30","Monthly Subscriber"],[60,"dc60","Two Months Strong"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Claim the daily bonus on ${n} different day${n>1?"s":""} (they don’t have to be in a row).`})));
 L("Social","gifts","Daily gifts sent","🎁",()=>S.gs||0,nf,[[1,"gs1","Thoughtful"],[5,"gs5","Generous"],[25,"gs25","Santa"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Send ${n} daily gift${n>1?"s":""} to friends.`})));
 L("Social","chal","Friend challenges won","⚔️",()=>S.cw||0,nf,[[1,"cw1","First Blood"],[5,"cw5","Rival"],[15,"cw15","Nemesis"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Win ${n} friend challenge${n>1?"s":""}.`})));
@@ -223,7 +225,7 @@ A("Little things","holdp","Hold, Please","Press the pause button.",()=>S.hp>=1,N
 A("Little things","lurk1","Out Of Office","Turn on Lurk Mode.",()=>S.lk>=1,NW);
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
 let achKey = "", achOld = 0, achNew = 0;
-function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; if (a && a.nb) return; a && a.nw ? achNew++ : achOld++; }); }
+function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; a && a.nw ? achNew++ : achOld++; }); }
   const b = fx("achb"); return achOld*(.01+b) + achNew*(ACH_NEW_BONUS + b*ACH_NEW_BONUS/.01); }
 /* Secrets stay hidden until every visible achievement (except the final 100% one) is owned; then their hints appear so a completionist can finish them. */
 const secretsOpen = () => ACH.every(a => a.sec || a.id === "meta" || S.ach.includes(a.id));

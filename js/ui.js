@@ -63,7 +63,7 @@ document.addEventListener("click", e => { const rr = e.target.closest(".rar[data
 /* ---------- Building the static parts of the page ---------- */
 function build(){
   $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
-  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small></div><span class="rr"></span></div>`; });
+  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small><small class="ab">${"+"+((a.nw?ACH_NEW_BONUS:.01)*100).toFixed(1).replace(".0","")+"% income"}</small></div><span class="rr"></span></div>`; });
   $("ach").innerHTML = h;
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
   renderRng();
@@ -129,7 +129,7 @@ function uiNow(){
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
-  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. The original ones give +1% each, the newer ones +${(ACH_NEW_BONUS*100).toFixed(1)}%.`); }
+  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. Each achievement shows its own bonus.`); }
   if ($("achp").classList.contains("show")) apRender();
   const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
   { const lp = $("legp");                                           // a teaser on the Legacy tab until your very first Legacy point: how close you are (log scale, from 1B earned)
