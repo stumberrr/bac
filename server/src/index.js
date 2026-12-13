@@ -143,6 +143,11 @@ async function adminSuggestions(req, env, user, url) {
   const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, s.hidden, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s " + (all ? "" : "WHERE s.hidden = 0 ") + "ORDER BY s.id DESC LIMIT 60").all();
   return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, sent: r.sent ? r.sent.split(",") : [] })) });
 }
+async function adminPlayers(req, env, user) {      // when each player last synced their game (the closest thing we have to "last played")
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
+  return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, banned: !!r.banned })) });
+}
 async function adminHide(req, env, user) {      // hide (or unhide) a suggestion from the admin list. The player is told nothing.
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const b = await req.json().catch(() => ({})), id = parseInt(b.suggestion, 10);
@@ -730,6 +735,18 @@ async function friendIds(env, uid) {   // everyone I have an accepted friendship
 }
 const areFriends = async (env, x, y) => !!(await env.DB.prepare("SELECT 1 FROM friendships WHERE status = 'accepted' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(x, y, y, x).first());
 
+/* Friends list order: most recently synced first. Friends whose syncs are within SAME_WINDOW of each other (so they could both be playing right now)
+   count as a tie and go alphabetically. A tie group starts at its newest friend and takes everyone synced within the window of that friend. */
+const SAME_WINDOW = 6 * 60 * 1000;      // the game syncs about every 5 minutes while open, so 6 minutes means "playing at the same time"
+function friendOrder(x, y) { return (y.seen - x.seen) || x.name.localeCompare(y.name); }
+function sortFriends(list) {
+  const byTime = [...list].sort(friendOrder), out = [];
+  for (let i = 0; i < byTime.length;) {
+    const head = byTime[i].seen; let j = i; while (j < byTime.length && (head - byTime[j].seen) < SAME_WINDOW) j++;
+    out.push(...byTime.slice(i, j).sort((x, y) => x.name.localeCompare(y.name))); i = j;
+  }
+  return out;
+}
 async function friendsState(req, env, url, user) {
   const rs = (await env.DB.prepare("SELECT a, b, status FROM friendships WHERE a = ? OR b = ?").bind(user.id, user.id).all()).results;
   const ids = [...new Set(rs.map(r => (r.a === user.id ? r.b : r.a)))];
@@ -743,7 +760,7 @@ async function friendsState(req, env, url, user) {
     const other = r.a === user.id ? r.b : r.a, i = info[other]; if (!i) continue;
     if (r.status === "accepted") out.friends.push(i); else if (r.a === user.id) out.outgoing.push(i); else out.incoming.push(i);
   }
-  out.friends.sort((x, y) => x.name.localeCompare(y.name));
+  out.friends = sortFriends(out.friends);
   return json(req, env, out);
 }
 async function friendSearch(req, env, url, user) {
@@ -904,6 +921,7 @@ export default {
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
+      if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
       if (path === "/friends/state" && m === "GET") return friendsState(req, env, url, user);
       if (path === "/friends/search" && m === "GET") return friendSearch(req, env, url, user);
