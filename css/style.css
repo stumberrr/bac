@@ -326,3 +326,24 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 @media(min-width:701px){#news-open .lb{display:none}#news-open{padding:0 11px}}
 
 #newsall{display:block;margin:12px auto 4px}
+
+/* ---- friend games, round 2 ---- */
+.fgb.rv{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;background:#1f7a3d;padding:4px;border-radius:12px;width:min(100%,320px)}
+.fgb.rv button{aspect-ratio:1;padding:0;background:#2a9650;border-radius:4px;display:flex;align-items:center;justify-content:center;position:relative}.fgb.rv button:disabled{opacity:1;cursor:default}
+.fgb.rv i{width:84%;height:84%;border-radius:50%;display:block;box-shadow:0 1px 3px #0006}.fgb.rv .you i{background:var(--pri)}.fgb.rv .opp i{background:var(--bad)}
+.fgb.rv .hint::after{content:"";width:28%;height:28%;border-radius:50%;background:#fff8}.fgb.rv .hint:hover{background:#38b562}.fgb.rv .lastm{outline:2px solid var(--warn);outline-offset:-2px}.fgb.rv .flipped i{box-shadow:0 0 0 2px #fff}
+.fgb.ck{display:grid;grid-template-columns:repeat(8,1fr);width:min(100%,320px);border:4px solid #5b3a1e;border-radius:6px;background:#5b3a1e}
+.fgb.ck .lt{aspect-ratio:1;background:#f0d9b5}.fgb.ck button{aspect-ratio:1;padding:0;border-radius:0;background:#b58863;display:flex;align-items:center;justify-content:center}.fgb.ck button:disabled{opacity:1;cursor:default}
+.fgb.ck .pc{width:78%;height:78%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px;color:#fff;box-shadow:0 2px 3px #0007,inset 0 0 0 3px #fff3}.fgb.ck .pc.you{background:var(--pri)}.fgb.ck .pc.opp{background:var(--bad)}
+.fgb.ck .can .pc{box-shadow:0 0 0 3px var(--warn)}.fgb.ck .sel{background:#e0b85c}.fgb.ck .dest{background:#7fc97f}.fgb.ck .dest::after{content:"";width:30%;height:30%;border-radius:50%;background:#0006}.fgb.ck .lastm:not(.sel){background:#cfa56b}
+.fgb.mc{display:grid;grid-template-columns:56px repeat(6,1fr) 56px;grid-template-rows:56px 56px;gap:6px;width:min(100%,400px);background:#7a4b22;padding:10px;border-radius:18px}
+.fgb.mc .pit,.fgb.mc .st{display:flex;align-items:center;justify-content:center;border-radius:50%;background:#4d2d12;color:#ffe9c9;font-size:20px;font-weight:800;padding:0}.fgb.mc .st{border-radius:24px;flex-direction:column;font-size:24px;line-height:1}.fgb.mc .st small{font-size:9px;font-weight:600;max-width:50px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fgb.mc .pit.you:not(:disabled):hover{background:#6b4020}.fgb.mc button:disabled{opacity:1;cursor:default}.fgb.mc .you{box-shadow:inset 0 0 0 2px var(--pri)}.fgb.mc .opp{box-shadow:inset 0 0 0 2px var(--bad)}.fgb.mc .lastm{background:#8a5a2c}
+.fgb.gm{display:grid;grid-template-columns:repeat(15,1fr);width:min(100%,360px);background:#dcb35c;padding:4px;border-radius:6px;gap:0}
+.fgb.gm button{aspect-ratio:1;padding:0;border-radius:0;background:transparent;box-shadow:inset 0 0 0 .5px #8a6a2a;position:relative}.fgb.gm button:disabled{opacity:1;cursor:default}
+.fgb.gm button.you::before,.fgb.gm button.opp::before{content:"";position:absolute;inset:12%;border-radius:50%;box-shadow:0 1px 2px #0006}.fgb.gm .you::before{background:var(--pri)}.fgb.gm .opp::before{background:var(--bad)}
+.fgb.gm .lastm::after{content:"";position:absolute;inset:38%;border-radius:50%;background:#fff}.fgb.gm .win::before{outline:2px solid #fff}.fgb.gm button:not(:disabled):hover{background:#0002}
+.fgb.bs{width:min(100%,300px)}.fgb.bs .small{display:block;margin:6px 0 3px}.bsg{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;background:#1b4f7a;padding:2px;border-radius:6px}
+.bsg>*{aspect-ratio:1;padding:0;border-radius:2px;background:#2d7fb8;position:relative;min-height:0}.bsg button:disabled{opacity:1;cursor:default}.bsg.enemy button:not(:disabled):hover{background:#5ab0e6}
+.bsg .miss::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#fff9}.bsg .hit{background:#d9534f!important}.bsg .hit::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800}
+.bsg .sunk{background:#7a1f1f!important}.bsg .ship{background:#8a9aa8}.bsg .ship.hit{background:#d9534f}.bsg .lastm{outline:2px solid var(--warn);outline-offset:-2px;z-index:1}

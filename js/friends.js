@@ -110,7 +110,49 @@ function boardRPS(g) {
     <p class="small">${over ? "" : mine === null ? "Pick one. Your friend can’t see it until you both have." : `You picked ${RP[mine]}. ${theirs === null ? "Waiting for " + esc(g.opp.name) + "…" : esc(g.opp.name) + " has picked too, revealing…"}`}</p>
     <div class="rpsh">${hist}</div></div>`;
 }
-const BOARD = { ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS };
+
+/* ---- Reversi ---- */
+function boardRV(g) {
+  const s = g.state, can = g.mine, hint = new Set(can ? BACFG.hint(s, g.me) : []), fl = new Set(s.fl || []);
+  return `<div class="fgb rv">${s.b.map((v, i) => `<button data-m="${i}" ${hint.has(i) ? "" : "disabled"} class="${v === -1 ? (hint.has(i) ? "hint" : "") : mark(g, v)} ${s.last === i ? "lastm" : ""} ${fl.has(i) ? "flipped" : ""}" aria-label="Square ${i + 1}">${v === -1 ? "" : "<i></i>"}</button>`).join("")}</div>`;
+}
+/* ---- Checkers (the board is turned so your own pieces are always at the bottom) ---- */
+let ckSel = null;
+function boardCK(g) {
+  const s = g.state, hints = g.mine ? BACFG.hint(s, g.me) : [], from = new Set(hints.map(m => m >> 6)), flip = g.me === 1;
+  if (s.must != null && g.mine) ckSel = s.must;
+  if (ckSel !== null && !from.has(ckSel)) ckSel = null;
+  const dest = new Set(ckSel === null ? [] : hints.filter(m => m >> 6 === ckSel).map(m => m & 63)), last = s.last || [];
+  let h = "";
+  for (let k = 0; k < 64; k++) {
+    const i = flip ? 63 - k : k, r = i >> 3, c = i & 7, dark = (r + c) % 2 === 1, v = s.b[i];
+    if (!dark) { h += `<span class="lt"></span>`; continue; }
+    const cls = `${dest.has(i) ? "dest" : ""} ${ckSel === i ? "sel" : ""} ${from.has(i) && ckSel !== i ? "can" : ""} ${last.includes(i) ? "lastm" : ""}`;
+    h += `<button data-ck="${i}" class="${cls}" ${from.has(i) || dest.has(i) ? "" : "disabled"} aria-label="Square ${i + 1}">${v === -1 ? "" : `<i class="pc ${(v & 1) === g.me ? "you" : "opp"}">${v >= 2 ? "♛" : ""}</i>`}</button>`;
+  }
+  return `<div class="fgb ck">${h}</div>`;
+}
+/* ---- Mancala ---- */
+function boardMC(g) {
+  const s = g.state, me = g.me, op = 1 - me, can = g.mine;
+  let h = `<div class="fgb mc"><div class="st opp" style="grid-column:1;grid-row:1/3">${s.h[op*7 + 6]}<small>${esc(g.opp.name)}</small></div>`;
+  for (let j = 5; j >= 0; j--) h += `<div class="pit opp ${s.last === op*7 + j ? "lastm" : ""}" style="grid-column:${7 - j};grid-row:1">${s.h[op*7 + j]}</div>`;
+  for (let j = 0; j < 6; j++) h += `<button data-m="${j}" class="pit you ${s.last === me*7 + j ? "lastm" : ""}" style="grid-column:${j + 2};grid-row:2" ${can && s.h[me*7 + j] ? "" : "disabled"} aria-label="Pit ${j + 1}">${s.h[me*7 + j]}</button>`;
+  return h + `<div class="st you" style="grid-column:8;grid-row:1/3">${s.h[me*7 + 6]}<small>You</small></div></div>`;
+}
+/* ---- Gomoku ---- */
+function boardGM(g) {
+  const s = g.state, can = g.mine, win = new Set(s.cells || []);
+  return `<div class="fgb gm">${s.b.map((v, i) => `<button data-m="${i}" ${can && v === -1 ? "" : "disabled"} class="${v === -1 ? "" : mark(g, v)} ${win.has(i) ? "win" : ""} ${s.last === i ? "lastm" : ""}" aria-label="Square ${i + 1}"></button>`).join("")}</div>`;
+}
+/* ---- Battleship ---- */
+function boardBS(g) {
+  const s = g.state, me = g.me, op = 1 - me, can = g.mine, mineShip = new Set(s.f[me].flat()), sunk = new Set(s.f[op].flat()), mine = s.sh[me], theirs = s.sh[op];
+  const enemy = Array.from({ length: 100 }, (_, i) => `<button data-m="${i}" class="${mine[i] === 1 ? "hit" : mine[i] === 0 ? "miss" : ""} ${sunk.has(i) ? "sunk" : ""} ${s.last === i && !can ? "lastm" : ""}" ${can && mine[i] === -1 ? "" : "disabled"} aria-label="Fire at ${String.fromCharCode(65 + (i % 10))}${Math.floor(i / 10) + 1}"></button>`).join("");
+  const own = Array.from({ length: 100 }, (_, i) => `<div class="${mineShip.has(i) ? "ship" : ""} ${theirs[i] === 1 ? "hit" : theirs[i] === 0 ? "miss" : ""} ${s.last === i && can ? "lastm" : ""}"></div>`).join("");
+  return `<div class="fgb bs"><b class="small">Enemy waters${can ? " · tap to fire" : ""}</b><div class="bsg enemy">${enemy}</div><b class="small">Your fleet</b><div class="bsg own">${own}</div></div>`;
+}
+const BOARD = { ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS, rv: boardRV, ck: boardCK, mc: boardMC, gm: boardGM, bs: boardBS };
 
 function statusLine(g) {
   const s = g.state, o = esc(g.opp.name);
@@ -127,11 +169,19 @@ function recLine(g) {
   const r = recOf(g.opp.id, g.game), t = recTotal(g.opp.id);
   return `<p class="small frrec">${gname(g.game)} record vs ${esc(g.opp.name)}: <b>${r.w}</b> won · <b>${r.l}</b> lost${r.d ? ` · ${r.d} draw${r.d > 1 ? "s" : ""}` : ""}<br>All games: ${t.w}–${t.l}${t.d ? "–" + t.d : ""}</p>`;
 }
-function scoreDAB(g) { const s = g.state; return g.game === "dab" ? `<p class="small">Boxes: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${esc(g.opp.name)} ${s.sc[1 - g.me]}</b> <span class="small">(close a box to go again)</span></p>` : ""; }
+function extraLine(g) {
+  const s = g.state, o = esc(g.opp.name), live = g.status === "active";
+  if (g.game === "dab") return `<p class="small">Boxes: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${o} ${s.sc[1 - g.me]}</b> <span class="small">(close a box to go again)</span></p>`;
+  if (g.game === "rv") return `<p class="small">Discs: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${o} ${s.sc[1 - g.me]}</b>${live && s.pass !== undefined ? ` · ${s.pass === g.me ? "You had" : o + " had"} no move and passed` : ""}</p>`;
+  if (g.game === "mc") return `<p class="small">Stores: <b style="color:var(--pri)">You ${s.h[g.me*7 + 6]}</b> · <b style="color:var(--bad)">${o} ${s.h[(1 - g.me)*7 + 6]}</b>${live && s.again ? (g.mine ? " · your last stone landed in your store, go again!" : " · " + o + " goes again") : ""}${s.cap ? ` · ${s.cap[2]} stone${s.cap[2] > 1 ? "s" : ""} captured` : ""}</p>`;
+  if (g.game === "ck") return live && s.must != null ? `<p class="small">${g.mine ? "Keep jumping with the same piece!" : o + " is mid-jump…"}</p>` : "";
+  if (g.game === "bs") { const ft = a => a.filter(x => x === 1).length; return `<p class="small">Hits: <b style="color:var(--pri)">You ${ft(s.sh[g.me])}</b> · <b style="color:var(--bad)">${o} ${ft(s.sh[1 - g.me])}</b> of 17${live && s.sank ? ` · ${g.mine ? o + " sank your" : "You sank their"} ${s.sank}-square ship!` : ""}</p>`; }
+  return "";
+}
 function gameHTML(g) {
   if (!g) return `<button class="frb2" data-a="back">← Back</button><p class="small">That game isn’t available any more.</p>`;
   const over = g.status !== "active", mkb = BOARD[g.game](g);
-  return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${scoreDAB(g)}${mkb}${recLine(g)}
+  return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${extraLine(g)}${mkb}${recLine(g)}
     <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
 }
 
@@ -225,6 +275,7 @@ async function act(a, id, el) {
   if (window.BACAcct && BACAcct.refreshProfile) BACAcct.refreshProfile();
 }
 async function newGame(fid, game) {
+  ckSel = null;
   const r = await post("/fgames/new", { friend: fid, game }); if (!r.ok) { toast(r.j.error || "Couldn’t start that game."); return; }
   await loadGames(); pick = null; gview = r.j.id; msg = ""; badge(); render(); schedule();
 }
@@ -247,6 +298,13 @@ async function resign() {
 P.addEventListener("click", async e => {
   const pr = e.target.closest("[data-prof]"); if (pr) { e.preventDefault(); if (A().openProfile) A().openProfile(pr.dataset.prof); return; }
   const mv = e.target.closest("[data-m]"); if (mv && gview) { sendMove(Number(mv.dataset.m)); return; }
+  const kk = e.target.closest("[data-ck]"); if (kk && gview) {                      // checkers: tap a piece, then tap where it goes
+    const sq = Number(kk.dataset.ck), g = gameById(gview); if (!g || !g.mine) return;
+    const hs = BACFG.hint(g.state, g.me);
+    if (ckSel !== null && hs.includes(ckSel * 64 + sq)) { const m = ckSel * 64 + sq; ckSel = null; sendMove(m); }
+    else { ckSel = hs.some(m => m >> 6 === sq) ? sq : null; render(); }
+    return;
+  }
   const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
   if (a === "login") { P.classList.remove("show"); $("acct-open").click(); }
   else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "add") loadBrowse(true); if (tab === "friends") loadFriends().then(render); render(); }
