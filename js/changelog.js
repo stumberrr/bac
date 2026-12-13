@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:27, v:"0.27", date:"Dec 12, 2026", title:"Friends leaderboard", items:[
+  "👥 The leaderboards now have a Friends tab (when you are logged in): see how you rank against just your friends on every board, even if they keep their profile private."]},
  {n:26, v:"0.26", date:"Dec 12, 2026", title:"Daily bonus pop-up", items:[
   "🎁 The first time you open the game each day, a pop-up now tells you exactly what the daily bonus gives you and lets you claim it right there. It waits for videos, minigames and other pop-ups to finish first."]},
  {n:25, v:"0.25", date:"Dec 12, 2026", title:"Daily bonus", items:[

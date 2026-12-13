@@ -39,6 +39,7 @@ const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => 
 
 let pwOpen = "", pwMsg = "", pwName = "", picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;
 let loggedOut = false;   // true once we KNOW nobody is logged in (never guessed while the server is unreachable)
+let scope = "all";   // leaderboards: "all" players or just "friends"
 let view = "lb", board = "tot", rows = null, rank = null, prof = null, note = "", syncNote = "";
 let backTo = "lb", whoD = null, frArm = "", frMsg = "";   // whoD = {id, title, rows} for the "who has this achievement" list
 
@@ -220,11 +221,14 @@ function accountHTML() {
     <p class="small">This removes your cloud save, profile, linked logins and leaderboard entry. Your progress on this device stays.</p>`;
 }
 function lbHTML() {
-  const tabs = `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-board="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
+  if (!user) scope = "all";
+  const who2 = user ? `<div class="tabs scope"><button class="${scope === "all" ? "on" : ""}" data-scope="all">🌍 Everyone</button><button class="${scope === "friends" ? "on" : ""}" data-scope="friends">👥 Friends</button></div>` : "";
+  const tabs = who2 + `<div class="tabs">${Object.keys(BOARDS).map(k => `<button class="${k === board ? "on" : ""}" data-board="${k}">${BOARDS[k][0]}</button>`).join("")}</div>`;
   if (!rows) return tabs + `<p class="small">Loading…</p>`;
+  if (scope === "friends" && !rows.some(r => user && r.id !== user.id)) return tabs + `<p class="small">No friends here yet. Open someone’s profile from the leaderboard and tap Add friend, and you’ll be ranked against them here.</p>`;
   const you = !user || !rank ? "" : rank.needName ? `<p class="small lbyou">Pick a leaderboard name in your account to appear here.</p>` : rank.hidden ? `<p class="small lbyou">You’re hidden from the leaderboards.</p>` : rank.rank ? `<p class="small lbyou">Your rank: <b>#${rank.rank}</b> (${val(board, rank.value)})</p>` : "";
   const list = rows.length ? `<div class="lbl">${rows.map((r, i) => `<div class="lbr${user && r.id === user.id ? " me" : ""}"><span class="rk">${i + 1}</span><span class="nm"><a href="#" data-p="${esc(r.id)}">${who(r)}</a>${handleTag(r)}</span><span class="vl">${val(board, r.v)}</span></div>`).join("")}</div>` : `<p class="small">Nobody is on this board yet. Log in and sync to be the first.</p>`;
-  return tabs + you + list;
+  return tabs + (scope === "friends" ? "" : you) + list;
 }
 /* ---------- Profile page: the achievements here use the same definitions as the game, but hide what this viewer should not see yet ---------- */
 const metN = x => { let n = 0; while (n < CALLERS.length && (n === 0 || (x.own[n] || 0) > 0 || x.allTot >= COSTS[n] * .3)) n++; return n; };   // callers THIS player has met (same rule as the game)
@@ -306,6 +310,10 @@ function render() {
 }
 async function loadBoard() {
   rows = null; rank = null; render();
+  if (scope === "friends" && user) {
+    const r = await api("/leaderboard/friends?board=" + board);
+    rows = r.ok ? r.j.rows : []; if (!r.ok) syncNote = "Can’t reach the server right now."; if (view === "lb") render(); return;
+  }
   const r = await api("/leaderboard?board=" + board);
   rows = r.ok ? r.j.rows : []; if (!r.ok) syncNote = "Can’t reach the server right now.";
   if (user) { const k = await api("/rank?board=" + board); if (k.ok) rank = k.j; }
@@ -325,6 +333,7 @@ $("lbody").onclick = async e => {
     else if (a === "fplay") { BACFriends.play(id); return; }
     else if (a === "frm") { if (frArm !== id) { frArm = id; setTimeout(() => { if (frArm === id) { frArm = ""; if (view === "prof") render(); } }, 3000); } else { frArm = ""; await fetchRm(id); } }
     render(); return; }
+  const sb = e.target.closest("[data-scope]"); if (sb) { scope = sb.dataset.scope; loadBoard(); return; }
   const bb = e.target.closest("[data-board]"); if (bb) { board = bb.dataset.board; loadBoard(); return; }
   if (e.target.closest('[data-a="back"]')) { view = view === "prof" && backTo === "who" && whoD ? "who" : "lb"; if (view === "lb" && !rows) loadBoard(); else render(); }
 };

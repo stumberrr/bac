@@ -657,6 +657,15 @@ async function leaderboard(req, env, url, ctx) {
   return new Response(payload, { headers: { "Content-Type": "application/json", ...corsHeaders(req, env) } });
 }
 
+/** Just you and your accepted friends, ranked on one board. Friends already see each other's profiles, so this ignores the "hidden from leaderboards" switch. */
+async function friendBoard(req, env, url, user) {
+  const board = url.searchParams.get("board") || "tot", col = BOARDS[board];
+  if (!col) return fail(req, env, 400, "Unknown board.");
+  const ids = [...new Set([user.id, ...(await friendIds(env, user.id))])];
+  const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name AS d, s.${col} AS v FROM users u JOIN saves s ON s.user_id = u.id WHERE u.banned = 0 AND u.id IN (${ids.map(() => "?").join(",")}) ORDER BY s.${col} DESC, u.name LIMIT 100`).bind(...ids).all()).results;
+  return json(req, env, { board, rows: rows.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) });
+}
+
 /* ---------- Achievement rarity: how many of the players shown on the leaderboards have each achievement (recounted at most every 5 minutes) ---------- */
 async function achStats(req, env, ctx) {
   const cache = caches.default, key = new Request(new URL(req.url).origin + "/achstats");
@@ -993,6 +1002,7 @@ export default {
       if (im && m === "DELETE") return unlinkIdentity(req, env, user, Number(im[1]));
       if (path === "/arcade" && m === "POST") return arcadeSubmit(req, env, user);
       if (path === "/rank" && m === "GET") return myRank(req, env, url, user);
+      if (path === "/leaderboard/friends" && m === "GET") return friendBoard(req, env, url, user);
       if (path === "/settings" && m === "POST") {
         const b = await req.json().catch(() => ({}));
         await env.DB.prepare("UPDATE users SET public = ? WHERE id = ?").bind(b.public ? 1 : 0, user.id).run();
