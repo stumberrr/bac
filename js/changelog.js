@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:44, v:"0.44", date:"Dec 13, 2026", title:"Hide the achievements you already have", items:[
+  "☑️ The Achievements page has a “Hide the ones I have” checkbox, so you only see what is left to earn."]},
  {n:43, v:"0.43", date:"Dec 13, 2026", title:"Fruit Loops Crush: shapes, powerups and a second per match", items:[
   "🍩 Every colour in Fruit Loops Crush now has its own shape (circle, square, triangle, diamond, hexagon, star), so they are easy to tell apart.",
   "💥 Powerups: match 4 in a row for a line blaster (clears its row or column), match 5 for a rainbow (swap it with any loop to clear every loop of that colour), or match an L or T shape for a bomb (clears the 3x3 around it). They set each other off in chains.",

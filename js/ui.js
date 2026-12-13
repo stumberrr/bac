@@ -69,9 +69,15 @@ let achMode = "cat"; try { achMode = localStorage.getItem("bac-achsort") || "cat
 function achLayout(){
   let list = ACH.slice(); if (achMode !== "cat") { if (ARS.n > 0) { const ix = new Map(ACH.map((a,i) => [a.id,i])); const dir = achMode === "rare" ? 1 : -1; list.sort((x,y) => dir*((ARS.c[x.id]||0) - (ARS.c[y.id]||0)) || ix.get(x.id) - ix.get(y.id)); } else achMode = "cat"; }
   let h = "", cat = ""; list.forEach(a=>{ if(achMode === "cat" && a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small><small class="ab">${(achMode === "cat" ? "" : a.cat+" · ")+"+"+((a.nw?ACH_NEW_BONUS:.01)*100).toFixed(1).replace(".0","")+"% income"}</small></div><span class="rr"></span></div>`; });
-  $("ach").innerHTML = h; const sel = $("achs"); if (sel) sel.value = achMode; achK = ""; achN = -1; achRarity();
+  $("ach").innerHTML = h; const sel = $("achs"); if (sel) sel.value = achMode; achK = ""; achN = -1; achRarity(); achFilter();
 }
-document.addEventListener("change", e => { if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
+let achHide = false; try { achHide = localStorage.getItem("bac-achhide") === "1"; } catch (e) {}
+function achFilter(){                        // "Hide the ones I have": hides owned rows, and any category title that has nothing left under it
+  const rows = document.querySelectorAll("#ach .ar"); rows.forEach(e => { e.style.display = achHide && S.ach.includes(e.dataset.a) ? "none" : ""; });
+  document.querySelectorAll("#ach .ah").forEach(h => { let n = h.nextElementSibling, any = false; while (n && !n.classList.contains("ah")) { if (n.style.display !== "none") any = true; n = n.nextElementSibling; } h.style.display = any ? "" : "none"; });
+  const cb = $("achh"); if (cb) cb.checked = achHide;
+}
+document.addEventListener("change", e => { if (e.target.id === "achh") { achHide = e.target.checked; try { localStorage.setItem("bac-achhide", achHide ? "1" : "0"); } catch (_) {} achFilter(); return; } if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
   achMode = v; try { localStorage.setItem("bac-achsort", v); } catch (_) {} achLayout(); });
 function build(){
   $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
@@ -140,7 +146,7 @@ function uiNow(){
   const vis = UP.filter(u=>!S.up.includes(u.id) && upUnlocked(u)).sort((a,b)=>a.cost-b.cost).slice(0,24), key = vis.map(u=>u.id).join();
   if (key !== upKey) { upKey = key; $("upg").innerHTML = vis.map(u=>`<button data-u="${u.id}" aria-label="${u.name}"><b>${u.ic}</b><small>${nf(u.cost)}</small></button>`).join("") || '<span class="small">Grow the call to unlock upgrades.</span>'; }
   document.querySelectorAll("[data-u]").forEach(b=>b.disabled = S.commit < UPM[b.dataset.u].cost);
-  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. Each achievement shows its own bonus.`); }
+  if (achN !== S.ach.length) { achN = S.ach.length; document.querySelectorAll("#ach .ar").forEach(e=>e.classList.toggle("on",S.ach.includes(e.dataset.a))); achFilter(); $("achc").textContent = `${achN}/${ACH.length}`; sT($("achn"), `Achievements add +${(achBoost()*100).toFixed(1)}% to all income so far. Each achievement shows its own bonus.`); }
   if ($("achp").classList.contains("show")) apRender();
   const L = legNext(), lb = S.leg*(LEG_POINT_BONUS+fx("legb"));
   { const lp = $("legp");                                           // a teaser on the Legacy tab until your very first Legacy point: how close you are (log scale, from 1B earned)
