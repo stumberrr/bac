@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:34, v:"0.34", date:"Dec 12, 2026", title:"Update button really updates", items:[
+  "The “A new version is out” button now does a full refresh (like Ctrl+Shift+R), so it can’t keep showing the old version from the browser’s cache."]},
  {n:33, v:"0.33", date:"Dec 12, 2026", title:"Gift senders and a tidier Stats page", items:[
   "🎁 Gifts now tell you who sent them, both when they are waiting and when you open them.",
   "The Stats page now lists every income bonus (minigame clears, medals and Legacy nodes were missing), so the rows add up to the total multiplier."]},
@@ -137,7 +139,13 @@ badge();
    the page is out of date, so show a small banner (never an automatic reload: the player decides when). Pushing an update with a new changelog entry is all it takes. ---------- */
 let stale = false, lastCheck = 0;
 const bar = document.createElement("button"); bar.id = "newver"; bar.hidden = true; bar.textContent = "✨ A new version is out. Tap to reload.";
-bar.onclick = () => { try { save(); } catch (e) {} location.reload(); }; document.body.appendChild(bar);
+bar.onclick = async () => {   // like Ctrl+Shift+R: first re-download every file of the game past the browser cache, THEN reload (a plain reload can keep using the old cached scripts)
+  try { save(); } catch (e) {}
+  bar.textContent = "Updating…"; bar.disabled = true;
+  const urls = [location.pathname, ...[...document.querySelectorAll("script[src], link[rel=stylesheet][href], link[rel=manifest][href]")].map(e => e.getAttribute("src") || e.getAttribute("href"))].filter(u => u && !/^([a-z]+:)?\/\//i.test(u));
+  try { await Promise.race([Promise.all(urls.map(u => fetch(u, { cache: "reload" }).catch(() => {}))), new Promise(r => setTimeout(r, 6000))]); } catch (e) {}
+  location.reload();
+}; document.body.appendChild(bar);
 async function versionCheck() {
   if (stale || document.hidden || Date.now() - lastCheck < 120000) return; lastCheck = Date.now();
   try {
