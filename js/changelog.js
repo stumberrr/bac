@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:16, v:"0.16", date:"Dec 12, 2026", title:"Menus you can always close", items:[
+  "Fixed menus (like Account) that couldn’t be closed on phones: the Close button no longer hides under the status bar or notch.",
+  "Your phone’s Back button now closes the open menu instead of leaving the game."]},
  {n:15, v:"0.15", date:"Dec 12, 2026", title:"Five new games with friends", items:[
   "Reversi, Checkers, Mancala, Gomoku and Battleship, all turn-based against your friends, with win records like the others.",
   "Battleship keeps both fleets hidden. Checkers makes you capture when you can, and the board turns so your pieces are always at the bottom."]},

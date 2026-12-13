@@ -68,4 +68,20 @@ window.capsLoad = async function (n) {             // called by cutOpen() for ea
   cv.appendChild(t); t.track.mode = SET.cc ? "showing" : "hidden"; ccb.hidden = false; capsApply();
 };
 ccb.onclick = () => { SET.cc = !SET.cc; saveSet(); capsApply(); };
+
+/* ---------- the phone's Back button closes the top menu instead of leaving the game ---------- */
+const OV = ".tree.show,#frp.show,#setm.show,#newsm.show,#sugm.show,#admm.show", CLOSERS = "#tclose,#sclose,#apclose,#aclose,#lclose,#frx,#vmx,#newsx,#sugx,#admx";
+let pushed = false;
+const shownMenus = () => [...document.querySelectorAll(OV)];
+function ovSync() {
+  const n = shownMenus().length;
+  if (n && !pushed) { try { history.pushState({ bacov: 1 }, ""); pushed = true; } catch (e) {} }
+  else if (!n && pushed) { pushed = false; try { if (history.state && history.state.bacov) history.back(); } catch (e) {} }
+}
+new MutationObserver(ovSync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+addEventListener("popstate", () => {
+  if (!pushed) return; pushed = false;
+  const top = shownMenus().pop(); if (top) { const b = top.querySelector(CLOSERS); if (b) b.click(); else top.classList.remove("show"); }
+  ovSync();
+});
 })();

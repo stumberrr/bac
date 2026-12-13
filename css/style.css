@@ -347,3 +347,9 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 .bsg>*{aspect-ratio:1;padding:0;border-radius:2px;background:#2d7fb8;position:relative;min-height:0}.bsg button:disabled{opacity:1;cursor:default}.bsg.enemy button:not(:disabled):hover{background:#5ab0e6}
 .bsg .miss::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#fff9}.bsg .hit{background:#d9534f!important}.bsg .hit::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800}
 .bsg .sunk{background:#7a1f1f!important}.bsg .ship{background:#8a9aa8}.bsg .ship.hit{background:#d9534f}.bsg .lastm{outline:2px solid var(--warn);outline-offset:-2px;z-index:1}
+
+/* ---- menus can always be closed: header stays below any notch/status bar, and the phone's Back button closes the top menu (js/settings.js) ---- */
+.th{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-left:calc(16px + env(safe-area-inset-left,0px));padding-right:calc(16px + env(safe-area-inset-right,0px))}
+.tb{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+@media(max-width:700px){.th{padding-top:calc(10px + env(safe-area-inset-top,0px))}}
+.frp{padding-top:env(safe-area-inset-top,0px)}.modal{padding-top:max(20px,env(safe-area-inset-top,0px));padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
