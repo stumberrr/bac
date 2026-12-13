@@ -96,6 +96,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS progress_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, t INTEGER NOT NULL, play REAL, all_tot REAL, leg INTEGER, ach INTEGER, resets INTEGER, st INTEGER, clicks INTEGER, nodes INTEGER, games INTEGER, medals INTEGER)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_progress_user ON progress_log (user_id, t)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS daily (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -559,6 +560,23 @@ async function logProgress(env, uid, raw, st, now) {
       .bind(uid, now, st.play, st.all_tot, st.leg, st.ach, st.resets, Number(d.st) || 0, Math.floor(Number(d.clicks) || 0), n(d.tree), n(d.gD), medals(d.gM), uid, now - LOG_EVERY_MS).run();
   } catch (e) { /* history is a bonus */ }
 }
+/* ---------- daily bonus: once per New York calendar day (the server decides what day it is, so changing a device clock does nothing) ---------- */
+const nyDay = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+const secsToNyMidnight = (d = new Date()) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(d).map(x => [x.type, +x.value])); return 86400 - (p.hour * 3600 + p.minute * 60 + p.second); };
+async function dailyGet(req, env, user) {
+  const r = await env.DB.prepare("SELECT day, total FROM daily WHERE user_id = ?").bind(user.id).first(), today = nyDay();
+  return json(req, env, { day: today, claimed: !!r && r.day === today, total: r ? r.total : 0, next: secsToNyMidnight() });
+}
+async function dailyClaim(req, env, user) {
+  const today = nyDay(), r = await env.DB.prepare("SELECT day, total FROM daily WHERE user_id = ?").bind(user.id).first();
+  if (r && r.day === today) return json(req, env, { ok: false, already: true, day: today, total: r.total, next: secsToNyMidnight() });
+  const w = r
+    ? await env.DB.prepare("UPDATE daily SET day = ?, total = total + 1 WHERE user_id = ? AND day != ?").bind(today, user.id, today).run()
+    : await env.DB.prepare("INSERT OR IGNORE INTO daily (user_id, day, total) VALUES (?, ?, 1)").bind(user.id, today).run();
+  const now = await env.DB.prepare("SELECT total FROM daily WHERE user_id = ?").bind(user.id).first();
+  if (!(w.meta && w.meta.changes)) return json(req, env, { ok: false, already: true, day: today, total: now ? now.total : 0, next: secsToNyMidnight() });   // a second tap at the same moment
+  return json(req, env, { ok: true, day: today, total: now.total, next: secsToNyMidnight() });
+}
 async function putSave(req, env, user) {
   let body; try { body = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
   const baseRev = Number(body.baseRev) || 0, now = Date.now();
@@ -933,6 +951,8 @@ export default {
 
       if (path === "/notices" && m === "GET") return noticesGet(req, env, url, user);
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
+      if (path === "/daily" && m === "GET") return dailyGet(req, env, user);
+      if (path === "/daily" && m === "POST") return dailyClaim(req, env, user);
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);

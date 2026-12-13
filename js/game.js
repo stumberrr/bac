@@ -34,6 +34,7 @@ function newSave(){ return {
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   ivV:1, run:0, iv:{}, ivB:{}, ivX:{},    // interruptions: save version, new calls started (incl. ended calls), per-event {n seen, w won}, 'not until a new call' holds for old saves, achievement counters
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
+  dc:0,   // daily bonus days claimed (kept in step with the server's count)
   hp:0, lk:0,   // pressed Pause once, used Lurk Mode once (for two little achievements)
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
   blessed:0,                               // secretly blessed counterfeit bagels clicked
@@ -209,6 +210,7 @@ const platTot = () => MINIGAMES.filter(g => S.gM[g.id] === 3).length;
 L("Minigames","gwon","Minigames beaten","🕹️",gCount,nf,[[1,"mw1","Player One"],[5,"mw5","Arcade Regular"],[10,"mw10","Cabinet Collector"],[20,"mw20","Joystick Jockey"],[MINIGAMES.length,"mwall","Arcade Legend"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:n===MINIGAMES.length?"Beat every minigame (Bronze or better).":`Beat ${n} minigame${n>1?"s":""} (Bronze or better).`})));
 L("Minigames","medals","Medals earned","🏅",medalsTot,nf,[[5,"md5","Pocket Change"],[15,"md15","Shelf Space"],[40,"md40","Trophy Case"],[80,"md80","Medal Hoarder"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Collect ${n} medals across all minigames (each game’s Bronze, Silver, Gold and Platinum count).`})));
 L("Minigames","plat","Platinum medals","💎",platTot,nf,[[1,"pt1","Stumberrr Guaranteed"],[5,"pt5","Platinum Habit"],[15,"pt15","Platinum Plated"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Earn a Platinum medal in ${n} different minigame${n>1?"s":""}.`})));
+L("Time","daily","Daily bonuses claimed","🎁",()=>S.dc||0,nf,[[1,"dc1","Day One"],[7,"dc7","Week One"],[14,"dc14","Fortnight Regular"],[30,"dc30","Monthly Subscriber"],[60,"dc60","Two Months Strong"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Claim the daily bonus on ${n} different day${n>1?"s":""} (they don’t have to be in a row).`})));
 A("Time","still10","Still Here","Play for 10 minutes.",()=>S.play>=600,NB);
 A("Time","settle30","Settling In","Play for 30 minutes.",()=>S.play>=1800,NB);
 A("Story","reel1","Roll Tape","Unlock your first video reel.",()=>S.st>=2,NB);

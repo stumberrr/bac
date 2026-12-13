@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:25, v:"0.25", date:"Dec 12, 2026", title:"Daily bonus", items:[
+  "🎁 A daily bonus is in the ⋯ menu: a few minutes of income plus a short ×2 boost, once per day. Log in to claim it. The day resets at midnight New York time.",
+  "New achievements for days claimed (they don’t have to be in a row, so there is no streak to lose)."]},
  {n:24, v:"0.24", date:"Dec 12, 2026", title:"Update notice", items:[
   "When a new version of the game is out while you’re playing, a small banner now lets you reload with one tap, so you never run an old version by accident."]},
  {n:23, v:"0.23", date:"Dec 12, 2026", title:"18 new achievements", items:[

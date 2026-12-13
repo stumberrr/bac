@@ -366,3 +366,8 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 /* "A new version is out" banner */
 #newver{position:fixed;left:50%;transform:translateX(-50%);top:calc(8px + env(safe-area-inset-top,0px));z-index:260;padding:8px 14px;border-radius:999px;border:0;background:#ff4d6d;color:#fff;font-weight:700;font-size:14px;box-shadow:0 4px 18px #0006;cursor:pointer;max-width:calc(100vw - 24px)}
 #newver[hidden]{display:none}
+
+/* daily bonus button + the dot on the ⋯ menu */
+#daily-open{position:relative}#daily-open.glow{animation:newsglow 1.8s ease-in-out infinite}#daily-open.done{opacity:.7}
+#more-btn{position:relative}#more-btn.hasdaily::after{content:"";position:absolute;top:3px;right:3px;width:10px;height:10px;border-radius:50%;background:#ffb703}
+@media(prefers-reduced-motion:reduce){#daily-open.glow{animation:none;box-shadow:0 0 0 2px #ffb703}}
