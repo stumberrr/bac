@@ -23,7 +23,7 @@ const todayKey = () => new Date().toLocaleDateString("en-CA");   // e.g. "2026-1
 /* ---------- 1. SAVE DATA ----------
    S is the whole save. Add a new field in newSave() and it saves automatically. */
 function newSave(){ return {
-  ver:DATA_VERSION, sv:SAVE_SCHEMA, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
+  ver:DATA_VERSION, sv:SAVE_SCHEMA, ptfix:1, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
   secs:0, best:0,                          // call seconds this call / best ever
   commit:0, tot:0, allTot:0,               // commitment: in bank / earned this call / earned ever
   own:CALLERS.map(()=>0), ce:CALLERS.map(()=>0), up:[], ach:[],   // ce = lifetime commitment each caller has earned you
@@ -41,12 +41,14 @@ function newSave(){ return {
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
   rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
   theme:"", vol:8, mute:0, cvol:60, vm:100, vs:80 }; }   // volumes: music, reels and videos (cvol), master, random clips
+let ptNote = "";                                                  // set by the one-time play-time correction in loadSave, shown once at start-up
 function loadSave(){
   try { let raw = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
       const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
       if (raw.ivV !== 1) { s.ivB = {}; INTERRUPTS.forEach(d => { const ri = SEG.findIndex(x => x[3] === d.after) + 1; if (ri > 0 && s.st > ri) s.ivB[d.id] = s.run; }); }   // old save: interruptions whose reel you already passed wait for your next new call
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
+      if (raw.ptfix !== 1) { const ex = s.runPlay - s.secs/CALL_SPEED - 120; if (ex > 0) { s.runPlay -= ex; s.play = Math.max(s.runPlay, s.play - ex); const gone = [3600,36000,86400,360000].filter(n => s.play < n && s.ach.includes("pl"+n)); s.ach = s.ach.filter(a => !gone.some(n => a === "pl"+n)); ptNote = "Your play time was corrected: idle time no longer counts." + (gone.length ? " " + gone.length + " time-played achievement" + (gone.length > 1 ? "s" : "") + " will come back as you play." : ""); } s.ptfix = 1; }   // ONE-TIME: old play time also counted idle time (lost-call screen, videos...). The call clock never runs slower than CALL_SPEED, so any play time beyond secs/CALL_SPEED in this call is provably idle and is removed. Earlier calls can't be checked, so they stay as they were.
       s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); s.ce = CALLERS.map((c,i) => Number.isFinite(s.ce && s.ce[i]) && s.ce[i] >= 0 ? s.ce[i] : 0); return s; } }
   } catch(e){}
   return newSave();
@@ -332,13 +334,13 @@ function creditCallers(dt){                               // adds each caller's 
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (paused || (document.hidden && SET.pauseHidden)) { lastAct += dt*1e3; return; }   // paused by the player, or the tab is in the background (setting)
-  if (!document.hidden) { S.play += dt; S.runPlay += dt; }
   if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   if (SET.lurk) {                                                       // LURK MODE: the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames.
     lastAct = now;                                                      // clicking and buying still work, clicks earn LURK_MULT of normal, passive income is zero, and it never counts toward "Hands Off"
     specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
     if (now - lastSave > 5e3) { lastSave = now; save(); } return;
   }
+  if (!document.hidden) { S.play += dt; S.runPlay += dt; }               // PLAY TIME only counts while the call is really running: not paused, on the lost-call screen, in a video or popup, or in Lurk Mode (the connection is not at risk in any of those)
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   ivCool(dt);
