@@ -4,11 +4,17 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:42, v:"0.42", date:"Dec 13, 2026", title:"Day 100/200/300 scene, rarity sort and a fairer Fruit Loops Crush", items:[
+  "🎆 Reaching 100, 200 and 300 days in a call now plays a short scene: the logo counts up, flashes and turns into its new colors. You watch it the first time; after that you can skip it.",
+  "📊 The Achievements page has an Order menu: by category, most common first, or rarest first. Every tier of a line is its own row.",
+  "🍩 Fruit Loops Crush: the call time ran out far too fast, so you now start with 40 seconds instead of 22, every cleared loop gives more time back, and you can hold up to 45 seconds. You can also swipe a loop toward its neighbour to swap (two taps still work), and animations are quicker. Medals are now 2,500 / 5,000 / 8,000 / 12,000.",
+  "⏱ Active time now pauses after 10 minutes with no tap or key, so leaving the tab open overnight no longer adds hours. The old play-time check (time that counted while the call clock was not running) ran again for everyone, so anyone it missed gets corrected on their next load.",
+  "Achievement tooltips no longer say every achievement gives +1%."]},
  {n:41, v:"0.41", date:"Dec 13, 2026", title:"Easier Platinum medals in the arcade", items:[
   "🐦 Two Birds is much gentler: bigger gaps, softer flaps, slower pipes. Medals are now 60 / 150 / 300 / 500.",
-  "🍩 Fruit Loops Crush gives more time back for every loop you clear, so Gold and Platinum are reachable. Medals are now 2,500 / 4,500 / 7,000 / 11,000.",
+  "🍩 Fruit Loops Crush gives more time back for every loop you clear, so Gold and Platinum are reachable.",
   "🂡 BAC Cards pays 20 per card your opponents are still holding (was 15). Medals are now 500 / 560 / 620 / 700, so Platinum means winning while they hold 10 cards between them.",
-  "Platinum is a bit lower in Crossy Call (65), Geometry Dash-In (520), Name That Caller (720) and The Long Call (360). Medals you already have stay yours."]},
+  "Platinum is a bit lower in Crossy Call (65), Geometry Dash-In (520), Name That Caller (720) and The Long Call (360). Octopus Invaders is now 400 / 800 / 1,300 / 1,900, so Platinum means clearing all three waves (a full clear always scores at least 1,980). Medals you already have stay yours."]},
  {n:40, v:"0.40", date:"Dec 13, 2026", title:"More arcade achievements", items:[
   "🏆 New arcade achievements: Platinum in every minigame (The Perfect Cabinet), and Gold or better in 3, 9 and every minigame.",
   "The top medal achievement used to ask for 80 medals, but there are only 72 to find, so it now asks for 60 (Medal Hoarder). Likewise “Joystick Jockey” asked for 20 beaten minigames when there are 18, so it now asks for 15. Nobody could have had either.",

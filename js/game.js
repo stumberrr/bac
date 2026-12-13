@@ -23,7 +23,7 @@ const todayKey = () => new Date().toLocaleDateString("en-CA");   // e.g. "2026-1
 /* ---------- 1. SAVE DATA ----------
    S is the whole save. Add a new field in newSave() and it saves automatically. */
 function newSave(){ return {
-  ver:DATA_VERSION, sv:SAVE_SCHEMA, ptfix:1, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
+  ver:DATA_VERSION, sv:SAVE_SCHEMA, ptfix:2, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
   secs:0, best:0,                          // call seconds this call / best ever
   commit:0, tot:0, allTot:0,               // commitment: in bank / earned this call / earned ever
   own:CALLERS.map(()=>0), ce:CALLERS.map(()=>0), up:[], ach:[],   // ce = lifetime commitment each caller has earned you
@@ -36,6 +36,7 @@ function newSave(){ return {
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
   cw:0,   // friend challenges won (the server counts too)
   gs:0,   // daily gifts sent to friends (the server counts too)
+  dmv:0,  // which 100/200/300-day cutscenes you have seen (bit per level), so they can be skipped next time
   dc:0,   // daily bonus days claimed (kept in step with the server's count)
   hp:0, lk:0,   // pressed Pause once, used Lurk Mode once (for two little achievements)
   winters:0, wlong:0, fth:0, frost:0, frostT:0,   // winter: times, longest freeze, frozen now?, seconds frozen
@@ -52,7 +53,7 @@ function loadSave(){
       const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
       if (raw.ivV !== 1) { s.ivB = {}; INTERRUPTS.forEach(d => { const ri = SEG.findIndex(x => x[3] === d.after) + 1; if (ri > 0 && s.st > ri) s.ivB[d.id] = s.run; }); }   // old save: interruptions whose reel you already passed wait for your next new call
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
-      if (raw.ptfix !== 1) { const ex = s.runPlay - s.secs/CALL_SPEED - 120; if (ex > 0) { s.runPlay -= ex; s.play = Math.max(s.runPlay, s.play - ex); const gone = [3600,36000,86400,360000].filter(n => s.play < n && s.ach.includes("pl"+n)); s.ach = s.ach.filter(a => !gone.some(n => a === "pl"+n)); ptNote = "Your play time was corrected: idle time no longer counts." + (gone.length ? " " + gone.length + " time-played achievement" + (gone.length > 1 ? "s" : "") + " will come back as you play." : ""); } s.ptfix = 1; }   // ONE-TIME: old play time also counted idle time (lost-call screen, videos...). The call clock never runs slower than CALL_SPEED, so any play time beyond secs/CALL_SPEED in this call is provably idle and is removed. Earlier calls can't be checked, so they stay as they were.
+      if (!(raw.ptfix >= 2)) { const ex = s.runPlay - s.secs/CALL_SPEED - 120; if (ex > 0) { s.runPlay -= ex; s.play = Math.max(s.runPlay, s.play - ex); const gone = [3600,36000,86400,360000].filter(n => s.play < n && s.ach.includes("pl"+n)); s.ach = s.ach.filter(a => !gone.some(n => a === "pl"+n)); ptNote = "Your play time was corrected: idle time no longer counts." + (gone.length ? " " + gone.length + " time-played achievement" + (gone.length > 1 ? "s" : "") + " will come back as you play." : ""); } s.ptfix = 2; }   // ONE-TIME: old play time also counted idle time (lost-call screen, videos...). The call clock never runs slower than CALL_SPEED, so any play time beyond secs/CALL_SPEED in this call is provably idle and is removed. Earlier calls can't be checked, so they stay as they were.
       s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); s.ce = CALLERS.map((c,i) => Number.isFinite(s.ce && s.ce[i]) && s.ce[i] >= 0 ? s.ce[i] : 0); return s; } }
   } catch(e){}
   return newSave();
@@ -101,6 +102,8 @@ const costN = (i, q) => { const k = COSTS[i] * Math.max(.35, 1 + fx("cost")) * C
 const ownTotal = () => S.own.reduce((a,b)=>a+b,0);
 const frozen = () => S.frost === 1;
 const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // frozen = stability can't change
+let lastIn = Date.now();                                                 // last real tap / key / scroll anywhere on the page: play time stops counting after IDLE_PLAY_MS without one (asleep or away with the tab open)
+["pointerdown","keydown","touchstart","wheel"].forEach(ev => addEventListener(ev, () => { lastIn = Date.now(); }, {passive:true, capture:true}));
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
 const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
 const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigames beaten
@@ -167,7 +170,7 @@ L("Val’s RNGdle","rolls","RNGdle rolls","🎲",()=>S.rng.rolls,nf,[1,10,30,100
 L("Val’s RNGdle","badges","RNGdle badges","🏅",()=>Object.keys(S.rng.badges).length,v=>v+"/"+RNG_BADGES.length,[1,5,10,RNG_BADGES.length].map(n=>({id:"rb"+n,n,name:n+" badges",d:`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`})));
 A("Val’s RNGdle","rl","Legendary Roll","Roll a Legendary number.",()=>S.rng.best>=4);
 L("Val’s RNGdle","streak","RNGdle streak","🔥",()=>S.rng.streak,v=>v+" days",[[7,"rs7","Week-Long Streak",0],[14,"rs14","Fortnight Of Fate",1],[30,"rs30","Month Of Maybes",1]].map(([n,id,nm,nw])=>({id,n,o:nw?NW:undefined,name:nm,d:`Roll RNGdle ${n} days in a row.`})));
-L("Time","play","Active time","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (time with the game open and visible).`})));
+L("Time","play","Active time","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (only counts while you are really playing: it pauses after 10 minutes with no tap or key).`})));
 const seenN = keys => keys.filter(k=>S.seen[k]).length;
 A("Little things","hello","Hello?","Click Hey, look! for the very first time.",()=>S.clicks>=1,{nw:1});
 A("Little things","full","Full House","Own at least one of every caller at the same time.",()=>S.own.every(n=>n>0),{nw:1,prog:()=>[S.own.filter(n=>n>0).length,CALLERS.length]});
@@ -362,7 +365,7 @@ function tick(){
     specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
     if (now - lastSave > 5e3) { lastSave = now; save(); } return;
   }
-  if (!document.hidden) { S.play += dt; S.runPlay += dt; }               // PLAY TIME only counts while the call is really running: not paused, on the lost-call screen, in a video or popup, or in Lurk Mode (the connection is not at risk in any of those)
+  if (!document.hidden && now - lastIn < IDLE_PLAY_MS) { S.play += dt; S.runPlay += dt; }               // PLAY TIME only counts while the call is really running: not paused, on the lost-call screen, in a video or popup, or in Lurk Mode (the connection is not at risk in any of those)
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   ivCool(dt);

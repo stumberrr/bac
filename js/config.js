@@ -27,6 +27,7 @@ const ACCOUNT_API = "https://bac-api.stumberrr.workers.dev";
 /* ---------- 2. BALANCE KNOBS ------------------------------------------- */
 const DAY = 86400;               // seconds in a day (don't change)
 const LURK_MULT = .25;           // Lurk Mode earns this fraction of normal income (the price of a call with no risk)
+const IDLE_PLAY_MS = 10*60*1000;   // "Active time" stops counting after this long with no tap, key or scroll (so leaving the tab open overnight does not add hours)
 const CALL_SPEED = 480;          // call-seconds per real second. 480 = one game day per 3 real minutes
 const DRAIN_BASE = 0.2;          // stability lost per second at the very start of a call (one Hey, look! every 25 s holds it)...
 const DRAIN_PER_DAY = 0.004;     // ...plus this much per day the call has lasted, so it slowly gets harder...
@@ -201,10 +202,10 @@ const MINIGAMES = [
  {id:"c4",name:"Connect Four, Mortimer",icon:"🔴",after:"Take It Away",tiers:[400,470,540,600],music:["story"],how:"Drop discs and connect four before Mortimer. Pop Out: you can also remove one of your own bottom discs to shift the stack."},
  {id:"cross",name:"Crossy Call",icon:"🚦",after:"Morning Coffee",tiers:[15,30,45,65],music:["monk","hot"],how:"Swipe or use arrow keys to hop. Cars stop at red lights, and ☎ pick-ups push the buffering wall back."},
  {id:"uno",name:"BAC Cards",icon:"🂡",after:"The BAC Guarantee",tiers:[500,560,620,700],music:["sky"],how:"Match colour or number; first out wins. Echo: play a card identical to the top one and go again. 10 seconds a turn or you draw."},
- {id:"m3",name:"Fruit Loops Crush",icon:"🍩",after:"Fruit Loops",tiers:[2500,4500,7000,11000],music:["cheer"],how:"Swap neighbours to match three or more. Every loop you clear adds time, so keep the call alive. Chains score big."},
+ {id:"m3",name:"Fruit Loops Crush",icon:"🍩",after:"Fruit Loops",tiers:[2500,5000,8000,12000],music:["cheer"],how:"Swipe a loop toward its neighbour (or tap two) to swap and match three or more. Every loop you clear adds time, so keep the call alive. Chains score big."},
  {id:"mine",name:"Do Not Use If Glowing",icon:"💥",after:"Do Not Use If Glowing",tiers:[300,500,700,850],music:["crisis"],how:"Minesweeper with 3 lives. A glowing spot costs one. They flicker briefly every 18 seconds. Tap to dig, flag button to mark."},
  {id:"pong",name:"Pong With Timrek",icon:"🏓",after:"Timrek Arrives",tiers:[400,450,550,650],music:["boss","a"],how:"Drag the paddle or use ↑ ↓. Move as you hit to put spin on the ball. Three Hey, look! calls freeze Timrek (Space or the corner). First to 7."},
- {id:"inv",name:"Octopus Invaders",icon:"🐙",after:"Octopus Hearts",tiers:[500,1000,1600,2200],music:["boss","b"],how:"Move with ← → or drag, shoot with Space or tap. Ammo is limited and recharges; cracked octopi sometimes drop a 🍩 refill. 3 lives."},
+ {id:"inv",name:"Octopus Invaders",icon:"🐙",after:"Octopus Hearts",tiers:[400,800,1300,1900],music:["boss","b"],how:"Move with ← → or drag, shoot with Space or tap. Ammo is limited and recharges; cracked octopi sometimes drop a 🍩 refill. 3 lives."},
  {id:"rhy",name:"Best Day Rhythm",icon:"🎵",after:"Best Day of My Life",tiers:[11000,19000,27000,33000],music:["best","rhy"],how:"Press D F J K (or tap the lanes) as the notes reach the line. Notes follow the real song."}
 ];
 
@@ -368,13 +369,13 @@ const TIPS = {
  rarity:"Rarity depends on how big your number is out of 10 billion: bottom 50% is Common, up to 78% Uncommon, 93% Rare, 99% Epic, and the top 1% is Legendary.",
  streak:"Roll on consecutive real days to build a streak.",
  arc:"The Arcade: every minigame you have met in the story, any time you like. Each medal pays a small reward once, ever; after that it is high scores and leaderboards.",
- ach:"Achievements. Each one adds +1% to all income. Getting every single one means you have maxed out the whole game.",
+ ach:"Achievements. Each one adds a little income (its bonus is shown on it). Getting every single one means you have maxed out the whole game.",
  reels:"Clips from the three BAC videos. They unlock as your call gets longer. Finish all the reels of a video to unlock the full video.",
  boss:"Timrek the Terrible tries to take the host chair. Mash Hey, look! before time runs out. He comes back every 40 call days, and tougher each time.",
  winter:"Winter is coming… A rare icy bagel freezes your connection. How long it lasts is up to luck.",
  gold:"Golden bagels float across the screen. Click them quickly for frenzies, luck and more. Counterfeit red ones are Timrek’s and usually hurt you… usually.",
  real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
- playtime:"Time this page has been open and active.",
+ playtime:"Time you are really playing: the page is open and you tapped, clicked or pressed a key in the last 10 minutes.",
  progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
  events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever."
 };

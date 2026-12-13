@@ -43,9 +43,12 @@ function fitText(el,text){
   el.style.fontSize = Math.min(box*.62, 100*box*.84/w) + "px"; if (el.id==="av") lastFit = key;
 }
 function logoTheme(){                                       // gradient / text color change every 100 days
-  const k = Math.min(LOGO_COLORS.length-1, Math.floor(S.secs/DAY/100)); if (k === tcol) return; tcol = k;
-  const r = document.documentElement.style; r.setProperty("--g1",LOGO_COLORS[k][0]); r.setProperty("--g2",LOGO_COLORS[k][1]); r.setProperty("--gt",LOGO_COLORS[k][2]);
+  const k = Math.min(LOGO_COLORS.length-1, Math.floor(S.secs/DAY/100)); if (k === tcol) return; const prev = tcol; tcol = k;
+  const live = prev >= 0 && k > prev && typeof BACMilestone !== "undefined";            // the call just crossed 100 / 200 / 300 days: a short scene plays and switches the colors itself
+  if (live) { BACMilestone.queue(k, prev); return; }
+  themeLogo(k); if (typeof BACMilestone !== "undefined") BACMilestone.queue(k, -1);
 }
+function themeLogo(k){ const r = document.documentElement.style; r.setProperty("--g1",LOGO_COLORS[k][0]); r.setProperty("--g2",LOGO_COLORS[k][1]); r.setProperty("--gt",LOGO_COLORS[k][2]); }
 const effTheme = () => S.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 function applyTheme(){ if (S.theme) document.documentElement.dataset.theme = S.theme; S.thm |= effTheme()==="dark" ? 1 : 2; $("theme").textContent = effTheme()==="dark" ? "🌙" : "☀️"; }
 
@@ -61,10 +64,18 @@ document.addEventListener("click", e => { const rr = e.target.closest(".rar[data
   const t = e.target.closest("[data-tip]"); if (t && touchy) { tipEl.style.display==="block" && tipEl.dataset.of===t.dataset.tip ? hideTip() : (tipEl.dataset.of=t.dataset.tip, showTip(t)); } else if (!t) hideTip(); }, true);
 
 /* ---------- Building the static parts of the page ---------- */
+/* The achievements list: by category (default), or every achievement on its own sorted by how many players have it (each tier of a line is its own row). */
+let achMode = "cat"; try { achMode = localStorage.getItem("bac-achsort") || "cat"; } catch (e) {}
+function achLayout(){
+  let list = ACH.slice(); if (achMode !== "cat") { if (ARS.n > 0) { const ix = new Map(ACH.map((a,i) => [a.id,i])); const dir = achMode === "rare" ? 1 : -1; list.sort((x,y) => dir*((ARS.c[x.id]||0) - (ARS.c[y.id]||0)) || ix.get(x.id) - ix.get(y.id)); } else achMode = "cat"; }
+  let h = "", cat = ""; list.forEach(a=>{ if(achMode === "cat" && a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small><small class="ab">${(achMode === "cat" ? "" : a.cat+" · ")+"+"+((a.nw?ACH_NEW_BONUS:.01)*100).toFixed(1).replace(".0","")+"% income"}</small></div><span class="rr"></span></div>`; });
+  $("ach").innerHTML = h; const sel = $("achs"); if (sel) sel.value = achMode; achK = ""; achN = -1; achRarity();
+}
+document.addEventListener("change", e => { if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
+  achMode = v; try { localStorage.setItem("bac-achsort", v); } catch (_) {} achLayout(); });
 function build(){
   $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
-  let h = "", cat = ""; ACH.forEach(a=>{ if(a.cat!==cat){ cat=a.cat; h+=`<h3 class="ah">${cat}</h3>`; } h+=`<div class="ar" data-a="${a.id}"><b>★</b><div><span>${a.name}</span><small>${a.d}</small><small class="ab">${"+"+((a.nw?ACH_NEW_BONUS:.01)*100).toFixed(1).replace(".0","")+"% income"}</small></div><span class="rr"></span></div>`; });
-  $("ach").innerHTML = h;
+  achLayout();
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
   renderRng();
 }
@@ -150,7 +161,7 @@ function arsLoad(){
   if (typeof ACCOUNT_API !== "string" || !ACCOUNT_API || ARS.busy || Date.now()-ARS.at < 3e5) return;
   ARS.busy = true;
   fetch(ACCOUNT_API.replace(/\/+$/,"")+"/achstats").then(r => r.ok ? r.json() : null).then(j => { ARS.busy = false; ARS.at = Date.now();
-    if (j && j.c && j.n > 0) { ARS.n = j.n; ARS.c = j.c; apLast = ""; lastAch = ""; if ($("achp").classList.contains("show")) apRender(); achRarity(); } }).catch(() => { ARS.busy = false; ARS.at = Date.now()-2.5e5; });
+    if (j && j.c && j.n > 0) { ARS.n = j.n; ARS.c = j.c; apLast = ""; lastAch = ""; if (achMode !== "cat") achLayout(); if ($("achp").classList.contains("show")) apRender(); achRarity(); } }).catch(() => { ARS.busy = false; ARS.at = Date.now()-2.5e5; });
 }
 let lastAch = "";
 const rarPct = id => ARS.n > 0 ? (ARS.c[id]||0)/ARS.n*100 : null;
