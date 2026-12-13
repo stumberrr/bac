@@ -37,14 +37,14 @@ function lurkBusy() {      // what stops you turning it on
 function setLurk(on) {
   if (on) { const why = lurkBusy(); if (why) { toast("🌙 " + why); return; } document.querySelectorAll(".gold").forEach(g => g.remove()); }
   SET.lurk = on; saveSet(); lastAct = Date.now(); recompute && recompute();
-  toast(on ? `🌙 Lurk Mode on. The call is on hold and you earn ${Math.round(LURK_MULT*100)}% as much.` : "🌙 Lurk Mode off. The call is live again!");
+  toast(on ? `🌙 Lurk Mode on. The call is on hold. No passive income, and clicks earn ${Math.round(LURK_MULT*100)}%.` : "🌙 Lurk Mode off. The call is live again!");
   paint(); ui();
 }
 $("set-lurk").onclick = () => setLurk(!SET.lurk);
 function paint() {
   $("set-pause").checked = !!SET.pauseHidden; $("set-cc").checked = !!SET.cc;
   $("set-lurk").textContent = SET.lurk ? "Turn off Lurk Mode" : "Turn on Lurk Mode";
-  banner.hidden = !SET.lurk; banner.textContent = `🌙 Lurk Mode · call on hold · earning ${Math.round(LURK_MULT*100)}% (tap to change)`;
+  banner.hidden = !SET.lurk; banner.textContent = `🌙 Lurk Mode · call on hold · no passive income (tap to change)`;
   $("av").classList.toggle("lurk", !!SET.lurk);
 }
 paint();

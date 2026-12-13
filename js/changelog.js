@@ -15,7 +15,7 @@ const CHANGELOG = [
   "Battleship keeps both fleets hidden. Checkers makes you capture when you can, and the board turns so your pieces are always at the bottom."]},
  {n:14, v:"0.14", date:"Dec 12, 2026", title:"The cleanup update", items:[
   "⚙️ Settings screen: volume controls moved here, plus “Pause when I switch tabs” (on for everyone) and reel subtitles (off by default).",
-  "⏸ Pause button, and 🌙 Lurk Mode: put the call on hold with no events, bosses or bagels. You still click and buy, but earn only 25%, and it doesn’t count for Hands Off.",
+  "⏸ Pause button, and 🌙 Lurk Mode: put the call on hold with no events, bosses or bagels. You can still click and buy, but nothing comes in by itself (clicks earn 25%), and it doesn’t count for Hands Off.",
   "CC subtitles on the reels (when the subtitle files are installed).",
   "Autoclicker detector rebuilt: fast clicking, drag clicking, trackpads and phones are no longer flagged, and you always get a warning first.",
   "“Stumberr Approved” on every right trivia answer, and “The Stumberrr guarantee has been given” on your first Platinum medal.",

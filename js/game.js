@@ -335,8 +335,8 @@ function tick(){
   if (!document.hidden) { S.play += dt; S.runPlay += dt; }
   if (cutOn || ended || pickOpen) { lastAct += dt*1e3; return; }       // video / popup open: the game is paused
   if (SET.lurk) {                                                       // LURK MODE: the call is on hold. No stability drain, the call clock stands still, no events, bosses, bagels or minigames.
-    lastAct = now;                                                      // clicking and buying still work, income is LURK_MULT of normal, and it never counts toward "Hands Off"
-    pay(cps()*dt); creditCallers(dt); specials(now); Aud.auto(); checkAch(); ui();
+    lastAct = now;                                                      // clicking and buying still work, clicks earn LURK_MULT of normal, passive income is zero, and it never counts toward "Hands Off"
+    specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
     if (now - lastSave > 5e3) { lastSave = now; save(); } return;
   }
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
