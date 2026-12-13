@@ -92,7 +92,8 @@ function showEv(){ const e = ev.e; $("ev").hidden = false;
 function startBoss(o){ boss = {name:o.name,icon:o.icon,hp:o.hp,max:o.hp,t:o.time,t0:o.time,main:!!o.main,onWin:o.onWin,onLose:o.onLose}; ev = null; $("ev").hidden = false; showBoss();
   if (o.clip) Fx.clip(o.clip[0],o.clip[1],o.clip[2],{loop:1,mute:1}); }
 function showBoss(){ $("ev").innerHTML = `<div class="evb bad"><div><b>${boss.icon} ${boss.name}</b><p>Mash “Hey, look!” — ${boss.hp} to go · ${Math.ceil(boss.t)}s left</p></div><div class="t"><i style="width:${boss.hp/boss.max*100}%"></i></div></div>`; }
-function winBoss(){ const o = boss; if (o.main && o.t >= o.t0*.75) S.qd = 1; boss = null; $("ev").hidden = true; Fx.hide(); o.onWin(); }
+/* Quick Draw = 7+ clicks a second on average. (The fight gets longer with every win, so "a quarter of the time left" would get harder and harder.) */
+function winBoss(){ const o = boss; if (o.main && o.t0 > o.t && o.max/(o.t0-o.t) >= 7) S.qd = 1; boss = null; $("ev").hidden = true; Fx.hide(); o.onWin(); }
 function loseBoss(){ const o = boss; boss = null; $("ev").hidden = true; Fx.hide(); o.onLose(); }
 function startTimrek(){                                  // the recurring Timrek the Terrible fight
   const hp = Math.min(BOSS_HP_MAX, Math.round((BOSS_BASE_HP + BOSS_HP_PER_WIN*S.bossW) * Math.max(.3, 1+fx("bhp"))));

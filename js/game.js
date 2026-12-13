@@ -23,7 +23,7 @@ const todayKey = () => new Date().toLocaleDateString("en-CA");   // e.g. "2026-1
 /* ---------- 1. SAVE DATA ----------
    S is the whole save. Add a new field in newSave() and it saves automatically. */
 function newSave(){ return {
-  ver:DATA_VERSION, sv:SAVE_SCHEMA, ptfix:2, t0:Date.now(), play:0, runPlay:0, runStart:Date.now(),
+  ver:DATA_VERSION, sv:SAVE_SCHEMA, ptfix:2, t0:Date.now(), play:0, runPlay:0, runRT:0, runStart:Date.now(),
   secs:0, best:0,                          // call seconds this call / best ever
   commit:0, tot:0, allTot:0,               // commitment: in bank / earned this call / earned ever
   own:CALLERS.map(()=>0), ce:CALLERS.map(()=>0), up:[], ach:[],   // ce = lifetime commitment each caller has earned you
@@ -36,6 +36,7 @@ function newSave(){ return {
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
   cw:0,   // friend challenges won (the server counts too)
   gs:0,   // daily gifts sent to friends (the server counts too)
+  cv:0,  // game version (changelog number) of the last save, for the admin player list
   sc:0,   // suspicious clicks (autoclicker-like), left out of friend challenges
   dmv:0,  // which 100/200/300-day cutscenes you have seen (bit per level), so they can be skipped next time
   dc:0,   // daily bonus days claimed (kept in step with the server's count)
@@ -55,6 +56,7 @@ function loadSave(){
       if (raw.ivV !== 1) { s.ivB = {}; INTERRUPTS.forEach(d => { const ri = SEG.findIndex(x => x[3] === d.after) + 1; if (ri > 0 && s.st > ri) s.ivB[d.id] = s.run; }); }   // old save: interruptions whose reel you already passed wait for your next new call
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
       if (!(raw.ptfix >= 2)) { const ex = s.runPlay - s.secs/CALL_SPEED - 120; if (ex > 0) { s.runPlay -= ex; s.play = Math.max(s.runPlay, s.play - ex); const gone = [3600,36000,86400,360000].filter(n => s.play < n && s.ach.includes("pl"+n)); s.ach = s.ach.filter(a => !gone.some(n => a === "pl"+n)); ptNote = "Your play time was corrected: idle time no longer counts." + (gone.length ? " " + gone.length + " time-played achievement" + (gone.length > 1 ? "s" : "") + " will come back as you play." : ""); } s.ptfix = 2; }   // ONE-TIME: old play time also counted idle time (lost-call screen, videos...). The call clock never runs slower than CALL_SPEED, so any play time beyond secs/CALL_SPEED in this call is provably idle and is removed. Earlier calls can't be checked, so they stay as they were.
+      if (raw.runRT === undefined) s.runRT = s.runPlay;   // older save: this call's real running time starts from its play time
       s.own = s.own.map(n => Number.isFinite(n) && n >= 0 ? n : 0); s.ce = CALLERS.map((c,i) => Number.isFinite(s.ce && s.ce[i]) && s.ce[i] >= 0 ? s.ce[i] : 0); return s; } }
   } catch(e){}
   return newSave();
@@ -69,7 +71,8 @@ function fixAch(s){
 }
 let S = fixAch(loadSave());
 let blockSave = false;                                  // true while wiping/importing so the old state isn't re-saved
-const save = () => { if (blockSave) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch(e){} };
+const save = () => { if (blockSave) return; try { S.cv = CHANGELOG[0].n; } catch(e){}   // cv = the game version this save was made on (the admin panel shows it next to "last synced")
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch(e){} };
 
 /* ---------- 2. RUNTIME STATE (not saved) ---------- */
 let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false, mgOpen = null;
@@ -180,7 +183,7 @@ A("Little things","hoard","Dragon Hoard","Hold 1T commitment in the bank at once
 A("Little things","nest","Nest Egg","Have 10 unspent Legacy points.",()=>legFree()>=10,{nw:1,prog:()=>[legFree(),10]});
 A("Little things","spend","Spendthrift","Own 5 or more tree nodes and spend every last Legacy point.",()=>Object.keys(S.tree).length>=5&&legFree()===0,{nw:1});
 A("Little things","revive","Back From The Dead","Get saved by the Unending Call just as the call was ending.",()=>S.revN>=1,{nw:1});
-A("Little things","qd","Quick Draw","Beat Timrek with at least 3/4 of the time still on the clock.",()=>S.qd>=1,{nw:1});
+A("Little things","qd","Quick Draw","Beat Timrek by clicking an average of 7 times a second or more.",()=>S.qd>=1,{nw:1});
 A("Little things","tabs","Window Shopper","Open every tab: Callers, Legacy, Val’s RNGdle, Achievements and Reels.",()=>seenN(["shop","leg","val","ach","reels"])>=5,{nw:1,prog:()=>[seenN(["shop","leg","val","ach","reels"]),5]});
 A("Little things","nosy","Nosy Neighbor","Open Stats, the Legacy web, achievement progress, the leaderboards and your account.",()=>seenN(["stats","web","achp","lb","acct"])>=5,{nw:1,prog:()=>[seenN(["stats","web","achp","lb","acct"]),5]});
 A("Little things","both","Both Sides Now","Play in both light mode and dark mode.",()=>S.thm===3,{nw:1,prog:()=>[(S.thm&1?1:0)+(S.thm&2?1:0),2]});
@@ -199,7 +202,7 @@ A("Interruptions","ivrev","Reverse Psychology","Read Timrek’s terms and press 
 const SEC = {nw:1,sec:1};
 A("Secrets","owl","Night Owl","Be on the call between 2 and 5 in the morning.",()=>S.sd.owl>=1,SEC);
 A("Secrets","mid","Midnight Call","Be on the call right as the clock strikes midnight.",()=>S.sd.mid>=1,SEC);
-A("Secrets","lc","Down To The Last Cent","Buy something that leaves you with less than 1 commitment (and the thing cost at least 1K).",()=>S.lc>=1,SEC);
+A("Secrets","lc","Down To The Last Cent","Buy a caller that costs at least 1K and leaves you with almost nothing: less than 1 commitment, or less than a quarter of a second of your income.",()=>S.lc>=1,SEC);
 A("Secrets","l7","Lucky Clicker","Click Hey, look! 777 times.",()=>S.clicks>=777,SEC);
 A("Secrets","ivpine","Actually Read It","Find the pineapple clause hidden in Timrek’s terms of service.",()=>S.ivX.pine>=1,SEC);
 A("Secrets","ivvir","Not A Virus","Click the very suspicious download button in the pop-ups.",()=>S.ivX.vir>=1,SEC);
@@ -265,7 +268,7 @@ function heyClick(e){
 }
 
 /* ---------- 7. BUYING ---------- */
-function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; const firstOne = S.own[i] === 0; S.commit -= c; S.own[i] += q; S.buys++; if (firstOne && CALLERS[i].name === "Mortimer") Aud.bonus("danse",50,"climax"); if (S.commit < 1 && c >= 1e3) S.lc = 1; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
+function buyCaller(i){ if (!CALLERS[i]) return; const q = bq(), c = costN(i, q); if (!(S.commit >= c)) return; const firstOne = S.own[i] === 0; S.commit -= c; S.own[i] += q; S.buys++; if (firstOne && CALLERS[i].name === "Mortimer") Aud.bonus("danse",50,"climax"); if (c >= 1e3 && S.commit < Math.max(1, cps()*.25)) S.lc = 1; act(); recompute(); say(CALLERS[i].desc, CALLERS[i].tag.length>1?CALLERS[i].tag:"🎙️"); tiles(); ui(); }
 function buyUpgrade(id){ const u = UPM[id]; if (!u || S.up.includes(id) || !(S.commit >= u.cost)) return; S.commit -= u.cost; S.up.push(id); S.buys++; act(); recompute(); ui(); }
 function buyNode(id){ const n = LEG_BY_ID[id]; if (!n || !treeOK(id) || legFree() < n.cost) return false; S.tree[id] = 1; act(); recompute(); save(); checkAch(); return true; }
 function respecTree(){ if (S.respec || !Object.keys(S.tree).length) return false; S.tree = {}; S.respec = 1; recompute(); save(); ui(); return true; }   // one free refund per call
@@ -335,12 +338,12 @@ function rngRoll(src){                                  // src: "daily" or "even
 function endCall(){
   ended = true; S.ends++; const s = S.secs;
   modal("📵","The call ended",`It lasted ${dur(s)}. Timrek the Terrible is already looking for Mortimer’s body. Start a new call at midnight? You keep your callers but lose ${Math.round((.5-fx("kept"))*100)}% of your commitment.`,"Start a new call",()=>{
-    S.run++; S.secs = 0; S.runPlay = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
+    S.run++; S.secs = 0; S.runPlay = 0; S.runRT = 0; S.runStart = Date.now(); S.commit *= Math.max(0, Math.min(1, .5 + fx("kept"))); S.rv = 0; stab = 100; ended = false; ev = null; $("ev").hidden = true; act();
     say("We started a new call on New Year’s. We can only go up from here."); save(); ui(); });
 }
 function ascend(){                                        // "New call at midnight": the Legacy prestige
   if (typeof ivAbort === "function") ivAbort(); S.run++;
-  S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runStart = Date.now();
+  S.leg += legGain(); S.resets++; S.rs = S.st; S.respec = 0; S.rv = 0; S.secs = 0; S.runPlay = 0; S.runRT = 0; S.runStart = Date.now();
   S.own = CALLERS.map(()=>0); S.up = []; S.tot = 0; recompute(); S.commit = fx("start"); stab = 100; act();
   tiles(); say("A new call at midnight. Our legacy grows."); (Math.random() < .6 ? Aud.bonus("fire",60,"intro") : Aud.bonus("sky",30)); save(); checkAch(); ui();
 }
@@ -350,7 +353,7 @@ function wipeEverything(){ blockSave = true; try { localStorage.removeItem(SAVE_
 let lowSeen = false;
 const FFT = [[7,1200],[30,3600],[100,10800]];            // [call days, real seconds of play] for the Fast Forward line
 function specials(now){                                   // clock-based achievements; only count while the tab is in front
-  FFT.forEach(([d,t],i) => { if (S.secs >= d*DAY && S.runPlay <= t && S.ff < i+1) S.ff = i+1; });
+  FFT.forEach(([d,t],i) => { if (S.secs >= d*DAY && (S.runRT === undefined ? S.runPlay : S.runRT) <= t && S.ff < i+1) S.ff = i+1; });
   if (!frozen() && (now - lastAct) >= 42e4) S.zen = 1;
   if (document.hidden) return;
   const d = new Date(), h = d.getHours();
@@ -369,6 +372,7 @@ function tick(){
     specials(now); Aud.auto(); checkAch(); ui();                       // NO passive income at all (so it can't be left on overnight); only your own clicks earn, at LURK_MULT
     if (now - lastSave > 5e3) { lastSave = now; save(); } return;
   }
+  if (!document.hidden) S.runRT = (S.runRT || 0) + dt;               // the real time this call has been running (not gated on input): the Fast Forward achievements use this one
   if (!document.hidden && now - lastIn < IDLE_PLAY_MS) { S.play += dt; S.runPlay += dt; }               // PLAY TIME only counts while the call is really running: not paused, on the lost-call screen, in a video or popup, or in Lurk Mode (the connection is not at risk in any of those)
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);

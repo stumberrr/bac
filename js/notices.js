@@ -72,12 +72,15 @@ const am = document.createElement("div"); am.className = "modal"; am.id = "admm"
 am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent. <b>Hide</b> removes a suggestion from this list and tells the player nothing.</p><label class="chk small"><input type="checkbox" id="admh"> Show hidden</label><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admpb">👥 Players</button><button id="admtb">🧹 Fix play time</button><button id="admx">Close</button></div></div>';
 const ap = document.createElement("div"); ap.className = "modal"; ap.id = "admp";
 ap.innerHTML = '<div class="box admb"><h2>👥 Players</h2><p class="small">When each player last synced their game to the cloud (it syncs about every 5 minutes while the game is open), newest first. Only players with an account show up here.</p><div id="admpl">Loading…</div><div class="mrow" style="justify-content:center"><button id="admpx">Close</button></div></div>';
+const verTxt = p => { if (!p.last) return ""; const top = typeof CHANGELOG !== "undefined" ? CHANGELOG[0].n : 0, e = p.cv && typeof CHANGELOG !== "undefined" ? CHANGELOG.find(c => c.n === p.cv) : null;
+  if (!p.cv) return ' · <span title="They have not synced since this was added.">version unknown</span>';
+  const old = top && p.cv < top; return ' · <b style="' + (old ? "color:var(--warn)" : "") + '">v' + esc(e ? e.v : "?" + p.cv) + '</b>' + (old ? " (behind)" : ""); };
 const whenTxt = t => { if (!t) return "never synced"; const s = Math.max(0, Math.floor((Date.now() - t) / 1000)); return (s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago") + " · " + new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
 const openPlayers = async () => {
   ap.classList.add("show"); const L = $("admpl"); L.textContent = "Loading…";
   try {
     const j = await call("/admin/players");
-    L.innerHTML = `<p class="small"><b>${j.total}</b> players · ${j.players.filter(p => p.last && Date.now() - p.last < 864e5).length} synced in the last 24 hours</p>` + j.players.map(p => `<div class="admr"><b>${esc(p.name || "?")}</b>${p.discord ? ` <span class="small">(${esc(p.discord)})</span>` : ""}${p.banned ? " 🚫" : ""}<div class="small">${whenTxt(p.last)}</div></div>`).join("");
+    L.innerHTML = `<p class="small"><b>${j.total}</b> players · ${j.players.filter(p => p.last && Date.now() - p.last < 864e5).length} synced in the last 24 hours</p>` + j.players.map(p => `<div class="admr"><b>${esc(p.name || "?")}</b>${p.discord ? ` <span class="small">(${esc(p.discord)})</span>` : ""}${p.banned ? " 🚫" : ""}<div class="small">${whenTxt(p.last)}${verTxt(p)}</div></div>`).join("");
   } catch (e) { L.textContent = "Couldn’t load: " + e.message; }
 };
 const at = document.createElement("div"); at.className = "modal"; at.id = "admt";

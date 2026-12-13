@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:45, v:"0.45", date:"Dec 13, 2026", title:"Fairer late-game achievements and Hide completed in the progress page", items:[
+  "☑️ The Achievement progress page has a “Hide completed” checkbox too (it shares the setting with the main list).",
+  "🪙 Down To The Last Cent works at any stage now: buy a caller that costs 1K or more and leave less than 1 commitment, or less than a quarter of a second of your income.",
+  "⚡ Quick Draw is now “beat Timrek averaging 7 clicks a second”. Timrek gets more clicks to beat with every win, so the old “3/4 of the time left” got harder the more you won.",
+  "Fast Forward and Time Warp now use real running time for the call, so leaving the game idle can’t shorten them."]},
  {n:44, v:"0.44", date:"Dec 13, 2026", title:"Hide the achievements you already have", items:[
   "☑️ The Achievements page has a “Hide the ones I have” checkbox, so you only see what is left to earn."]},
  {n:43, v:"0.43", date:"Dec 13, 2026", title:"Fruit Loops Crush: shapes, powerups and a second per match", items:[

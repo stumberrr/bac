@@ -153,8 +153,8 @@ async function adminSuggestions(req, env, user, url) {
 }
 async function adminPlayers(req, env, user) {      // when each player last synced their game (the closest thing we have to "last played")
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
-  const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
-  return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, banned: !!r.banned })) });
+  const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot, json_extract(s.data, '$.cv') AS cv FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
+  return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, cv: Number(r.cv) || 0, banned: !!r.banned })) });
 }
 async function adminTrimPlay(req, env, user) {   // one-time: remove idle play time from saves of players who have not synced in a day (anyone who comes back trims their own save the same way). apply:false just lists what would change.
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");

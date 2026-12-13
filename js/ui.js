@@ -75,9 +75,9 @@ let achHide = false; try { achHide = localStorage.getItem("bac-achhide") === "1"
 function achFilter(){                        // "Hide the ones I have": hides owned rows, and any category title that has nothing left under it
   const rows = document.querySelectorAll("#ach .ar"); rows.forEach(e => { e.style.display = achHide && S.ach.includes(e.dataset.a) ? "none" : ""; });
   document.querySelectorAll("#ach .ah").forEach(h => { let n = h.nextElementSibling, any = false; while (n && !n.classList.contains("ah")) { if (n.style.display !== "none") any = true; n = n.nextElementSibling; } h.style.display = any ? "" : "none"; });
-  const cb = $("achh"); if (cb) cb.checked = achHide;
+  document.querySelectorAll("#achh,#aph").forEach(cb => cb.checked = achHide);
 }
-document.addEventListener("change", e => { if (e.target.id === "achh") { achHide = e.target.checked; try { localStorage.setItem("bac-achhide", achHide ? "1" : "0"); } catch (_) {} achFilter(); return; } if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
+document.addEventListener("change", e => { if (e.target.id === "achh" || e.target.id === "aph") { achHide = e.target.checked; try { localStorage.setItem("bac-achhide", achHide ? "1" : "0"); } catch (_) {} achFilter(); apLast = ""; if ($("achp").classList.contains("show")) apRender(); return; } if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
   achMode = v; try { localStorage.setItem("bac-achsort", v); } catch (_) {} achLayout(); });
 function build(){
   $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
@@ -199,12 +199,13 @@ function apHTML(){
   const un = unlockedN(), open = secretsOpen(), n = S.ach.length;
   let h = `<div class="apsum"><b>${n}/${ACH.length}</b> achievements · <b>+${(achBoost()*100).toFixed(1)}%</b> income<div class="bar"><i style="width:${n/ACH.length*100}%;background:var(--warn)"></i></div>${ARS.n ? `<div class="small">The % tags show how many of the ${nf(ARS.n)} logged-in players have each achievement (updated every few minutes).</div>` : ""}</div>`;
   const cats = []; ACH.forEach(a => { if (!cats.includes(a.cat)) cats.push(a.cat); });
-  cats.forEach(c => { const lines = LINES.filter(l => l.cat === c), singles = ACH.filter(a => a.cat === c && !a.line);
+  cats.forEach(c => { let lines = LINES.filter(l => l.cat === c), singles = ACH.filter(a => a.cat === c && !a.line);
+    if (achHide) { lines = lines.filter(l => !l.tiers.every(apOwn)); singles = singles.filter(a => !apOwn(a)); if (!lines.length && !singles.length) return; }   // "Hide completed": finished lines and owned achievements
     h += `<h3 class="ah">${c}</h3>` + (lines.length ? `<div class="apg">${lines.map(l=>apCard(l,un)).join("")}</div>` : "") + (singles.length ? `<div class="aps">${singles.map(a=>apRow(a,open)).join("")}</div>` : ""); });
   return h;
 }
 function apRender(){ const h = apHTML(); if (h !== apLast) { const b = $("apbody"), y = b.scrollTop; apLast = h; b.innerHTML = h; b.scrollTop = y; } }
-$("achp-open").onclick = () => { arsLoad(); see("achp"); $("achp").classList.add("show"); apLast = ""; apRender(); };
+$("achp-open").onclick = () => { arsLoad(); see("achp"); $("achp").classList.add("show"); apLast = ""; achFilter(); apRender(); };
 $("apclose").onclick = () => $("achp").classList.remove("show");
 $("apbody").onclick = e => { const c = e.target.closest(".apc"); if (c) { apOpen[c.dataset.k] = !apOpen[c.dataset.k]; apLast = ""; apRender(); } };
 
