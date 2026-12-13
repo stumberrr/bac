@@ -347,7 +347,7 @@ let LEG_BASE_COUNT = 0;   // how many nodes the web had before the far reaches (
   LEG_ARMS.forEach((A,a)=>{ LEG_FAR[A.id].forEach((n,i)=>add(A.id+"f"+i, n, LEG_FAR_COSTS[i], [i ? A.id+"f"+(i-1) : A.id+"b1"], false, RB+STEP*(i+1), ang(a)+OFF, "beyond", A.name)); });
   LEG_MYTHIC.forEach((n,c)=>{ const a = c*2, b = a+1, A = LEG_ARMS[a], B = LEG_ARMS[b];
     add("my"+c, n, LEG_MYTHIC_COST, [A.id+"f4", B.id+"f4"], true, RB+STEP*5+120, (ang(a)+OFF + ang(b)+OFF)/2, "myth", A.name+" + "+B.name); });
-  add("end", LEG_END, LEG_END_COST, ["my0","my1","my2","my3"], true, RB+STEP*5+330, ang(0)+OFF+Math.PI/N+Math.PI/4, "myth", "The very end");
+  add("end", LEG_END, LEG_END_COST, ["my0","my1","my2","my3"], true, RB+STEP*5+280, -Math.PI/2, "myth", "The very end");
 })();
 const LEG_TOTAL_COST = LEG_NODES.reduce((a,n)=>a+n.cost, 0);
 
