@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:29, v:"0.29", date:"Dec 12, 2026", title:"Friend challenges", items:[
+  "⚔️ Challenge a friend from the Friends panel: for 24 hours, whoever gains more Hey, look clicks (or active time) wins. Everyone starts from zero, so being far ahead gives no head start. It is just for fun, with no reward except bragging rights.",
+  "New achievements for challenges won."]},
  {n:28, v:"0.28", date:"Dec 12, 2026", title:"Daily gifts for friends", items:[
   "🎁 You can now send each friend one free gift a day from the Friends panel. A gift gives them income ×1.5 for 5 minutes, and it is the same for everyone no matter who sends it. You can open up to 3 gifts a day, and the boost never builds past 15 minutes.",
   "Your first 3 gifts each day also give you a little commitment. New achievements for gifts sent."]},

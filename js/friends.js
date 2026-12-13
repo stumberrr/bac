@@ -13,8 +13,8 @@ const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { ret
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const A = () => window.BACAcct || {};
 const logged = () => !!LS.get("bac-token");
-const FR = { gifts: null, friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
-let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
+const FR = { ch: [], gifts: null, friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
+let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, chpick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
 const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
 
 /* ---------- panel shell ---------- */
@@ -44,7 +44,7 @@ const gameById = id => FR.games.find(g => g.id === id);
 const active = () => FR.games.filter(g => g.status === "active");
 
 /* ---------- loading and polling ---------- */
-async function loadFriends() { const r = await call("/friends/state"); if (!r.ok) return false; FR.friends = r.j.friends; FR.incoming = r.j.incoming; FR.outgoing = r.j.outgoing; FR.gifts = r.j.gifts || FR.gifts; FR.frAt = Date.now(); return true; }
+async function loadFriends() { const r = await call("/friends/state"); if (!r.ok) return false; FR.friends = r.j.friends; FR.incoming = r.j.incoming; FR.outgoing = r.j.outgoing; FR.gifts = r.j.gifts || FR.gifts; chUpdate(r.j.challenges, r.j.cwins); FR.frAt = Date.now(); return true; }
 async function loadGames() {
   const r = await call("/fgames"); if (!r.ok) return false;
   const old = new Map(FR.games.map(g => [g.id, g])); FR.games = r.j.games; FR.records = r.j.records;
@@ -72,7 +72,7 @@ function interval() {
 function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (polling) return schedule(); polling = true; try { await refresh(); } finally { polling = false; } schedule(); }, interval()); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && logged()) { clearTimeout(timer); timer = setTimeout(async () => { await refresh(); schedule(); }, 200); } });
 function badge() {
-  const n = myTurnCount() + FR.incoming.length + (FR.gifts ? FR.gifts.waiting : 0), b = $("frbadge"); b.textContent = n > 9 ? "9+" : n; b.hidden = !n;
+  const n = myTurnCount() + FR.incoming.length + (FR.gifts ? FR.gifts.waiting : 0) + FR.ch.filter(c => c.status === "pending" && !c.mine_invite).length, b = $("frbadge"); b.textContent = n > 9 ? "9+" : n; b.hidden = !n;
   btn.classList.toggle("frpulse", myTurnCount() > 0);
 }
 
@@ -214,6 +214,47 @@ async function claimGifts(b) {
   badge(); render();
 }
 
+/* ---------- friend challenges: 24 hours, whoever GAINS more wins (so being far ahead is no head start). Just for fun: a win record and achievements. ---------- */
+const CHS = { clicks: { ic: "👆", nm: "Hey, look clicks", val: () => S.clicks, fmt: v => nf(Math.floor(v)) }, play: { ic: "⏱", nm: "Active time", val: () => S.play, fmt: v => clock(v) } };
+const chKey = id => "bac-ch-" + id, chLoad = id => { try { return JSON.parse(LS.get(chKey(id)) || "{}"); } catch (e) { return {}; } }, chSave = (id, o) => { try { localStorage.setItem(chKey(id), JSON.stringify(o)); } catch (e) {} };
+const chLeft = c => { const s = Math.max(0, Math.floor((c.end - Date.now()) / 1000)), h = Math.floor(s / 3600); return h ? h + "h " + Math.floor(s % 3600 / 60) + "m" : Math.max(1, Math.floor(s / 60)) + "m"; };
+function chUpdate(list, wins) {
+  if (!list) return;
+  const old = new Map(FR.ch.map(c => [c.id, c]));
+  if (FR.primed) for (const c of list) {
+    const o = old.get(c.id);
+    if (c.status === "active" && o && o.status === "pending") toast(`⚔️ ${c.opp.name} accepted your challenge! 24 hours, ${CHS[c.stat].nm}.`);
+    else if (c.status === "pending" && !c.mine_invite && !o) toast(`⚔️ ${c.opp.name} challenged you! Open Friends to answer.`);
+    else if (c.status === "done" && o && o.status !== "done") toast(c.result === "win" ? `🏆 You beat ${c.opp.name} in the challenge!` : c.result === "loss" ? `⚔️ ${c.opp.name} won the challenge. Rematch?` : `⚔️ The challenge with ${c.opp.name} was a tie.`);
+  }
+  FR.ch = list;
+  if (wins > (S.cw || 0)) { S.cw = wins; try { checkAch(); } catch (e) {} }
+  chSync();
+}
+let chSent = {};
+function chSync() {   // keeps the server told about MY numbers for the challenges I'm in (my starting number once, progress every minute, my final number at the end)
+  for (const c of FR.ch) {
+    if (c.status !== "active") continue;
+    const st = CHS[c.stat], now = Date.now(), loc = chLoad(c.id), v = st.val();
+    if (c.my.base == null) { if (!chSent[c.id + "b"] || now - chSent[c.id + "b"] > 20e3) { chSent[c.id + "b"] = now; const bv = loc.base != null ? loc.base : v; chSave(c.id, { ...loc, base: bv }); post("/challenges/report", { id: c.id, kind: "base", v: bv }); } continue; }
+    if (now < c.end) { if (!chSent[c.id] || now - chSent[c.id] > 55e3) { chSent[c.id] = now; post("/challenges/report", { id: c.id, kind: "cur", v }).then(() => { if (!document.hidden) refresh(true); }); } continue; }
+    if (loc.endv == null) chSave(c.id, { ...loc, endv: v });
+    if (!c.my.fin && (!chSent[c.id + "f"] || now - chSent[c.id + "f"] > 20e3)) { chSent[c.id + "f"] = now; post("/challenges/report", { id: c.id, kind: "fin", v: chLoad(c.id).endv != null ? chLoad(c.id).endv : v }).then(() => refresh(true)); }
+  }
+}
+setInterval(() => { if (logged() && FR.ch.some(c => c.status === "active")) { for (const c of FR.ch) if (c.status === "active" && Date.now() >= c.end) { const l = chLoad(c.id); if (l.endv == null && c.my.base != null) chSave(c.id, { ...l, endv: CHS[c.stat].val() }); } chSync(); if (isOpen() && tab === "friends") render(); } }, 5000);
+function chCard(c) {
+  const st = CHS[c.stat], n = esc(c.opp.name), L = chLoad(c.id);
+  if (c.status === "pending") return c.mine_invite
+    ? `<div class="frch"><span>⚔️ Waiting for <b>${n}</b> to accept: most ${st.nm} gained in 24 hours.</span><button data-a="chno" data-id="${c.id}">Cancel</button></div>`
+    : `<div class="frch inv"><span>⚔️ <b>${n}</b> challenges you: who gains the most <b>${st.ic} ${st.nm}</b> in 24 hours? Everyone starts from zero. Just for fun.</span><span><button class="ok" data-a="chyes" data-id="${c.id}">Accept</button><button data-a="chno" data-id="${c.id}">✕</button></span></div>`;
+  const mine = c.status === "active" && now() < c.end && c.my.base != null ? Math.max(0, st.val() - c.my.base) : (c.my.cur != null && c.my.base != null ? Math.max(0, c.my.cur - c.my.base) : 0);
+  const theirs = c.their.base != null && c.their.cur != null ? Math.max(0, c.their.cur - c.their.base) : 0, tot = Math.max(1, mine + theirs);
+  const head = c.status === "done" ? (c.result === "win" ? "🏆 You won!" : c.result === "loss" ? `${n} won` : "🤝 Tie") : `⏳ ${chLeft(c)} left`;
+  return `<div class="frch"><div class="frchh"><b>${st.ic} ${st.nm}</b> vs <b>${n}</b><small>${head}</small></div><div class="frbar"><i style="width:${Math.round(100 * mine / tot)}%"></i></div><div class="frchs"><span>You ${st.fmt(mine)}</span><span>${n} ${st.fmt(theirs)}</span></div>${c.status === "active" && c.my.base == null ? `<small>Starting…</small>` : ""}</div>`;
+}
+const now = () => Date.now();
+
 /* ---------- tabs ---------- */
 const rowWho = u => `<a href="#" data-prof="${esc(u.id)}" class="frwho">${A().who ? A().who(u) : esc(u.name)}</a>`;
 function friendsTab() {
@@ -221,13 +262,15 @@ function friendsTab() {
   if (FR.incoming.length) h += `<h4>Friend requests</h4>` + FR.incoming.map(u => `<div class="frr">${rowWho(u)}<span><button class="ok" data-a="accept" data-id="${esc(u.id)}">Accept</button><button data-a="decline" data-id="${esc(u.id)}">✕</button></span></div>`).join("");
   const G = FR.gifts;
   if (G && G.waiting > 0) h += `<div class="frgift"><b>🎁 ${G.waiting} gift${G.waiting === 1 ? "" : "s"} waiting!</b><small>Each one is income ×${GIFT_BUFF[0]} for ${GIFT_BUFF[1] / 60} minutes.</small><button class="ok" data-a="gclaim">Open ${G.waiting === 1 ? "it" : "them"}</button></div>`;
+  if (FR.ch.length) h += `<h4>⚔️ Challenges</h4>` + FR.ch.map(chCard).join("");
   h += `<h4>Your friends (${FR.friends.length})</h4>`;
   if (G && FR.friends.length) h += `<p class="small">🎁 Send each friend one free gift a day. They get a short income boost${G.rewardLeft > 0 ? `, and you get a little commitment for your first ${G.rewardLeft} gift${G.rewardLeft === 1 ? "" : "s"} today` : ""}.</p>`;
   if (!FR.friends.length) h += `<p class="small">No friends yet. Use the <b>➕ Add</b> tab to search by name, or open someone’s profile on the leaderboards and press “Add friend”.</p>`;
   for (const u of FR.friends) {
     const t = recTotal(u.id), ga = active().filter(g => g.opp.id === u.id), mineN = ga.filter(g => g.mine).length;
-    h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span>${G ? (G.sentTo.includes(u.id) ? `<button disabled class="gsent" title="Already gifted today">🎁 ✔</button>` : `<button data-a="gift" data-id="${esc(u.id)}" title="Send a free daily gift">🎁</button>`) : ""}<button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
+    h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span>${G ? (G.sentTo.includes(u.id) ? `<button disabled class="gsent" title="Already gifted today">🎁 ✔</button>` : `<button data-a="gift" data-id="${esc(u.id)}" title="Send a free daily gift">🎁</button>`) : ""}<button data-a="chpick" data-id="${esc(u.id)}" title="Challenge them" ${FR.ch.some(c => c.status !== "done" && c.opp.id === u.id) ? "disabled" : ""}>⚔️</button><button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
       <small class="frm">${u.seen ? "last synced " + ago(u.seen) : ""}${t.w + t.l + t.d ? ` · games: you ${t.w}–${t.l}${t.d ? "–" + t.d : ""}` : ""}</small>`;
+    if (chpick === u.id) h += `<div class="frpick"><small>24 hours, whoever gains more wins:</small>${Object.entries(CHS).map(([k, v]) => `<button data-a="chnew" data-id="${esc(u.id)}" data-g="${k}">${v.ic} ${v.nm}</button>`).join("")}</div>`;
     if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
     h += `</div>`;
   }
@@ -341,6 +384,9 @@ P.addEventListener("click", async e => {
   if (a === "login") { P.classList.remove("show"); $("acct-open").click(); }
   else if (a === "tab") { tab = b.dataset.k; if ($("frbody")) $("frbody").dataset.h = ""; if (tab === "board") { loadBoard(); } if (tab === "add") loadBrowse(true); if (tab === "friends") loadFriends().then(render); render(); }
   else if (a === "gift") sendGift(id, b);
+  else if (a === "chpick") { chpick = chpick === id ? null : id; render(); }
+  else if (a === "chnew") { chpick = null; const r = await post("/challenges/new", { to: id, stat: b.dataset.g }); toast(r.ok ? "⚔️ Challenge sent!" : "⚔️ " + (r.j.error || "Couldn’t send that.")); await loadFriends(); render(); }
+  else if (a === "chyes" || a === "chno") { const r = await post("/challenges/respond", { id: Number(id), accept: a === "chyes" }); if (a === "chyes" && !r.ok) toast("⚔️ " + (r.j.error || "That challenge is gone.")); await loadFriends(); render(); }
   else if (a === "gclaim") claimGifts(b);
   else if (a === "more") loadBrowse();
   else if (a === "back") { gview = null; msg = ""; armed = ""; $("frbody").dataset.h = ""; render(); }

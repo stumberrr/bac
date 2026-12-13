@@ -99,6 +99,9 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS daily (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gifts (sender TEXT NOT NULL, receiver TEXT NOT NULL, day TEXT NOT NULL, cday TEXT, PRIMARY KEY (sender, receiver, day))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_gifts_rx ON gifts (receiver, cday)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS challenges (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, stat TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, start INTEGER, endt INTEGER, a0 REAL, b0 REAL, ac REAL, bc REAL, af INTEGER NOT NULL DEFAULT 0, bf INTEGER NOT NULL DEFAULT 0, winner TEXT)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -579,6 +582,76 @@ async function dailyClaim(req, env, user) {
   if (!(w.meta && w.meta.changes)) return json(req, env, { ok: false, already: true, day: today, total: now ? now.total : 0, next: secsToNyMidnight() });   // a second tap at the same moment
   return json(req, env, { ok: true, day: today, total: now.total, next: secsToNyMidnight() });
 }
+/* ---------- friend challenges: 24 hours, one stat, whoever GAINS more wins. Scores are gains from each player's own starting number, so being far ahead
+   gives no head start. Just for fun: no income reward, only a win record and achievements. The numbers come from each player's game (like the rest of the
+   save), but every report is clamped to what is humanly possible in the time, so the most anyone can fake is "an extremely fast clicker". ---------- */
+const CH_MAX = 3, CH_MS = 24 * 3600e3, CH_GRACE = 6 * 3600e3, CH_PER_SEC = { clicks: 12, play: 1 };
+const chCap = (stat, ms) => Math.floor(CH_PER_SEC[stat] * Math.max(0, ms) / 1000) + (stat === "clicks" ? 100 : 60);
+const chNum = v => { v = Number(v); return Number.isFinite(v) && v >= 0 && v < 1e15 ? v : null; };
+function chResolve(row, now) {   // returns the winner letter if this challenge is over now, else null
+  if (row.status !== "active" || now < row.endt) return null;
+  if (!((row.af && row.bf) || now > row.endt + CH_GRACE)) return null;
+  const da = row.a0 == null ? 0 : Math.max(0, (row.ac == null ? row.a0 : row.ac) - row.a0), db = row.b0 == null ? 0 : Math.max(0, (row.bc == null ? row.b0 : row.bc) - row.b0);
+  return da > db ? "a" : db > da ? "b" : "t";
+}
+async function chSettle(env, rows, now) {
+  for (const r of rows) { const w = chResolve(r, now); if (w) { await env.DB.prepare("UPDATE challenges SET status = 'done', winner = ? WHERE id = ? AND status = 'active'").bind(w, r.id).run(); r.status = "done"; r.winner = w; } }
+}
+async function chState(env, uid, info) {
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM challenges WHERE status = 'pending' AND created < ?").bind(now - CH_MS).run();
+  if (Math.random() < .02) await env.DB.prepare("DELETE FROM challenges WHERE status = 'done' AND endt < ?").bind(now - 30 * 24 * 3600e3).run();
+  const rows = (await env.DB.prepare("SELECT * FROM challenges WHERE (a = ? OR b = ?) AND (status != 'done' OR endt > ?) ORDER BY created DESC LIMIT 20").bind(uid, uid, now - 2 * 24 * 3600e3).all()).results;
+  await chSettle(env, rows, now);
+  const wins = (await env.DB.prepare("SELECT COUNT(*) AS n FROM challenges WHERE status = 'done' AND ((a = ? AND winner = 'a') OR (b = ? AND winner = 'b'))").bind(uid, uid).first()).n;
+  const list = [];
+  for (const r of rows) {
+    const me = r.a === uid ? "a" : "b", opp = me === "a" ? r.b : r.a, oi = info[opp]; if (!oi) continue;
+    const mine = { base: r[me + "0"], cur: r[me + "c"], fin: !!r[me + "f"] }, theirs = { base: r[(me === "a" ? "b" : "a") + "0"], cur: r[(me === "a" ? "b" : "a") + "c"], fin: !!r[(me === "a" ? "b" : "a") + "f"] };
+    list.push({ id: r.id, stat: r.stat, status: r.status, mine_invite: r.status === "pending" && r.a === uid, created: r.created, start: r.start, end: r.endt, opp: oi, my: mine, their: theirs, result: r.status === "done" ? (r.winner === "t" ? "tie" : r.winner === me ? "win" : "loss") : null });
+  }
+  return { list, wins };
+}
+async function chNew(req, env, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
+  const to = String(b.to || ""), stat = String(b.stat || "");
+  if (!CH_PER_SEC[stat]) return fail(req, env, 400, "Unknown challenge type.");
+  if (!to || to === user.id || !(await areFriends(env, user.id, to))) return fail(req, env, 403, "You can only challenge friends.");
+  const rx = await env.DB.prepare("SELECT banned FROM users WHERE id = ?").bind(to).first(); if (!rx || rx.banned) return fail(req, env, 404, "Player not found.");
+  const now = Date.now();
+  if ((await env.DB.prepare("SELECT 1 FROM challenges WHERE status IN ('pending','active') AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(user.id, to, to, user.id).first())) return fail(req, env, 400, "You already have a challenge going with them.");
+  const mine = (await env.DB.prepare("SELECT COUNT(*) AS n FROM challenges WHERE status IN ('pending','active') AND (a = ? OR b = ?)").bind(user.id, user.id).first()).n;
+  if (mine >= CH_MAX) return fail(req, env, 400, "You can have up to " + CH_MAX + " challenges at a time.");
+  await env.DB.prepare("INSERT INTO challenges (a, b, stat, status, created) VALUES (?, ?, ?, 'pending', ?)").bind(user.id, to, stat, now).run();
+  return json(req, env, { ok: true });
+}
+async function chRespond(req, env, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
+  const id = Math.floor(Number(b.id)), now = Date.now(), r = await env.DB.prepare("SELECT * FROM challenges WHERE id = ?").bind(id).first();
+  if (!r || r.status !== "pending" || (r.a !== user.id && r.b !== user.id) || r.created < now - CH_MS) return fail(req, env, 404, "That challenge is gone.");
+  if (b.accept && r.a === user.id) return fail(req, env, 404, "That challenge is gone.");   // only the invited friend can accept
+  if (!b.accept) { await env.DB.prepare("DELETE FROM challenges WHERE id = ? AND status = 'pending'").bind(id).run(); return json(req, env, { ok: true, gone: true }); }
+  const mine = (await env.DB.prepare("SELECT COUNT(*) AS n FROM challenges WHERE status IN ('pending','active') AND (a = ? OR b = ?) AND id != ?").bind(user.id, user.id, id).first()).n;
+  if (mine >= CH_MAX) return fail(req, env, 400, "You can have up to " + CH_MAX + " challenges at a time.");
+  const w = await env.DB.prepare("UPDATE challenges SET status = 'active', start = ?, endt = ? WHERE id = ? AND b = ? AND status = 'pending'").bind(now, now + CH_MS, id, user.id).run();
+  return json(req, env, { ok: !!(w.meta && w.meta.changes) });
+}
+async function chReport(req, env, user) {
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
+  const id = Math.floor(Number(b.id)), kind = String(b.kind || ""), v = chNum(b.v), now = Date.now();
+  const r = await env.DB.prepare("SELECT * FROM challenges WHERE id = ?").bind(id).first();
+  if (!r || r.status !== "active" || v === null || (r.a !== user.id && r.b !== user.id)) return json(req, env, { ok: false });
+  const me = r.a === user.id ? "a" : "b";
+  if (r[me + "f"]) return json(req, env, { ok: true, done: true });
+  if (kind === "base") { if (r[me + "0"] == null) await env.DB.prepare(`UPDATE challenges SET ${me}0 = ?, ${me}c = ? WHERE id = ? AND ${me}0 IS NULL`).bind(v, v, id).run(); return json(req, env, { ok: true }); }
+  if (r[me + "0"] == null || (kind !== "cur" && kind !== "fin")) return json(req, env, { ok: false });
+  if (kind === "fin" && now < r.endt - 60e3) return json(req, env, { ok: false, early: true });
+  const base = r[me + "0"], cap = chCap(r.stat, Math.min(now, r.endt) - r.start), cur = Math.max(r[me + "c"] == null ? base : r[me + "c"], Math.min(v, base + cap));
+  await env.DB.prepare(`UPDATE challenges SET ${me}c = ?${kind === "fin" ? `, ${me}f = 1` : ""} WHERE id = ? AND status = 'active'`).bind(cur, id).run();
+  if (kind === "fin") { const row = await env.DB.prepare("SELECT * FROM challenges WHERE id = ?").bind(id).first(); await chSettle(env, [row], now); }
+  return json(req, env, { ok: true });
+}
+
 /* ---------- daily gifts: one free gift per friend per New York day. The receiver gets a FIXED boost (the client decides the size, the server
    only counts), so a rich player gifting a new one changes nothing. Receiving is capped per day; the sender gets a tiny reward for their first few gifts of the day. ---------- */
 const GIFT_CAP = 3, GIFT_REWARD_N = 3;
@@ -842,6 +915,7 @@ async function friendsState(req, env, url, user) {
   }
   out.friends = sortFriends(out.friends);
   try { out.gifts = await giftInfo(env, user.id); } catch (e) { out.gifts = null; }
+  try { const c = await chState(env, user.id, info); out.challenges = c.list; out.cwins = c.wins; } catch (e) { out.challenges = null; }
   return json(req, env, out);
 }
 async function friendSearch(req, env, url, user) {
@@ -894,6 +968,7 @@ async function friendAction(req, env, user, action) {
   if (action === "remove") {
     await env.DB.prepare("DELETE FROM friendships WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)").bind(id, user.id, user.id, id).run();
     await env.DB.prepare("DELETE FROM fgames WHERE status = 'active' AND ((p0 = ? AND p1 = ?) OR (p0 = ? AND p1 = ?))").bind(id, user.id, user.id, id).run();
+    await env.DB.prepare("DELETE FROM challenges WHERE status != 'done' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(id, user.id, user.id, id).run();
     return json(req, env, { ok: true });
   }
   return fail(req, env, 400, "Unknown action.");
@@ -1006,6 +1081,9 @@ export default {
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
+      if (path === "/challenges/new" && m === "POST") return chNew(req, env, user);
+      if (path === "/challenges/respond" && m === "POST") return chRespond(req, env, user);
+      if (path === "/challenges/report" && m === "POST") return chReport(req, env, user);
       if (path === "/friends/gift" && m === "POST") return giftSend(req, env, user);
       if (path === "/gifts/claim" && m === "POST") return giftClaim(req, env, user);
       if (path === "/friends/state" && m === "GET") return friendsState(req, env, url, user);

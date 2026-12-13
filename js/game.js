@@ -34,6 +34,7 @@ function newSave(){ return {
   evW:0, evDone:{}, evPend:[],             // story events won / done / waiting to appear
   ivV:1, run:0, iv:{}, ivB:{}, ivX:{},    // interruptions: save version, new calls started (incl. ended calls), per-event {n seen, w won}, 'not until a new call' holds for old saves, achievement counters
   gD:{}, gM:{}, gX:{}, gS:{}, gO:{}, gT:{}, gP:[], arc:{},   // minigames: beaten, best medal ever, one-off flags, seen (for the Arcade), offered this call, medal paid this call, waiting, Arcade high scores
+  cw:0,   // friend challenges won (the server counts too)
   gs:0,   // daily gifts sent to friends (the server counts too)
   dc:0,   // daily bonus days claimed (kept in step with the server's count)
   hp:0, lk:0,   // pressed Pause once, used Lurk Mode once (for two little achievements)
@@ -213,6 +214,7 @@ L("Minigames","medals","Medals earned","🏅",medalsTot,nf,[[5,"md5","Pocket Cha
 L("Minigames","plat","Platinum medals","💎",platTot,nf,[[1,"pt1","Stumberrr Guaranteed"],[5,"pt5","Platinum Habit"],[15,"pt15","Platinum Plated"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Earn a Platinum medal in ${n} different minigame${n>1?"s":""}.`})));
 L("Time","daily","Daily bonuses claimed","🎁",()=>S.dc||0,nf,[[1,"dc1","Day One"],[7,"dc7","Week One"],[14,"dc14","Fortnight Regular"],[30,"dc30","Monthly Subscriber"],[60,"dc60","Two Months Strong"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Claim the daily bonus on ${n} different day${n>1?"s":""} (they don’t have to be in a row).`})));
 L("Social","gifts","Daily gifts sent","🎁",()=>S.gs||0,nf,[[1,"gs1","Thoughtful"],[5,"gs5","Generous"],[25,"gs25","Santa"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Send ${n} daily gift${n>1?"s":""} to friends.`})));
+L("Social","chal","Friend challenges won","⚔️",()=>S.cw||0,nf,[[1,"cw1","First Blood"],[5,"cw5","Rival"],[15,"cw15","Nemesis"]].map(([n,id,nm])=>({id,n,o:NW,name:nm,d:`Win ${n} friend challenge${n>1?"s":""}.`})));
 A("Time","still10","Still Here","Play for 10 minutes.",()=>S.play>=600,NB);
 A("Time","settle30","Settling In","Play for 30 minutes.",()=>S.play>=1800,NB);
 A("Story","reel1","Roll Tape","Unlock your first video reel.",()=>S.st>=2,NB);

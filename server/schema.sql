@@ -93,3 +93,8 @@ CREATE TABLE IF NOT EXISTS daily (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, t
 -- daily gifts: one row per (sender, friend, New York day); cday is the day the receiver collected it (empty until then)
 CREATE TABLE IF NOT EXISTS gifts (sender TEXT NOT NULL, receiver TEXT NOT NULL, day TEXT NOT NULL, cday TEXT, PRIMARY KEY (sender, receiver, day));
 CREATE INDEX IF NOT EXISTS idx_gifts_rx ON gifts (receiver, cday);
+
+-- friend challenges: 24 hours, whoever gains more of one stat wins (a0/b0 = each player's starting number, ac/bc = latest, af/bf = finished)
+CREATE TABLE IF NOT EXISTS challenges (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, stat TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, start INTEGER, endt INTEGER, a0 REAL, b0 REAL, ac REAL, bc REAL, af INTEGER NOT NULL DEFAULT 0, bf INTEGER NOT NULL DEFAULT 0, winner TEXT);
+CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status);
+CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status);
