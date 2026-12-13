@@ -132,6 +132,36 @@ function boardCK(g) {
   }
   return `<div class="fgb ck">${h}</div>`;
 }
+/* ---- Tic-Tac-Teleport (9 small boards; the square you play in picks your friend's next board) ---- */
+function boardUT(g) {
+  const s = g.state, hint = new Set(g.mine ? BACFG.hint(s, g.me) : []), cells = new Set(s.cells || []);
+  let h = "";
+  for (let bd = 0; bd < 9; bd++) {
+    const w = s.w[bd], live = s.res === null && w === -1 && (s.nx === -1 || s.nx === bd), tgt = live ? " tgt" : "";
+    h += `<div class="utb ${w === 0 || w === 1 ? "won " + mark(g, w) : ""}${w === 2 ? " full" : ""}${tgt}${cells.has(bd) ? " line" : ""}">`;
+    for (let c = 0; c < 9; c++) { const i = bd*9 + c, v = s.b[i]; h += `<button data-m="${i}" ${hint.has(i) ? "" : "disabled"} class="${v === -1 ? (hint.has(i) ? "hint" : "") : mark(g, v)} ${s.last === i ? "lastm" : ""}" aria-label="Board ${bd + 1}, square ${c + 1}">${v === -1 ? "" : (v === g.me ? "✕" : "○")}</button>`; }
+    h += (w === 0 || w === 1) ? `<b class="utw ${mark(g, w)}">${w === g.me ? "✕" : "○"}</b>` : "";
+    h += `</div>`;
+  }
+  return `<div class="fgb ut">${h}</div>`;
+}
+/* ---- Chess (the board is turned so your own pieces are always at the bottom) ---- */
+let chSel = null, chPromo = null;
+const CHG = ["♟", "♞", "♝", "♜", "♛", "♚"];
+function boardCH(g) {
+  const s = g.state, hints = g.mine ? BACFG.hint(s, g.me) : [], from = new Set(hints.map(m => m >> 6)), flip = g.me === 1;
+  if (chSel !== null && !from.has(chSel)) { chSel = null; chPromo = null; }
+  const dest = new Set(chSel === null ? [] : hints.filter(m => m >> 6 === chSel).map(m => m & 63)), last = s.last || [];
+  const kingSq = s.chk && s.res === null ? s.b.indexOf(10 + s.t) : -1;
+  let h = "";
+  for (let k = 0; k < 64; k++) {
+    const i = flip ? 63 - k : k, r = i >> 3, c = i & 7, v = s.b[i], dark = (r + c) % 2 === 1;
+    const cls = `${dark ? "dk" : "lt"} ${dest.has(i) ? "dest" : ""} ${dest.has(i) && v !== -1 ? "capt" : ""} ${chSel === i ? "sel" : ""} ${from.has(i) && chSel !== i ? "can" : ""} ${last.includes(i) ? "lastm" : ""} ${kingSq === i ? "chk" : ""}`;
+    h += `<button data-ch="${i}" class="${cls}" ${from.has(i) || dest.has(i) ? "" : "disabled"} aria-label="Square ${"abcdefgh"[c]}${8 - r}">${v === -1 ? "" : `<i class="cp ${(v & 1) === 0 ? "wh" : "bk"}">${CHG[v >> 1]}</i>`}</button>`;
+  }
+  const pr = chPromo ? `<div class="chpromo">Turn the pawn into: ${[0, 1, 2, 3].map(p => `<button data-chp="${p}" aria-label="${["Queen", "Rook", "Bishop", "Knight"][p]}"><i class="cp ${g.me === 0 ? "wh" : "bk"}">${CHG[[4, 3, 2, 1][p]]}</i></button>`).join("")}<button data-chp="x" class="chx">Cancel</button></div>` : "";
+  return `<div class="fgb ch">${h}</div>${pr}`;
+}
 /* ---- Mancala ---- */
 function boardMC(g) {
   const s = g.state, me = g.me, op = 1 - me, can = g.mine;
@@ -152,14 +182,14 @@ function boardBS(g) {
   const own = Array.from({ length: 100 }, (_, i) => `<div class="${mineShip.has(i) ? "ship" : ""} ${theirs[i] === 1 ? "hit" : theirs[i] === 0 ? "miss" : ""} ${s.last === i && can ? "lastm" : ""}"></div>`).join("");
   return `<div class="fgb bs"><b class="small">Enemy waters${can ? " · tap to fire" : ""}</b><div class="bsg enemy">${enemy}</div><b class="small">Your fleet</b><div class="bsg own">${own}</div></div>`;
 }
-const BOARD = { ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS, rv: boardRV, ck: boardCK, mc: boardMC, gm: boardGM, bs: boardBS };
+const BOARD = { ut: boardUT, ch: boardCH, ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS, rv: boardRV, ck: boardCK, mc: boardMC, gm: boardGM, bs: boardBS };
 
 function statusLine(g) {
   const s = g.state, o = esc(g.opp.name);
   if (g.status !== "active") {
     if (g.note === "expired") return `<b class="frs">⌛ This game timed out.</b>`;
-    const r = s.res; if (r === "d") return `<b class="frs">🤝 It’s a draw.</b>`;
-    return r === g.me ? `<b class="frs win">🏆 You won${s.resigned !== undefined ? " (" + o + " resigned)" : ""}!</b>` : `<b class="frs lose">${o} won${s.resigned !== undefined ? " (you resigned)" : ""}.</b>`;
+    const r = s.res; if (r === "d") return `<b class="frs">🤝 It’s a draw${s.why ? " (" + esc(s.why) + ")" : ""}.</b>`;
+    return r === g.me ? `<b class="frs win">🏆 You won${s.resigned !== undefined ? " (" + o + " resigned)" : s.tb ? " on " + (s.tb === "boards" ? "boards" : s.tb === "squares" ? "squares (boards were tied)" : "the tiebreak") : ""}!</b>` : `<b class="frs lose">${o} won${s.resigned !== undefined ? " (you resigned)" : ""}.</b>`;
   }
   if (g.game === "rps") return g.mine ? `<b class="frs me">Your pick!</b>` : `<b class="frs">Waiting for ${o}…</b>`;
   const extra = g.game === "dab" && s.last !== undefined && g.mine && s.sc[g.me] + s.sc[1 - g.me] > 0 && s.t === g.me ? "" : "";
@@ -175,6 +205,8 @@ function extraLine(g) {
   if (g.game === "rv") return `<p class="small">Discs: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${o} ${s.sc[1 - g.me]}</b>${live && s.pass !== undefined ? ` · ${s.pass === g.me ? "You had" : o + " had"} no move and passed` : ""}</p>`;
   if (g.game === "mc") return `<p class="small">Stores: <b style="color:var(--pri)">You ${s.h[g.me*7 + 6]}</b> · <b style="color:var(--bad)">${o} ${s.h[(1 - g.me)*7 + 6]}</b>${live && s.again ? (g.mine ? " · your last stone landed in your store, go again!" : " · " + o + " goes again") : ""}${s.cap ? ` · ${s.cap[2]} stone${s.cap[2] > 1 ? "s" : ""} captured` : ""}</p>`;
   if (g.game === "ck") return live && s.must != null ? `<p class="small">${g.mine ? "Keep jumping with the same piece!" : o + " is mid-jump…"}</p>` : "";
+  if (g.game === "ch") return live && s.chk ? `<p class="small"><b style="color:var(--warn)">♚ Check!</b> ${g.mine ? "Get your king out of it." : o + " is in check."}</p>` : "";
+  if (g.game === "ut") { const mine = s.w.filter(v => v === g.me).length, theirs = s.w.filter(v => v === 1 - g.me).length; return `<p class="small">Boards: <b style="color:var(--pri)">You ${mine}</b> · <b style="color:var(--bad)">${o} ${theirs}</b>${live && g.mine ? (s.nx === -1 ? " · play in <b>any</b> open board" : " · you have to play in the glowing board") : ""}</p>`; }
   if (g.game === "bs") { const ft = a => a.filter(x => x === 1).length; return `<p class="small">Hits: <b style="color:var(--pri)">You ${ft(s.sh[g.me])}</b> · <b style="color:var(--bad)">${o} ${ft(s.sh[1 - g.me])}</b> of 17${live && s.sank ? ` · ${g.mine ? o + " sank your" : "You sank their"} ${s.sank}-square ship!` : ""}</p>`; }
   return "";
 }
@@ -272,7 +304,7 @@ function friendsTab() {
     h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span>${G ? (G.sentTo.includes(u.id) ? `<button disabled class="gsent" title="Already gifted today">🎁 ✔</button>` : `<button data-a="gift" data-id="${esc(u.id)}" title="Send a free daily gift">🎁</button>`) : ""}<button data-a="chpick" data-id="${esc(u.id)}" title="Challenge them" ${FR.ch.some(c => c.status !== "done" && c.opp.id === u.id) ? "disabled" : ""}>⚔️</button><button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
       <small class="frm">${u.seen ? "last synced " + ago(u.seen) : ""}${t.w + t.l + t.d ? ` · games: you ${t.w}–${t.l}${t.d ? "–" + t.d : ""}` : ""}</small>`;
     if (chpick === u.id) h += `<div class="frpick"><small>24 hours, whoever gains more wins:</small>${Object.entries(CHS).map(([k, v]) => `<button data-a="chnew" data-id="${esc(u.id)}" data-g="${k}">${v.ic} ${v.nm}</button>`).join("")}</div>`;
-    if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
+    if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).filter(k => !BACFG.GAMES[k].hidden).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
     h += `</div>`;
   }
   if (FR.outgoing.length) h += `<h4>Waiting for a reply</h4>` + FR.outgoing.map(u => `<div class="frr">${rowWho(u)}<span><button data-a="decline" data-id="${esc(u.id)}">Cancel</button></span></div>`).join("");
@@ -379,6 +411,19 @@ P.addEventListener("click", async e => {
     const hs = BACFG.hint(g.state, g.me);
     if (ckSel !== null && hs.includes(ckSel * 64 + sq)) { const m = ckSel * 64 + sq; ckSel = null; sendMove(m); }
     else { ckSel = hs.some(m => m >> 6 === sq) ? sq : null; render(); }
+    return;
+  }
+  const cp = e.target.closest("[data-chp]"); if (cp && gview) {                     // chess: pick what a pawn turns into
+    const g = gameById(gview); if (g && g.mine && chPromo) { if (cp.dataset.chp === "x") { chPromo = null; chSel = null; render(); } else { const m = chPromo + Number(cp.dataset.chp) * 4096; chPromo = null; chSel = null; sendMove(m); } }
+    return;
+  }
+  const ch = e.target.closest("[data-ch]"); if (ch && gview) {                      // chess: tap a piece, then tap where it goes
+    const sq = Number(ch.dataset.ch), g = gameById(gview); if (!g || !g.mine) return;
+    const hs = BACFG.hint(g.state, g.me);
+    if (chSel !== null && hs.includes(chSel * 64 + sq)) {
+      if (BACFG.needsPromo(g.state, g.me, chSel, sq)) { chPromo = chSel * 64 + sq; render(); }
+      else { const m = chSel * 64 + sq; chSel = null; sendMove(m); }
+    } else { chPromo = null; chSel = hs.some(m => m >> 6 === sq) && chSel !== sq ? sq : null; render(); }
     return;
   }
   const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id;

@@ -4,6 +4,13 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:48, v:"0.48", date:"Dec 13, 2026", title:"Chess, Tic-Tac-Teleport, effect timers and automatic updates", items:[
+  "♟️ New friend game: Chess! The whole game: castling, en passant, promotion, check, checkmate and draws.",
+  "🌀 Tic-Tac-Toe is now Tic-Tac-Teleport: nine tic-tac-toe boards in one. The square you play in sends your friend to that board. Win boards to win the game. If nobody gets three boards in a row, whoever has the most boards wins, so it never ends in a tie. (Tic-Tac-Toe games you already started can still be finished.)",
+  "👑 Checkers: you no longer have to capture when you can. A jump you have started still has to be finished.",
+  "⏱ Frenzies, boosts and penalties now show up as little timers under your connection bar, with a countdown. A frozen call shows how long it has been frozen (suggested by Horsey2800).",
+  "🥯 New pictures for the golden, counterfeit and winter bagels.",
+  "🔄 When a new version is out, the banner now counts down from 5:00. At zero the game reloads itself, but only at a quiet moment (never in the middle of an event, boss, minigame, cutscene or popup). Your progress is saved first, and you can tap the banner to update right away."]},
  {n:47, v:"0.47", date:"Dec 13, 2026", title:"Hey, look! buffed for Legacy click builds", items:[
   "🖱 Your Legacy \u201CHey, look! stronger\u201D nodes now raise how much one Hey, look! can pay a lot more, so a big click build really pays off again (a heavy build can earn about as much from clicking as from its callers).",
   "📈 Callers earn a bit more again (+18%). Players who don't click much are not affected by the click change."]},
@@ -192,6 +199,9 @@ badge();
    the page is out of date, so show a small banner (never an automatic reload: the player decides when). Pushing an update with a new changelog entry is all it takes (it can take a minute or two for GitHub Pages to publish it, then the banner shows within a minute). ---------- */
 let stale = false, lastCheck = 0;
 const bar = document.createElement("button"); bar.id = "newver"; bar.hidden = true; bar.textContent = "✨ A new version is out. Tap to reload.";
+let staleAt = 0, auto = 0, warned = false;   // staleAt: when we first saw the banner. After AUTO_MS the page reloads itself, but only at a quiet moment (never during an event, boss, minigame, cutscene or popup)
+const AUTO_MS = 5 * 60 * 1000;
+const quiet = () => { try { return !document.querySelector(".modal.show, #ntcm.show, #newsm.show, #dailym.show, #msc.show") && !cutOn && !boss && !catchC && !ev && !pickOpen && !mgOpen && !ivA && !ended && stab >= 30 && !Aud.busy(); } catch (e) { return false; } };
 bar.onclick = async () => {   // like Ctrl+Shift+R: first re-download every file of the game past the browser cache, THEN reload (a plain reload can keep using the old cached scripts)
   try { save(); } catch (e) {}
   bar.textContent = "Updating…"; bar.disabled = true;
@@ -199,12 +209,20 @@ bar.onclick = async () => {   // like Ctrl+Shift+R: first re-download every file
   try { await Promise.race([Promise.all(urls.map(u => fetch(u, { cache: "reload" }).catch(() => {}))), new Promise(r => setTimeout(r, 6000))]); } catch (e) {}
   location.reload();
 }; document.body.appendChild(bar);
+function autoTick() {   // the countdown on the banner; at zero it waits for a quiet moment, then reloads like the button does
+  if (bar.disabled) return;
+  const left = AUTO_MS - (Date.now() - staleAt), sec = Math.max(0, Math.ceil(left / 1000));
+  bar.classList.toggle("urgent", left < 60000);
+  if (left > 0) bar.textContent = "✨ New version out. Updating in " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + " (tap to update now)";
+  else { bar.textContent = "✨ Updating at the next quiet moment… (tap to update now)"; if (quiet()) { clearInterval(auto); bar.onclick(); } }
+  if (left < 60000 && !warned) { warned = true; try { toast("The game will reload in about a minute to get the new version. Your progress is saved."); } catch (e) {} }
+}
 async function versionCheck() {
   if (stale || document.hidden || Date.now() - lastCheck < 30000) return; lastCheck = Date.now();
   try {
     const r = await fetch("js/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
     const m = (await r.text()).match(/CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
-    if (m && +m[1] > top) { stale = true; bar.hidden = false; }
+    if (m && +m[1] > top) { stale = true; bar.hidden = false; staleAt = Date.now(); auto = setInterval(autoTick, 1000); autoTick(); }
   } catch (e) {}
 }
 setTimeout(versionCheck, 15000); setInterval(versionCheck, 60 * 1000);   // GitHub Pages needs a minute or two after a push to publish, so look every minute (it is one small file)

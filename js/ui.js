@@ -354,3 +354,25 @@ document.addEventListener("fullscreenchange", () => { const f = document.fullscr
 document.addEventListener("webkitbeginfullscreen", e => { if (e.target.webkitExitFullscreen) e.target.webkitExitFullscreen(); }, true);
 /* the main font loads after the first paint on a slow phone: re-fit the big call number once it is ready */
 if (document.fonts && document.fonts.load) document.fonts.load('700 20px "Comic Sans MS"').then(() => { lastFit = ""; if (typeof ui === "function") ui(); }).catch(() => {});
+
+/* ---------- ACTIVE EFFECTS: a chip for every boost or penalty that is running, with a countdown (the frozen call counts up) ---------- */
+const BUFTOT = {};   // how long each effect lasted when we first saw it (for the little bar)
+function buffList() {
+  const n = Date.now(), L = [];
+  const add = (key, icon, name, end, bad) => { const left = end - n; if (left <= 0) { delete BUFTOT[key]; return; } if (!(BUFTOT[key] >= left)) BUFTOT[key] = left; L.push({ key, icon, name, left, tot: BUFTOT[key], bad }); };
+  add("fr", "⚡", "Frenzy ×" + (7 + fx("frz")), buffs.fr);
+  add("cl", "🖱️", "Click frenzy ×777", buffs.cl);
+  add("sp", "🥄", "Spoon ×3", buffs.sp);
+  add("gm", "🎁", "Income boost ×" + (Math.round(buffs.gx * 100) / 100), buffs.gm);
+  add("ivt", "📉", "Terms of service −25%", buffs.ivt, true);
+  return L;
+}
+const bfClock = ms => { const t = Math.ceil(ms / 1000); return t >= 3600 ? Math.floor(t / 3600) + ":" + String(Math.floor(t % 3600 / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0") : Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
+let bfLast = "";
+function renderBuffs() {
+  const el = document.getElementById("buffs"); if (!el) return;
+  let h = buffList().map(b => `<span class="bf ${b.bad ? "dn" : "up"}" title="${b.name}"><i>${b.icon}</i><b>${b.name}</b><em>${bfClock(b.left)}</em><u style="width:${Math.max(0, Math.min(100, b.left / b.tot * 100)).toFixed(1)}%"></u></span>`).join("");
+  if (S.frost === 1) h += `<span class="bf ice" title="Your call is frozen: stability can't change. Counting how long."><i>❄️</i><b>Call frozen</b><em>${bfClock(S.frostT * 1000)}</em></span>`;
+  if (h !== bfLast) { bfLast = h; el.innerHTML = h; el.hidden = !h; }
+}
+setInterval(renderBuffs, 250); renderBuffs();
