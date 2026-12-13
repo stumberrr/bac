@@ -90,7 +90,7 @@ const SET = (() => { const d = {pauseHidden:true, cc:false, lurk:false}; try { r
 const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET)); } catch(e){} };
 let paused = false;                                   // the Pause button
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
-const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + fx("medb")*medalsTot()) * (1 + fx("nodeb")*Object.keys(S.tree).length) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
+const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + fx("medb")*medalsTot()) * (1 + fx("nodeb")*Object.keys(S.tree).length) * (1 + GAME_WIN_BONUS*gCount()) * (1 + GAME_PLAT_BONUS*platTot()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
   * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);

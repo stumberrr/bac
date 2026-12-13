@@ -184,6 +184,7 @@ const GAME_WIN_BONUS = 0.005;                         // +0.5% income for each m
 const GAME_WIN_MIN = 5;                                // first win pays this many minutes of income
 const GAME_TIER_MIN = [3, 6, 12, 20];                    // minutes of income paid the first time you reach Bronze / Silver / Gold / Platinum in a call
 const GAME_TIER_PCT = [.003, .007, .015, .03];          // ...or this share of everything you have earned this call, whichever is bigger (so a medal is still worth something late on)
+const GAME_PLAT_BONUS = 0.01;                          // +1% income for each minigame you have a Platinum medal in (permanent, counts every game you have ever platinum'd)
 const GAME_WIN_PCT = .008;                              // same idea for the first clear
 const GAME_TIER_BUFF = [null, [1.5, 60], [2, 120], [2, 180]];   // [income multiplier, seconds] for Silver / Gold / Platinum (the buffs don't stack: the better one wins)
 const MINIGAMES = [

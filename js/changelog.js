@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:36, v:"0.36", date:"Dec 12, 2026", title:"Platinum medals give permanent income", items:[
+  "💎 Every minigame you have a Platinum medal in now gives +1% income forever (on top of the +0.5% for beating it). It counts for everyone who already has Platinums."]},
+ {n:35, v:"0.35", date:"Dec 12, 2026", title:"Movable and resizable windows", items:[
+  "🪟 On a computer you can now drag the Friends panel and the minigame window by their title bars to move them (double-click the title bar to put it back). The spot is remembered.",
+  "A ⤢ button on both makes them bigger. The Friends panel has three sizes; on a phone it just goes full height."]},
  {n:34, v:"0.34", date:"Dec 12, 2026", title:"Update button really updates", items:[
   "The “A new version is out” button now does a full refresh (like Ctrl+Shift+R), so it can’t keep showing the old version from the browser’s cache."]},
  {n:33, v:"0.33", date:"Dec 12, 2026", title:"Gift senders and a tidier Stats page", items:[

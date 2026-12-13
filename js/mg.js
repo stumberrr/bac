@@ -33,12 +33,14 @@ setInterval(() => { if (!mgOff.hidden && (Date.now() > mgOffT || mgOpen)) mgOffH
 
 /* ---------- 2. The game window ---------- */
 const mg = document.createElement("div"); mg.className = "mg"; mg.id = "mg";
-mg.innerHTML = '<div class="mgb"><div class="mgh"><b id="mgt"></b><span id="mgs"></span><span id="mgm"></span><button id="mgmin" aria-label="Minimise" title="Minimise">—</button><button id="mgq" aria-label="Close">✕</button></div><div class="mgw" id="mgw"><canvas id="mgc"></canvas><div class="mgo" id="mgo"></div></div><div class="mgf" id="mgf"></div></div>';
+mg.innerHTML = '<div class="mgb"><div class="mgh"><b id="mgt"></b><span id="mgs"></span><span id="mgm"></span><button id="mgz" aria-label="Change size" title="Bigger / smaller">⤢</button><button id="mgmin" aria-label="Minimise" title="Minimise">—</button><button id="mgq" aria-label="Close">✕</button></div><div class="mgw" id="mgw"><canvas id="mgc"></canvas><div class="mgo" id="mgo"></div></div><div class="mgf" id="mgf"></div></div>';
 document.body.appendChild(mg);
 const mgc = $("mgc"), mgx = mgc.getContext("2d"), mgo = $("mgo");
 let G = null;                                            // the running game: {g, M, obj, story, state, raf, last}
 const DPR = Math.min(2, window.devicePixelRatio || 1);
-function mgFit(){ if (!G) return; const [w,h] = G.size, small = innerWidth < 700, maxW = small ? innerWidth-12 : 384, maxH = small ? innerHeight*.56 : innerHeight-150, s = Math.max(.3, Math.min(maxW/w, maxH/h));
+const MGW = [384, 520, 720];
+let mgz = Math.max(0, Math.min(2, parseInt((() => { try { return localStorage.getItem("bac-mgz"); } catch (e) { return 0; } })(), 10) || 0));   // window size (device setting)
+function mgFit(){ if (!G) return; const [w,h] = G.size, small = innerWidth < 700, maxW = small ? innerWidth-12 : MGW[mgz], maxH = small ? innerHeight*.56 : innerHeight-150, s = Math.max(.3, Math.min(maxW/w, maxH/h));
   mgc.style.width = Math.floor(w*s)+"px"; mgc.style.height = Math.floor(h*s)+"px"; $("mgw").style.width = Math.floor(w*s)+"px"; $("mgw").style.height = Math.floor(h*s)+"px"; }
 addEventListener("resize", mgFit);
 function mgSize(w,h){ G.size = [w,h]; mgc.width = w*DPR; mgc.height = h*DPR; mgFit(); }
@@ -85,11 +87,12 @@ function mgIntro(){
   const g = G.g, got = S.gM[g.id] === undefined ? -1 : S.gM[g.id];
   const tier = g.tiers.map((t,i)=>`<span class="${i <= got ? "got" : ""}" title="${rwTxt(i)}">${MEDAL_IC[i]} ${nf(t)}${i <= got ? " ✓" : ""}</span>`).join("");
   let h = `<div class="mgc"><div class="mgi">${g.icon}</div><h3>${g.name}</h3><p>${g.how}</p><div class="mgtiers">${tier}</div>`;
-  h += `<p class="small">${S.gD[g.id] ? "" : `First clear (${MEDAL_IC[0]}): <b>+${(GAME_WIN_BONUS*100).toFixed(1)}% income forever</b>. `}Each medal pays once, ever: ${MEDAL_IC.map((ic,i)=>i <= got ? "" : ic+" "+rwTxt(i)).filter(Boolean).join(" · ") || "you have them all"}.</p>`;
+  h += `<p class="small">${S.gD[g.id] ? "" : `First clear (${MEDAL_IC[0]}): <b>+${(GAME_WIN_BONUS*100).toFixed(1)}% income forever</b>. `}${got >= 3 ? "" : `Platinum (${MEDAL_IC[3]}) also gives <b>+${(GAME_PLAT_BONUS*100).toFixed(0)}% income forever</b>. `}Each medal pays once, ever: ${MEDAL_IC.map((ic,i)=>i <= got ? "" : ic+" "+rwTxt(i)).filter(Boolean).join(" · ") || "you have them all"}.</p>`;
   mgo.innerHTML = h+`<button class="big" data-m="go">▶ Start</button><button data-m="x">Back</button></div>`; mgo.hidden = false;
 }
 mgo.onclick = e => { const b = e.target.closest("[data-m]"); if (!b || !G) return; const m = b.dataset.m; if (m === "go" || m === "again") mgBegin(); else if (m === "x") mgClose(); };
 $("mgq").onclick = () => mgClose();
+$("mgz").onclick = () => { mgz = (mgz + 1) % 3; try { localStorage.setItem("bac-mgz", mgz); } catch (e) {} mgFit(); };
 $("mgmin").onclick = () => { if (!G) return; const m = !mg.classList.contains("min"); mg.classList.toggle("min", m); $("mgw").hidden = m; $("mgmin").textContent = m ? "▢" : "—";
   if (G.state === "run") { if (m) { G.paused = true; cancelAnimationFrame(G.raf); } else if (G.paused) { G.paused = false; G.last = performance.now(); G.raf = requestAnimationFrame(mgLoop); } } };
 
@@ -112,7 +115,7 @@ function mgEnd(score, note){
     if (m > had) { let tot = 0, buff = null; for (let t = had+1; t <= m; t++) { tot += Math.max(cps()*60*GAME_TIER_MIN[t], S.tot*GAME_TIER_PCT[t]); if (GAME_TIER_BUFF[t]) buff = GAME_TIER_BUFF[t]; }
       pay(tot); const parts = [`+${nf(tot)} commitment`];
       if (buff) { const on = Date.now() < buffs.gm; buffs.gx = on ? Math.max(buffs.gx,buff[0]) : buff[0]; buffs.gm = Math.max(on ? buffs.gm : 0, Date.now()+buff[1]*1000); parts.push(`income ×${buff[0]} for ${buff[1]>=60 ? Math.round(buff[1]/60)+" min" : buff[1]+"s"}`); }
-      S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); Aud.bonus("cheer", 8); if (m === 3) setTimeout(() => stamp("guarantee"), 600); }
+      S.gM[g.id] = m; lines.push(`${MEDAL_IC[m]} ${MEDALS[m]} medal reward: ${parts.join(" and ")}.`); if (m === 3) { lines.push(`💎 Platinum! +${(GAME_PLAT_BONUS*100).toFixed(0)}% income forever.`); say(`${g.name}: Platinum! +${(GAME_PLAT_BONUS*100).toFixed(0)}% income forever.`, g.icon); } Aud.bonus("cheer", 8); if (m === 3) setTimeout(() => stamp("guarantee"), 600); }
     else lines.push(`${MEDAL_IC[m]} ${MEDALS[m]}. This medal's reward is already collected.`);
   } else lines.push(`Reach ${MEDAL_IC[0]} Bronze (${nf(g.tiers[0])}) for a reward.`);
   const old = S.arc[g.id] || 0, best = score > old; S.arc[g.id] = Math.max(old,score); S.gS[g.id] = 1;
