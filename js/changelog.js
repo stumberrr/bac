@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:37, v:"0.37", date:"Dec 12, 2026", title:"Faster update notice", items:[
+  "The “new version is out” banner now checks every minute (and when you come back to the tab), so it shows up soon after an update is published."]},
  {n:36, v:"0.36", date:"Dec 12, 2026", title:"Platinum medals give permanent income", items:[
   "💎 Every minigame you have a Platinum medal in now gives +1% income forever (on top of the +0.5% for beating it). It counts for everyone who already has Platinums."]},
  {n:35, v:"0.35", date:"Dec 12, 2026", title:"Movable and resizable windows", items:[
@@ -141,7 +143,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && m.classLis
 badge();
 
 /* ---------- "A new version is out": every few minutes, look at the published changelog.js. If its newest update number is higher than the one this page loaded with,
-   the page is out of date, so show a small banner (never an automatic reload: the player decides when). Pushing an update with a new changelog entry is all it takes. ---------- */
+   the page is out of date, so show a small banner (never an automatic reload: the player decides when). Pushing an update with a new changelog entry is all it takes (it can take a minute or two for GitHub Pages to publish it, then the banner shows within a minute). ---------- */
 let stale = false, lastCheck = 0;
 const bar = document.createElement("button"); bar.id = "newver"; bar.hidden = true; bar.textContent = "✨ A new version is out. Tap to reload.";
 bar.onclick = async () => {   // like Ctrl+Shift+R: first re-download every file of the game past the browser cache, THEN reload (a plain reload can keep using the old cached scripts)
@@ -152,13 +154,14 @@ bar.onclick = async () => {   // like Ctrl+Shift+R: first re-download every file
   location.reload();
 }; document.body.appendChild(bar);
 async function versionCheck() {
-  if (stale || document.hidden || Date.now() - lastCheck < 120000) return; lastCheck = Date.now();
+  if (stale || document.hidden || Date.now() - lastCheck < 30000) return; lastCheck = Date.now();
   try {
     const r = await fetch("js/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
     const m = (await r.text()).match(/CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
     if (m && +m[1] > top) { stale = true; bar.hidden = false; }
   } catch (e) {}
 }
-setTimeout(versionCheck, 20000); setInterval(versionCheck, 5 * 60 * 1000);
+setTimeout(versionCheck, 15000); setInterval(versionCheck, 60 * 1000);   // GitHub Pages needs a minute or two after a push to publish, so look every minute (it is one small file)
 document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(versionCheck, 1500); });
+addEventListener("focus", () => setTimeout(versionCheck, 1500)); addEventListener("online", () => setTimeout(versionCheck, 1500));
 })();
