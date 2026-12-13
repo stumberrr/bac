@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:30, v:"0.30", date:"Dec 12, 2026", title:"Legacy: the far reaches", items:[
+  "🕸️ The Legacy web keeps going! Past the tip of every arm there is now a chain of five new nodes, then four Mythic nodes that join neighbouring arms, and one last node at the very end. 45 new nodes in all.",
+  "New kinds of bonus: critical Hey, look! clicks, a second revive, longer frenzies, income from every minigame medal and every Legacy node you own, a bigger daily bonus, and slower minigame drain.",
+  "They cost a lot on purpose, and each step costs about 1.5x the one before. Nothing you own changed. A new achievement for owning every single node; “The whole web” still means the original 93."]},
  {n:29, v:"0.29", date:"Dec 12, 2026", title:"Friend challenges", items:[
   "⚔️ Challenge a friend from the Friends panel: for 24 hours, whoever gains more Hey, look clicks (or active time) wins. Everyone starts from zero, so being far ahead gives no head start. It is just for fun, with no reward except bragging rights.",
   "New achievements for challenges won."]},

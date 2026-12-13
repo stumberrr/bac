@@ -193,7 +193,7 @@ $("apbody").onclick = e => { const c = e.target.closest(".apc"); if (c) { apOpen
 
 /* ---------- Legacy web (pan with a drag, zoom with a pinch or the mouse wheel) ---------- */
 const LV = {x:0, y:0, k:.6, ready:false, drag:null, pts:new Map(), seen:null};
-const NS = "http://www.w3.org/2000/svg", NR = {hub:34, main:27, side:24, bridge:22, cap:33};
+const NS = "http://www.w3.org/2000/svg", NR = {hub:34, main:27, side:24, bridge:22, cap:33, beyond:25, myth:36};
 function treeHead(){ const lb = S.leg*(LEG_POINT_BONUS+fx("legb")); $("tleg").innerHTML = `<b>${legFree()}</b> to spend · ${S.leg} total · +${(lb*100).toFixed(1)}% income`; $("trefund").disabled = !!S.respec || !Object.keys(S.tree).length; $("trefund").textContent = S.respec ? "↺ Refund used this call" : "↺ Refund all (free once per call)"; }
 function treeApply(){ $("tg").setAttribute("transform", `translate(${LV.x} ${LV.y}) scale(${LV.k})`); $("tweb").classList.toggle("far", LV.k < .45); }
 function treeFit(){ const r = $("tweb").getBoundingClientRect(); const ext = Math.max(...LEG_NODES.map(n => Math.max(Math.abs(n.x), Math.abs(n.y)))) + 120; LV.k = Math.max(.12, Math.min(1.1, Math.min(r.width, r.height)/(2*ext))); LV.x = r.width/2; LV.y = r.height/2; treeApply(); }

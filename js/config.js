@@ -272,7 +272,10 @@ const FX_TEXT = {
  gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(2)}% more income`,
  bless:v=>`Blessed counterfeit bagels are ${Math.round(v*100)}% more common`, wfreq:v=>`Winter bagels show up ${Math.round(v*100)}% more often`,
  evw:v=>`Each story event win gives +${(v*100).toFixed(1)}% more income`, bossb:v=>`Each Timrek defeat gives +${(v*100).toFixed(1)}% more income`,
- kept:v=>`When a call ends you keep ${Math.round(v*100)}% more of your commitment`
+ kept:v=>`When a call ends you keep ${Math.round(v*100)}% more of your commitment`,
+ crit:v=>`${Math.round(v*100)}% of Hey, look! clicks are critical hits (10x)`, frzt:v=>`Frenzies last ${v}s longer`, rev2:()=>`The Unending Call can revive you a second time per call`,
+ medb:v=>`Each minigame medal gives +${(v*100).toFixed(1)}% more income`, nodeb:v=>`Each Legacy node you own gives +${(v*100).toFixed(1)}% more income`,
+ mgs:v=>`Minigames drain the connection ${Math.round(-v*100)}% slower`, dbn:v=>`The daily bonus pays ${v} more minutes of income`
 };
 const LEG_ARMS = [
  {id:"tm",name:"Time",icon:"⏳",
@@ -302,6 +305,21 @@ const LEG_ARMS = [
 ];
 /* One-offs: bridges sit between two neighbouring arms (buy either side to reach them). Capstones are far out and need BOTH tips. */
 const LEG_HUB = ["Midnight","🌙","gl",.02];
+/* THE FAR REACHES: a chain of five off the tip of each arm (every step costs about 1.5x the one before), four Mythic nodes that need two neighbouring chains, and one final node that needs all four.
+   They cost a lot on purpose: the points come from lifetime earnings, which take exponentially longer to grow, so these last a long time. Each effect is small on its own. */
+const LEG_FAR = {
+ tm:[["Leap Second","⏱️","spd",.15],["Daylight Saving","🌅","kept",.05],["Time Zone Hopper","🗺️","spd",.2],["Groundhog Day","🦫","legb",.001],["The Eternal Call","🕰️","spd",.3]],
+ sb:[["Shock Absorbers","🧰","drain",-.1],["Second Wind","💨","rev2",1],["Bagel Airbag","🛟","heal",3],["Fortress of Wi-Fi","🏰","drain",-.15],["Mortimer’s Blessing","🙏","mgs",-.4]],
+ in:[["Bagel Franchise","🏪","cps",.1],["Corporate Sponsor","🏢","gl",.04],["Bagel Stock Exchange","📈","cps",.15],["Bagel Empire","🏛️","cps",.2],["Monopoly","🎩","gl",.08]],
+ ck:[["Autograph Fingers","✍️","click",4],["Lucky Strike","🎯","crit",.02],["Finger Gym","🏋️","click",6],["Critical Look","💢","crit",.03],["The Hand of God","🖐️","click",10]],
+ lk:[["Bagel Magnet","🧲","gbf",.3],["Everlasting Bagels","🥖","gbd",8],["Frenzy Forever","♾️","frzt",15],["Hot Streak","🔥","frz",4],["Event Horizon","🕳️","gbf",.5]],
+ cl:[["Mass Invite","📬","cost",-.06],["Call Center","☎️","dbn",5],["Wholesale","📦","cost",-.08],["Loyalty Gold","🏅","dbn",10],["Speed Dial","⚡","cost",-.1]],
+ tv:[["Boss Rush","🏃","brw",3],["Timrek’s Nightmare","😱","bossb",.01],["Dice Mastery","🎲","luck",.25],["Val’s Casino","🎰","rwd",4],["The Final Showdown","🥊","bossb",.02]],
+ ms:[["Arcade Regular","🕹️","medb",.01],["Trophy Case","🏆","achb",.002],["Web Weaver","🕸️","nodeb",.002],["High Scorer","🎯","medb",.015],["Living Legend","🌟","legb",.002]]};
+const LEG_FAR_COSTS = [8, 12, 18, 27, 40];
+const LEG_MYTHIC = [["The Long Distance Call","🌌","legb",.002],["Golden Handshake","🤲","gl",.2],["Bagel Dynasty","🏯","cps",.25],["Hall of Fame","🏛️","nodeb",.004]];   // each needs the tips of two neighbouring chains
+const LEG_END = ["The End of the Line","🔚","gl",.3];                                                                                       // needs all four Mythics
+const LEG_MYTHIC_COST = 80, LEG_END_COST = 150;
 const LEG_BRIDGES = [   // between arm i and arm i+1
  ["Hold Music","🎼","kept",.15], ["Snow Day","🌨️","wfreq",1], ["Hey, Look Merch","🧢","click",1], ["Counterfeit Whisperer","🕯️","bless",.5],
  ["Rolodex","📒","start",5e8], ["Hired Muscle","🦾","bhp",-.1], ["Cutscene Pass","🎬","evw",.02], ["Midnight Oil","🛢️","legb",.002]];
@@ -310,6 +328,7 @@ const LEG_CAPS = [      // each needs the side2 tips of two neighbouring arms
 const LEG_COSTS = {hub:1, main:[1,1,2,3,4,6], side1:[1,2], side2:[3,5], bridge:4, cap:16};
 
 const LEG_NODES = [], LEG_BY_ID = {};
+let LEG_BASE_COUNT = 0;   // how many nodes the web had before the far reaches (the old "whole web" achievement still means these)
 (function buildLegacyWeb(){
   const add = (id, n, cost, req, all, r, ang, kind, arm) => { const o = {id, name:n[0], ic:n[1], key:n[2], amt:n[3], cost, req, all:!!all, x:Math.round(r*Math.cos(ang)), y:Math.round(r*Math.sin(ang)), kind, arm}; LEG_NODES.push(o); LEG_BY_ID[id] = o; };
   const N = LEG_ARMS.length, ang = a => -Math.PI/2 + a*2*Math.PI/N, R0 = 115, STEP = 88, OFF = .3;
@@ -323,6 +342,12 @@ const LEG_NODES = [], LEG_BY_ID = {};
     add("br"+a, n, LEG_COSTS.bridge, [A.id+"1", B.id+"1"], false, R0+STEP*1+42, mid, "bridge", A.name+" / "+B.name); });
   LEG_CAPS.forEach((n,c)=>{ const a = c*2, b = a+1, A = LEG_ARMS[a], B = LEG_ARMS[b];
     add("cp"+c, n, LEG_COSTS.cap, [A.id+"b1", B.id+"b1"], true, R0+STEP*6+90, (ang(a)+OFF + ang(b)+OFF)/2, "cap", A.name+" + "+B.name); });
+  LEG_BASE_COUNT = LEG_NODES.length;
+  const RB = R0+STEP*6;   // the tip of side2 is here; the far chain continues straight out from it
+  LEG_ARMS.forEach((A,a)=>{ LEG_FAR[A.id].forEach((n,i)=>add(A.id+"f"+i, n, LEG_FAR_COSTS[i], [i ? A.id+"f"+(i-1) : A.id+"b1"], false, RB+STEP*(i+1), ang(a)+OFF, "beyond", A.name)); });
+  LEG_MYTHIC.forEach((n,c)=>{ const a = c*2, b = a+1, A = LEG_ARMS[a], B = LEG_ARMS[b];
+    add("my"+c, n, LEG_MYTHIC_COST, [A.id+"f4", B.id+"f4"], true, RB+STEP*5+120, (ang(a)+OFF + ang(b)+OFF)/2, "myth", A.name+" + "+B.name); });
+  add("end", LEG_END, LEG_END_COST, ["my0","my1","my2","my3"], true, RB+STEP*5+330, ang(0)+OFF+Math.PI/N+Math.PI/4, "myth", "The very end");
 })();
 const LEG_TOTAL_COST = LEG_NODES.reduce((a,n)=>a+n.cost, 0);
 

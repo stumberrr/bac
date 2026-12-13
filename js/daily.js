@@ -37,7 +37,7 @@ async function claim() {
     const r = await call("/daily", { method: "POST", body: "{}" });
     st = { day: r.day, claimed: true, total: r.total, next: r.next }; at = Date.now(); S.dc = Math.max(S.dc || 0, r.total);
     if (r.ok) {
-      const v = Math.max(cps() * 60 * DAILY_MINUTES, DAILY_FLOOR); pay(v);
+      const v = Math.max(cps() * 60 * (DAILY_MINUTES + fx("dbn")), DAILY_FLOOR); pay(v);
       const on = Date.now() < buffs.gm; buffs.gx = on ? Math.max(buffs.gx, DAILY_BUFF[0]) : DAILY_BUFF[0]; buffs.gm = Math.max(on ? buffs.gm : 0, Date.now() + DAILY_BUFF[1] * 1000);
       say(`Daily bonus! +${nf(v)} commitment and income x${DAILY_BUFF[0]} for ${Math.round(DAILY_BUFF[1] / 60)} min. That is ${r.total} day${r.total === 1 ? "" : "s"} so far.`, "🎁");
       try { Aud.bonus("cheer", 8); } catch (e) {} save(); checkAch(); ui();
@@ -60,8 +60,8 @@ function tryPop() {
   if (!want || !st || st.claimed || document.hidden) return;
   if (cutOn || ended || pickOpen || mgOpen || boss || catchC || ev || document.querySelector(".modal.show, .frp.show")) return;
   want = false; try { localStorage.setItem(PK, st.day); } catch (e) {}
-  const v = Math.max(cps() * 60 * DAILY_MINUTES, DAILY_FLOOR);
-  $("dailyt").innerHTML = `Claim today’s bonus and you get:<br><b>💰 +${nf(v)} commitment</b> (about ${DAILY_MINUTES} minutes of your income)<br><b>⚡ Income ×${DAILY_BUFF[0]} for ${Math.round(DAILY_BUFF[1] / 60)} minutes</b>` + (st.total ? `<br><span class="small">${st.total} day${st.total === 1 ? "" : "s"} claimed so far</span>` : "");
+  const v = Math.max(cps() * 60 * (DAILY_MINUTES + fx("dbn")), DAILY_FLOOR);
+  $("dailyt").innerHTML = `Claim today’s bonus and you get:<br><b>💰 +${nf(v)} commitment</b> (about ${DAILY_MINUTES + fx("dbn")} minutes of your income)<br><b>⚡ Income ×${DAILY_BUFF[0]} for ${Math.round(DAILY_BUFF[1] / 60)} minutes</b>` + (st.total ? `<br><span class="small">${st.total} day${st.total === 1 ? "" : "s"} claimed so far</span>` : "");
   pm.classList.add("show");
 }
 setInterval(tryPop, 2000);

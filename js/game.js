@@ -90,7 +90,7 @@ const SET = (() => { const d = {pauseHidden:true, cc:false, lurk:false}; try { r
 const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET)); } catch(e){} };
 let paused = false;                                   // the Pause button
 const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
-const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
+const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + fx("medb")*medalsTot()) * (1 + fx("nodeb")*Object.keys(S.tree).length) * (1 + GAME_WIN_BONUS*gCount()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
   * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
 const clickV = () => (1 + cps()*CLICK_SHARE) * 2**CLICKUPS * (1 + fx("click")) * (Date.now()<buffs.cl ? 777 : 1);
@@ -150,7 +150,7 @@ L("Call length","len","Longest call","📞",()=>S.best/DAY,days,[1,7,30,100,200,
 L("Call length","ff","Fastest long call","⏩",()=>S.ff,v=>v+"/3",[[1,"Fast Forward","a 7-day call in under 20 minutes of play"],[2,"Time Warp","a 30-day call in under an hour of play"],[3,"Speed of Light","a 100-day call in under 3 hours of play"]].map(([n,nm,w])=>({id:"ff"+n,n,o:NW,name:nm,d:`Reach ${w}.`})));
 L("Call length","cc","Close calls survived","📶",()=>S.cc,nf,[[1,"Close Call"],[5,"Cat With Nine Lives"],[25,"Unkillable"]].map(([n,nm])=>({id:"cc"+n,n,o:NW,name:nm,d:`Let the connection fall below 5% and then recover to 50% without the call ending (${n}×).`})));
 L("Upgrades","upg","Upgrades owned","⬆️",()=>S.up.length,v=>v+"/"+UP.length,[25,50,75,100].map(p=>({id:"up"+p,n:Math.ceil(UP.length*p/100),name:p+"% of upgrades",d:`Own ${p}% of all ${UP.length} upgrades.`})));
-L("Legacy","nodes","Legacy tree nodes","🕸️",()=>Object.keys(S.tree).length,v=>v+"/"+LEG_NODES.length,[10,25,50,LEG_NODES.length].map(n=>({id:"tn"+n,n,name:n===LEG_NODES.length?"The whole web":n+" tree nodes",d:`Own ${n===LEG_NODES.length?"every one of the "+n+" nodes":n+" nodes"} in the Legacy tree.`})));
+L("Legacy","nodes","Legacy tree nodes","🕸️",()=>Object.keys(S.tree).length,v=>v+"/"+LEG_NODES.length,[10,25,50,LEG_BASE_COUNT,LEG_NODES.length].map(n=>({id:"tn"+n,n,name:n===LEG_NODES.length?"Beyond the web":n===LEG_BASE_COUNT?"The whole web":n+" tree nodes",d:`Own ${n===LEG_NODES.length?"every single one of the "+n+" nodes, even the far reaches":n===LEG_BASE_COUNT?"all "+n+" nodes of the original web":n+" nodes"} in the Legacy tree.`})));
 L("Legacy","lp","Legacy earned","✨",()=>S.leg,nf,[1,10,25,50,100,250].map(n=>({id:"lp"+n,n,name:n+" Legacy",d:`Earn ${n} Legacy point${n>1?"s":""} in total.`})));
 L("Legacy","np","New calls started","🌙",()=>S.resets,nf,[1,5,25].map(n=>({id:"p"+n,n,name:"New call ×"+n,d:`Start a new call at midnight ${n} time${n>1?"s":""} using Legacy.`})));
 L("Story","reels","Reels unlocked","🎬",()=>S.st-1,nf,[10,25,50,SEG.length].map(n=>({id:"v"+n,n,name:n+" reels",d:`Unlock ${n} video reels by lasting longer on the call.`})));
@@ -250,7 +250,7 @@ function heyClick(e){
   if (v === "warn" && bc.first) { const m = "⚠ Those clicks look like an autoclicker. If that isn’t you, just pause for a few seconds. If it is, clicks will start costing commitment!"; say(m,"⚠"); toast(m); }
   act();
   if (boss) { boss.hp--; showBoss(); if (boss.hp <= 0) winBoss(); }
-  pay(g); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,"+"+nf(g));
+  const crit = fx("crit") > 0 && Math.random() < fx("crit"), gc = crit ? g*10 : g; pay(gc); S.clicks++; addStab(CLICK_HEAL + fx("heal")); fl(e,(crit ? "💥 +" : "+")+nf(gc), crit ? "var(--warn)" : undefined);
   cw.push(e.timeStamp); while (cw[0] < e.timeStamp - 1e4) cw.shift(); if (cw.length > S.cb) S.cb = cw.length;
   ui();
 }
@@ -301,7 +301,7 @@ function bagelEffect(kind, blessed){
     toast(`🌟 It was BLESSED! Full connection, +1 call day, Income x${7+fx("frz")} for 90s, Hey, look! x777 for 30s, +${nf(x)} commitment`);
   }
   else if (kind === "wrath") { addStab(-20); S.commit *= .95; toast("Timrek’s counterfeit bagel! -20 stability."); Aud.bonus("crisis",18); }
-  else if (r < .35) { buffs.fr = n+3e4; toast(`Frenzy! Income x${7+fx("frz")} for 30s`); Aud.bonus("fire",30,"chorus"); }
+  else if (r < .35) { buffs.fr = n+3e4+fx("frzt")*1e3; toast(`Frenzy! Income x${7+fx("frz")} for ${30+fx("frzt")}s`); Aud.bonus("fire",30,"chorus"); }
   else if (r < .6) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); Aud.bonus("cheer",12); }
   else if (r < .8) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); Aud.bonus("monk",20,"hot"); }
   else { S.secs += DAY*.25; S.best = Math.max(S.best, S.secs); toast("Time surge! +6 call hours"); }
@@ -370,9 +370,9 @@ function tick(){
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * (mgOpen ? MG_DRAIN_MULT : 1) * dt);   // the connection always drains; "Hey, look!" clicks heal it
+  } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * (mgOpen ? MG_DRAIN_MULT * Math.max(.2, 1 + fx("mgs")) : 1) * dt);   // the connection always drains; "Hey, look!" clicks heal it
   if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
-  if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
+  if (stab <= 0) { if (fx("revive") && (S.rv || 0) < 1 + (fx("rev2") ? 1 : 0)) { S.rv = (S.rv || 0) + 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
   if (bossCd > 0) bossCd -= dt;
   mgQueue(dt);
