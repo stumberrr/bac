@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:32, v:"0.32", date:"Dec 12, 2026", title:"Buy buttons follow the call color", items:[
+  "The ×1 / ×10 / ×100 buy buttons now change color with the call, like the rest of the game. Thanks BrandonMP611!"]},
  {n:31, v:"0.31", date:"Dec 12, 2026", title:"Play time clean-up", items:[
   "Players who stopped playing before the active time fix now have their idle time removed too, so the Active time leaderboard is fair for everyone."]},
  {n:30, v:"0.30", date:"Dec 12, 2026", title:"Legacy: the far reaches", items:[

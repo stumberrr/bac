@@ -115,7 +115,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .lbr .nm a{text-decoration:none}.lbr .nm a:hover{text-decoration:underline}
 
 .bq{display:flex;align-items:center;gap:6px;margin-bottom:4px}.bq span{font-weight:800;font-size:13px;color:var(--muted);margin-right:2px}
-.bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,#000,#2a2ad0);color:#fff}
+.bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt)}
 
 .item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:none;background:#222 url(../img/unknown.png) center/cover!important}.item.lock .pw img,.item.lock .pw i{display:none}.item.lock b{color:var(--muted)}
 
