@@ -94,6 +94,8 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_notices_user ON notices (user_id, seen)"),
       env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_notices_once ON notices (sug_id, kind) WHERE sug_id IS NOT NULL AND kind != 'custom'"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS progress_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, t INTEGER NOT NULL, play REAL, all_tot REAL, leg INTEGER, ach INTEGER, resets INTEGER, st INTEGER, clicks INTEGER, nodes INTEGER, games INTEGER, medals INTEGER)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_progress_user ON progress_log (user_id, t)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
@@ -546,6 +548,17 @@ const migStmt = (env, uid, rev, m) => env.DB.prepare(
   "UPDATE saves SET data=?, all_tot=?, best=?, leg=?, ach=?, boss_w=?, ev_w=?, resets=?, play=?, ends=?, winters=? WHERE user_id=? AND rev=?"
 ).bind(m.data, m.st.all_tot, m.st.best, m.st.leg, m.st.ach, m.st.boss_w, m.st.ev_w, m.st.resets, m.st.play, m.st.ends, m.st.winters, uid, rev);
 
+/** Progress history for balancing: one small row per player about every 30 minutes of play (never anything personal). The save itself only keeps the latest numbers,
+    so without this there is no way to see HOW FAST people progress or where they stop. Failing to write it must never fail a save. */
+const LOG_EVERY_MS = 30 * 60 * 1000;
+async function logProgress(env, uid, raw, st, now) {
+  try {
+    let d = {}; try { d = JSON.parse(raw) || {}; } catch {}
+    const n = o => (o && typeof o === "object" ? Object.keys(o).length : 0), medals = o => (o && typeof o === "object" ? Object.values(o).reduce((a, v) => a + (Number(v) + 1 || 0), 0) : 0);
+    await env.DB.prepare("INSERT INTO progress_log (user_id, t, play, all_tot, leg, ach, resets, st, clicks, nodes, games, medals) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM progress_log WHERE user_id = ? AND t > ?)")
+      .bind(uid, now, st.play, st.all_tot, st.leg, st.ach, st.resets, Number(d.st) || 0, Math.floor(Number(d.clicks) || 0), n(d.tree), n(d.gD), medals(d.gM), uid, now - LOG_EVERY_MS).run();
+  } catch (e) { /* history is a bonus */ }
+}
 async function putSave(req, env, user) {
   let body; try { body = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
   const baseRev = Number(body.baseRev) || 0, now = Date.now();
@@ -571,6 +584,7 @@ async function putSave(req, env, user) {
     const now2 = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
     return json(req, env, { error: "conflict", cloud: meta(now2) }, 409);
   }
+  await logProgress(env, user.id, body.data, st, now);
   return json(req, env, { ok: true, rev: cur ? cur.rev + 1 : 1, updated: now });
 }
 

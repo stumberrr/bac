@@ -82,3 +82,7 @@ CREATE TABLE IF NOT EXISTS fgames (id INTEGER PRIMARY KEY AUTOINCREMENT, game TE
 CREATE INDEX IF NOT EXISTS idx_fgames_p0 ON fgames (p0);
 CREATE INDEX IF NOT EXISTS idx_fgames_p1 ON fgames (p1);
 CREATE TABLE IF NOT EXISTS frecord (a TEXT NOT NULL, b TEXT NOT NULL, game TEXT NOT NULL, aw INTEGER NOT NULL DEFAULT 0, bw INTEGER NOT NULL DEFAULT 0, dr INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b, game));
+
+-- progress history (about one row per player per 30 minutes of play) so we can see how fast people progress and where they stop
+CREATE TABLE IF NOT EXISTS progress_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, t INTEGER NOT NULL, play REAL, all_tot REAL, leg INTEGER, ach INTEGER, resets INTEGER, st INTEGER, clicks INTEGER, nodes INTEGER, games INTEGER, medals INTEGER);
+CREATE INDEX IF NOT EXISTS idx_progress_user ON progress_log (user_id, t);
