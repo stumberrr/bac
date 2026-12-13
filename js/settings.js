@@ -84,4 +84,7 @@ addEventListener("popstate", () => {
   const top = shownMenus().pop(); if (top) { const b = top.querySelector(CLOSERS); if (b) b.click(); else top.classList.remove("show"); }
   ovSync();
 });
+
+/* ---------- tabbed out with "Pause when I switch tabs" on: the music pauses too, as the sign the game is paused ---------- */
+document.addEventListener("visibilitychange", () => { try { Aud.snooze(!!(document.hidden && SET.pauseHidden)); } catch (e) {} });
 })();

@@ -42,6 +42,7 @@ function setVol(){
   $("vmm").textContent=S.mute?"Unmute music":"Mute music";
   if(typeof Fx!=="undefined"&&Fx.vol)Fx.vol();
 }
+let snz=null;                                                                    // the song that was paused because the tab went to the background (see snooze)
 function stopCur(){clearInterval(fadeT);fadeT=0;const a=el[cur];if(a){if(curBase)pos[cur]=a.currentTime;const o=a;let v=o.volume;const t=setInterval(()=>{v-=.05;if(v<=0.02){o.pause();clearInterval(t)}else o.volume=v},40)}cur=null;curReg=null;$("vmn").textContent="♪ nothing playing"}
 // k = song, cue = named part (or null), asBase = playing as the background playlist
 function play(k,cue,asBase){const a=el[k],T=TR[k];if(!a||!go0||held)return;
@@ -90,7 +91,7 @@ $("mute").onclick=$("vmm").onclick=()=>{S.mute=S.mute?0:1;setVol()};
 addEventListener("pointerdown",()=>{if(!go0){go0=1;auto()}},{once:true});
 setInterval(auto,500);                       // notice windows and tabs quickly (the 2 second wait starts when you open them)
 setVol();
-return{game(k,cue,restart){if(!k){gm=null;stopCur();auto();return}gm=[k,cue||null];if(restart&&cur===k&&el[k]){const T=TR[k];let reg=(cue&&T.cues&&T.cues[cue])||T.loop||T.base;if(!reg&&T.cues)reg=Object.values(T.cues)[0];curReg=reg;curCue=cue||null;curBase=false;baseDone=false;el[k].currentTime=reg[0];el[k].play().catch(()=>{});return}auto()},pos:()=>cur&&el[cur]&&!el[cur].paused?el[cur].currentTime:-1,auto,busy:()=>Date.now()<until||cur=="tim",bonus(k,s,cue){if(!TR[k])return;bk=k;bkCue=cue||null;until=Date.now()+s*1000;auto()},hold(b){held=b;if(b){if(cur){stopCur()}}else auto()},status,setVol,now:()=>cur,reg:()=>curReg,want:()=>pick()[0],wantFull:pick,tracks:TR,trim,loaded:()=>Object.keys(el)}})();
+return{game(k,cue,restart){if(!k){gm=null;stopCur();auto();return}gm=[k,cue||null];if(restart&&cur===k&&el[k]){const T=TR[k];let reg=(cue&&T.cues&&T.cues[cue])||T.loop||T.base;if(!reg&&T.cues)reg=Object.values(T.cues)[0];curReg=reg;curCue=cue||null;curBase=false;baseDone=false;el[k].currentTime=reg[0];el[k].play().catch(()=>{});return}auto()},pos:()=>cur&&el[cur]&&!el[cur].paused?el[cur].currentTime:-1,auto,busy:()=>Date.now()<until||cur=="tim",bonus(k,s,cue){if(!TR[k])return;bk=k;bkCue=cue||null;until=Date.now()+s*1000;auto()},snooze(b){const a=el[cur];if(b){if(a&&!a.paused){a.pause();snz=cur}}else{if(snz&&cur===snz&&a&&a.paused&&!held)a.play().catch(()=>{});snz=null}},hold(b){held=b;if(b){if(cur){stopCur()}}else auto()},status,setVol,now:()=>cur,reg:()=>curReg,want:()=>pick()[0],wantFull:pick,tracks:TR,trim,loaded:()=>Object.keys(el)}})();
 
 /* ---------- VOICE STAMPS ----------
    "Stumberr Approved" plays (with a big green stamp) every time a trivia question is answered right (the story quiz popups).
