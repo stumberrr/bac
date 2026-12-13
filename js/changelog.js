@@ -4,6 +4,8 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:18, v:"0.18", date:"Dec 12, 2026", title:"Snow Day rework", items:[
+  "Legacy node 🌨️ Snow Day (formerly Winter Coat) now makes winter bagels show up twice as often (it used to make freezes thaw faster). Everyone who already owns it gets the new effect automatically, nothing to refund."]},
  {n:17, v:"0.17", date:"Dec 12, 2026", title:"Better arcade medals", items:[
   "Arcade medals now pay more the further you are: up to 20 minutes of income, or a share of everything you have earned, whichever is bigger. Thanks Horsey2800!",
   "Medals still pay once ever, so replaying the arcade never farms anything."]},

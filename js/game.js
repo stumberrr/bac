@@ -347,7 +347,7 @@ function tick(){
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
-    while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE*(1+fx("wthaw"))) thaw(); }
+    while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
   } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * dt);   // the connection always drains; "Hey, look!" clicks heal it
   if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
   if (stab <= 0) { if (fx("revive") && !S.rv) { S.rv = 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
@@ -366,7 +366,7 @@ function tick(){
       else if (S.nbd > 0 && S.best/DAY >= S.nbd) startTimrek();
       else if ((nextEv -= dt) <= 0) spawnEv();
       else if ((nextGold -= dt) <= 0) { nextGold = (70+Math.random()*80)/(1+fx("gbf")); spawnGold(Math.random() < .2*Math.max(0,1+fx("wrath")) ? "wrath" : "gold"); }
-      else if (!frozen() && (nextWinter -= dt) <= 0) { nextWinter = WINTER_GAP*(.5+Math.random()); spawnGold("ice"); }
+      else if (!frozen() && (nextWinter -= dt) <= 0) { nextWinter = WINTER_GAP*(.5+Math.random())/(1+fx("wfreq")); spawnGold("ice"); }
       else if ((nextSfx -= dt) <= 0) { nextSfx = 45+Math.random()*60; Fx.randSfx(); }
     }
   }

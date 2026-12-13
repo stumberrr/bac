@@ -262,7 +262,7 @@ const FX_TEXT = {
  bhp:v=>`Timrek has ${Math.round(-v*100)}% less health`, bt:v=>`+${v}s to beat Timrek`, brw:v=>`Boss rewards ${v+1}x`,
  luck:v=>`Val’s rolls skew ${Math.round(v*100)}% luckier`, rwd:v=>`Val’s roll rewards ${v+1}x`,
  gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(2)}% more income`,
- bless:v=>`Blessed counterfeit bagels are ${Math.round(v*100)}% more common`, wthaw:v=>`Winter freezes thaw ${Math.round(v*100)}% faster`,
+ bless:v=>`Blessed counterfeit bagels are ${Math.round(v*100)}% more common`, wfreq:v=>`Winter bagels show up ${Math.round(v*100)}% more often`,
  evw:v=>`Each story event win gives +${(v*100).toFixed(1)}% more income`, bossb:v=>`Each Timrek defeat gives +${(v*100).toFixed(1)}% more income`,
  kept:v=>`When a call ends you keep ${Math.round(v*100)}% more of your commitment`
 };
@@ -295,7 +295,7 @@ const LEG_ARMS = [
 /* One-offs: bridges sit between two neighbouring arms (buy either side to reach them). Capstones are far out and need BOTH tips. */
 const LEG_HUB = ["Midnight","🌙","gl",.02];
 const LEG_BRIDGES = [   // between arm i and arm i+1
- ["Hold Music","🎼","kept",.15], ["Winter Coat","🧥","wthaw",1], ["Hey, Look Merch","🧢","click",1], ["Counterfeit Whisperer","🕯️","bless",.5],
+ ["Hold Music","🎼","kept",.15], ["Snow Day","🌨️","wfreq",1], ["Hey, Look Merch","🧢","click",1], ["Counterfeit Whisperer","🕯️","bless",.5],
  ["Rolodex","📒","start",5e8], ["Hired Muscle","🦾","bhp",-.1], ["Cutscene Pass","🎬","evw",.02], ["Midnight Oil","🛢️","legb",.002]];
 const LEG_CAPS = [      // each needs the side2 tips of two neighbouring arms
  ["Perfect Connection","💎","drain",-.1], ["Golden Ratio","🪙","gl",.15], ["Lucky Break","🎆","kept",.2], ["The Last Call","☎️","gl",.25]];
