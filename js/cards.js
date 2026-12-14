@@ -165,7 +165,20 @@ function draw() {
 async function refresh(force) {
   if (!tok()) { D = null; apply(); if (box.classList.contains("show")) draw(); return; }
   try { const r = await web("/cards"); if (!Array.isArray(r.cards)) return; D = r; } catch (e) { return; }
-  await sendAchs(); apply(); if (box.classList.contains("show")) draw();
+  tradeNotes(); await sendAchs(); apply(); if (box.classList.contains("show")) draw();
+}
+function tradeNotes() {   // tell the player about new trade requests, and when a friend accepted or declined one of theirs
+  if (!D) return; const msgs = [];
+  const look = (key, list, text) => {
+    list = Array.isArray(list) ? list : []; let seen = null;
+    try { seen = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+    const first = !Array.isArray(seen); if (first) seen = [];
+    const fresh = list.filter(x => !seen.includes(x.id)); if (!first) fresh.slice(0, 3).forEach(x => msgs.push(text(x)));
+    if (first || fresh.length) try { localStorage.setItem(key, JSON.stringify(list.map(x => x.id).concat(seen).slice(0, 60))); } catch (e) {}
+  };
+  look("bac-trseenin", D.tradeReqs, x => "🔁 " + x.name + " sent you a card trade! Open Cards → Trade.");
+  look("bac-trseen", D.tradeNews, x => x.status === "done" ? "🔁 " + x.name + " accepted your card trade!" : "❌ " + x.name + " declined your card trade.");
+  if (msgs.length) toast(msgs.slice(0, 3).join("  "));
 }
 async function sendAchs() {   // 5 tokens for each new achievement
   if (!Array.isArray(S.ach) || S.ach.length === sentAch) return; sentAch = S.ach.length;
@@ -232,7 +245,7 @@ window.BAC_CARDS = {   // used by the Friends panel for wagers
 };
 apply();
 setTimeout(refresh, 2500);
-setInterval(() => { if (!document.hidden) refresh(); }, 10 * 60e3);
+setInterval(() => { if (!document.hidden) refresh(); }, 5 * 60e3);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 addEventListener("bac-login", refresh);
 })();

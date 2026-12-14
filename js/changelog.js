@@ -4,6 +4,9 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:58, v:"0.58", date:"Dec 13, 2026", title:"Trade notifications", items:[
+  "🔔 You now get a pop-up when a friend sends you a card trade, and when a friend accepts or declines one of yours. It shows up the next time the game checks (when you come back to the tab, or every few minutes)."
+ ]},
  {n:57, v:"0.57", date:"Dec 13, 2026", title:"See your friends' cards", items:[
   "👀 In Cards → Trade, pick a friend and press “See their cards and spares” to browse their whole collection and which cards they have spares of.",
   "🔁 When you ask for a card in a trade, you now only see cards your friend actually has a spare of, so you can't ask for something they can't give."
