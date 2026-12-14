@@ -17,7 +17,7 @@ const web = async (path, body) => {
   const r = await fetch(API + path, body === undefined ? { headers: h } : { method: "POST", headers: h, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Error " + r.status); return j;
 };
-let fDup = false, TR = null, tr = { friend: "", f: false, t: 0, mode: "same", giveL: [], wantL: [] }, friendsL = null;
+let fDup = false, TR = null, tr = { friend: "", f: false, t: 0, mode: "same", giveL: [], wantL: [] }, friendsL = null, FC = {}, vfr = null, vt = 0, vf = false, vsp = false;
 let D = null, tab = "packs", fTier = -1, fFoil = false, sel = null, reveal = null, flipped = new Set(), msg = "", busy = false, sentAch = -1, boardRows = null;
 const key = (c, f) => c + "|" + (f ? 1 : 0);
 const own = () => { const m = new Map(); if (D) for (const r of D.cards) m.set(key(r.c, r.f), r.n); return m; };
@@ -95,8 +95,22 @@ function setsHTML() {
 const cnt0 = (l, c) => l.filter(x => x === c).length;
 const minis = (l, f) => (Array.isArray(l) ? l : [l]).map(c => mini(c, f)).join("");
 const mini = (c, f, extra) => { const [i, t] = c.split("-").map(Number); return card(i, t, Object.assign({ f, pick: 1 }, extra || {})); };
+const fown = id => { const m = new Map(); if (FC[id]) for (const r of FC[id].cards) m.set(key(r.c, r.f), r.n); return m; };
+function viewHTML() {   // a friend's collection, with their spares marked
+  const F = FC[vfr], fo = vf ? 1 : 0; if (!F) return '<p class="small">Loading…</p>';
+  const m = fown(vfr), nm = esc2(F.name), spN = F.cards.reduce((a, r) => a + Math.max(0, r.n - 1), 0), got = F.cards.filter(r => !r.f).length, gf = F.cards.filter(r => r.f).length;
+  let h = `<button data-do="vback">← Back to Trade</button><h3 class="ah">${nm}’s cards</h3><p class="small">${got} / ${NC * 4} cards · ${gf} foil · <b>${spN}</b> spare${spN === 1 ? "" : "s"} they could trade</p>`;
+  h += `<div class="cardchips">${TIERS.map((t, k) => `<button data-vt="${k}" class="${vt === k ? "on" : ""}">${t.n}</button>`).join("")}<button data-vfoil="1" class="${vf ? "on" : ""}">✦ Foil</button><button data-vsp="1" class="${vsp ? "on" : ""}">♻️ Spares only</button></div>`;
+  const list = CALLERS.map((c, i) => [i, m.get(key(i + "-" + vt, fo)) || 0]).filter(([, n]) => !vsp || n > 1);
+  return h + (list.length ? `<div class="bcgrid">${list.map(([i, n]) => card(i, vt, { f: vf, n, pick: 1, lock: n === 0, attr: `data-vc="1"` })).join("")}</div>` : `<p class="small">${nm} has no spare ${TIERS[vt].n}${vf ? " foil" : ""} cards.</p>`) + `<p class="small">The number on a card is how many they own. More than 1 means they have spares.</p>`;
+}
+async function loadFriend(id) {
+  if (!id) return; try { FC[id] = await web("/cards/of?friend=" + encodeURIComponent(id)); } catch (e) { msg = e.message; }
+  draw();
+}
 function tradeHTML() {
   if (!TR || !friendsL) return '<p class="small">Loading…</p>';
+  if (vfr) return viewHTML();
   const m = own(); let h = `<p class="small">Swap <b>spare</b> cards with a friend: 1 for 1 of the <b>same rarity</b>, or <b>3 spares for 1 card of the next rarity up</b> (or the other way round). Foils only trade for foils. You always keep one of every card. You have <b>${TR.left}</b> of ${TR.max} trades left today.</p>`;
   const nm = x => esc2(x.other.name), pend = TR.list.filter(x => x.status === "pending");
   const inc = pend.filter(x => !x.mine), out = pend.filter(x => x.mine);
@@ -106,13 +120,23 @@ function tradeHTML() {
   h += `<h3 class="ah">New offer</h3>`;
   if (!friendsL.length) return h + '<p class="small">Add some friends first (the 👥 button), then you can trade with them.</p>' + done;
   h += `<select id="trfriend"><option value="">Pick a friend…</option>${friendsL.map(f => `<option value="${f.id}" ${tr.friend === f.id ? "selected" : ""}>${esc2(f.name)}</option>`).join("")}</select>
+  ${tr.friend ? `<button data-do="tview">👀 See their cards and spares</button>` : ""}
   <div class="cardchips">${TIERS.map((t, k) => `<button data-trt="${k}" class="${tr.t === k ? "on" : ""}">${t.n}</button>`).join("")}<button data-trfoil="1" class="${tr.f ? "on" : ""}">✦ Foil</button></div>`;
   const gt = tr.t, wt = tr.mode === "up" ? gt + 1 : tr.mode === "down" ? gt - 1 : gt, gmax = tr.mode === "up" ? 3 : 1, wmax = tr.mode === "down" ? 3 : 1, fo = tr.f ? 1 : 0;
   const modes = [["same", "1 ⇄ 1 same rarity", true], ["up", "3 ⇄ 1 trade up", gt < 3], ["down", "1 ⇄ 3 trade down", gt > 0]];
   h += `<div class="cardchips">${modes.map(([k, l, ok]) => `<button data-trm="${k}" ${ok ? "" : "disabled"} class="${tr.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
   const cnt = (l, c) => l.filter(x => x === c).length, spares = []; for (let i = 0; i < NC; i++) { const n = (m.get(key(i + "-" + gt, fo)) || 0) - 1; if (n > 0) spares.push([i, n]); }
   h += `<p class="small"><b>1.</b> Your spare ${TIERS[gt].n}${tr.f ? " foil" : ""} cards. You give ${gmax}: <b>${tr.giveL.length}/${gmax}</b> ${tr.giveL.length ? '<button data-trclr="g">clear</button>' : ""}</p>` + (spares.length ? `<div class="bcgrid">${spares.map(([i, n]) => card(i, gt, { f: tr.f, n: n + 1, pick: 1, attr: `data-tg="${i}"` }).replace('class="bc ', `class="bc ${cnt(tr.giveL, i + "-" + gt) ? "sel " : ""}`)).join("")}</div>` : '<p class="small">You have no spares in this rarity yet.</p>');
-  if (tr.giveL.length === gmax) h += `<p class="small"><b>2.</b> The ${wmax === 1 ? "card" : "3 cards"} you want (${TIERS[wt].n}): <b>${tr.wantL.length}/${wmax}</b> ${tr.wantL.length ? '<button data-trclr="w">clear</button>' : ""}</p><div class="bcgrid">${CALLERS.map((c, i) => tr.mode === "same" && tr.giveL[0] === i + "-" + gt ? "" : card(i, wt, { f: tr.f, n: m.get(key(i + "-" + wt, fo)) || 0, pick: 1, attr: `data-tw="${i}"` }).replace('class="bc ', `class="bc ${cnt(tr.wantL, i + "-" + wt) ? "sel " : ""}`)).join("")}</div>`;
+  if (tr.giveL.length === gmax) {
+    const fm = fown(tr.friend), fname = tr.friend && FC[tr.friend] ? esc2(FC[tr.friend].name) : "your friend";
+    h += `<p class="small"><b>2.</b> The ${wmax === 1 ? "card" : "3 cards"} you want (${TIERS[wt].n}${tr.f ? " foil" : ""}). Only cards ${fname} has a spare of are shown: <b>${tr.wantL.length}/${wmax}</b> ${tr.wantL.length ? '<button data-trclr="w">clear</button>' : ""}</p>`;
+    if (!tr.friend) h += '<p class="small">Pick a friend first.</p>';
+    else if (!FC[tr.friend]) h += '<p class="small">Loading their cards…</p>';
+    else {
+      const av = CALLERS.map((c, i) => [i, (fm.get(key(i + "-" + wt, fo)) || 0) - 1]).filter(([i, sp]) => sp > 0 && !(tr.mode === "same" && tr.giveL[0] === i + "-" + gt));
+      h += av.length ? `<div class="bcgrid">${av.map(([i, sp]) => card(i, wt, { f: tr.f, n: sp + 1, pick: 1, attr: `data-tw="${i}"` }).replace('class="bc ', `class="bc ${cnt(tr.wantL, i + "-" + wt) ? "sel " : ""}`)).join("")}</div>` : `<p class="small">${fname} has no spare ${TIERS[wt].n}${tr.f ? " foil" : ""} cards to trade right now.</p>`;
+    }
+  }
   h += `<div class="mrow"><button class="big" data-do="tsend" ${tr.friend && tr.giveL.length === gmax && tr.wantL.length === wmax ? "" : "disabled"}>Send offer</button></div>` + done;
   return h;
 }
@@ -154,8 +178,12 @@ async function act(path, body, openedMsg) {
   busy = false; draw();
 }
 box.addEventListener("click", async ev => {
-  const t = ev.target.closest("[data-t]"); if (t) { tab = t.dataset.t; sel = null; if (tab === "trade") loadTrade(); if (tab === "board" && !boardRows) { draw(); try { boardRows = (await web("/cards/board")).rows; } catch (e) { boardRows = []; } } draw(); return; }
+  const t = ev.target.closest("[data-t]"); if (t) { tab = t.dataset.t; sel = null; vfr = null; if (tab === "trade") loadTrade(); if (tab === "board" && !boardRows) { draw(); try { boardRows = (await web("/cards/board")).rows; } catch (e) { boardRows = []; } } draw(); return; }
   const trt = ev.target.closest("[data-trt]"); if (trt) { tr.t = Number(trt.dataset.trt); if ((tr.mode === "up" && tr.t > 2) || (tr.mode === "down" && tr.t < 1)) tr.mode = "same"; tr.giveL = []; tr.wantL = []; draw(); return; }
+  const vtb = ev.target.closest("[data-vt]"); if (vtb) { vt = Number(vtb.dataset.vt); draw(); return; }
+  if (ev.target.closest("[data-vfoil]")) { vf = !vf; draw(); return; }
+  if (ev.target.closest("[data-vsp]")) { vsp = !vsp; draw(); return; }
+  if (ev.target.closest("[data-vc]")) return;
   const trm = ev.target.closest("[data-trm]"); if (trm && !trm.disabled) { tr.mode = trm.dataset.trm; tr.giveL = []; tr.wantL = []; draw(); return; }
   const trc = ev.target.closest("[data-trclr]"); if (trc) { if (trc.dataset.trclr === "g") { tr.giveL = []; tr.wantL = []; } else tr.wantL = []; draw(); return; }
   if (ev.target.closest("[data-trfoil]")) { tr.f = !tr.f; tr.giveL = []; tr.wantL = []; draw(); return; }
@@ -164,8 +192,8 @@ box.addEventListener("click", async ev => {
     if (gmax === 1 || tr.giveL.length >= gmax) tr.giveL = [c]; else if (cnt0(tr.giveL, c) < have) tr.giveL.push(c);
     tr.wantL = []; draw(); return; }
   const tw = ev.target.closest("[data-tw]"); if (tw) {
-    const wt = tr.mode === "up" ? tr.t + 1 : tr.mode === "down" ? tr.t - 1 : tr.t, c = tw.dataset.tw + "-" + wt, wmax = tr.mode === "down" ? 3 : 1;
-    if (wmax === 1 || tr.wantL.length >= wmax) tr.wantL = [c]; else tr.wantL.push(c);
+    const wt = tr.mode === "up" ? tr.t + 1 : tr.mode === "down" ? tr.t - 1 : tr.t, c = tw.dataset.tw + "-" + wt, wmax = tr.mode === "down" ? 3 : 1, fsp = (fown(tr.friend).get(key(c, tr.f ? 1 : 0)) || 0) - 1;
+    if (wmax === 1 || tr.wantL.length >= wmax) tr.wantL = [c]; else if (cnt0(tr.wantL, c) < fsp) tr.wantL.push(c);
     draw(); return; }
   const fl = ev.target.closest("[data-flip]"); if (fl && reveal) { flipped.add(Number(fl.dataset.flip)); draw(); return; }
   const ft = ev.target.closest("[data-ft]"); if (ft) { fTier = Number(ft.dataset.ft); draw(); return; }
@@ -174,7 +202,9 @@ box.addEventListener("click", async ev => {
   const c = ev.target.closest("[data-card]"); if (c && !reveal && !sel) { sel = { c: c.dataset.card, f: c.dataset.f === "1" }; draw(); return; }
   const d = ev.target.closest("[data-do]"); if (!d) return;
   const a = d.dataset.do;
-  if (a === "daily") act("/cards/daily", {});
+  if (a === "tview") { vfr = tr.friend; if (!FC[vfr]) loadFriend(vfr); draw(); }
+  else if (a === "vback") { vfr = null; draw(); }
+  else if (a === "daily") act("/cards/daily", {});
   else if (a === "buy") act("/cards/buy", { n: Number(d.dataset.n) });
   else if (a === "flipall") { reveal.forEach((_, k) => flipped.add(k)); draw(); }
   else if (a === "done") { reveal = null; flipped = new Set(); draw(); }
@@ -183,7 +213,7 @@ box.addEventListener("click", async ev => {
   else if (a === "tacc" || a === "tdec" || a === "tcan") tradeCall("/cards/trade/act", { id: Number(d.dataset.id), act: a === "tacc" ? "accept" : a === "tdec" ? "decline" : "cancel" }, a === "tacc" ? "Trade done! 🎉" : "Done.");
   else if (a === "recycle") { await act("/cards/recycle", { card: sel.c, foil: sel.f ? 1 : 0 }); const m = own(); if ((m.get(key(sel.c, sel.f ? 1 : 0)) || 0) < 1) sel = null; draw(); }
 });
-box.addEventListener("change", e => { if (e.target.id === "trfriend") { tr.friend = e.target.value; draw(); } });
+box.addEventListener("change", e => { if (e.target.id === "trfriend") { tr.friend = e.target.value; tr.wantL = []; if (tr.friend) loadFriend(tr.friend); draw(); } });
 async function loadTrade() {
   try { TR = await web("/cards/trades"); if (!friendsL) friendsL = (await web("/friends/state")).friends || []; } catch (e) { msg = e.message; }
   draw();

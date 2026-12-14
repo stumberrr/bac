@@ -742,6 +742,13 @@ async function cardsView(req, env, user, extra) {
   const w = await cardWallet(env, user.id), today = nyDay(), cards = await cardsOwned(env, user.id);
   return json(req, env, Object.assign({ tokens: w.tokens, packs: w.packs, pity: w.pity, dailyReady: w.daily_day !== today, next: secsToNyMidnight(), cards: cards.map(r => ({ c: r.card, f: r.foil, n: r.n })), gameTok: w.gday === today ? w.gtok : 0, tradesIn: (await env.DB.prepare("SELECT COUNT(*) AS n FROM ctrades WHERE b = ? AND status = 'pending'").bind(user.id).first()).n, trades: (await env.DB.prepare("SELECT COUNT(*) AS n FROM ctrades WHERE status = 'done' AND (a = ? OR b = ?)").bind(user.id, user.id).first()).n }, extra || {}));
 }
+async function cardsOf(req, env, url, user) {   // a friend's collection (friends only): every card they own and how many
+  const fid = String(url.searchParams.get("friend") || "");
+  if (!/^\d{5,25}$/.test(fid)) return fail(req, env, 400, "Pick a friend.");
+  if (!(await areFriends(env, user.id, fid))) return fail(req, env, 403, "You can only look at your friends’ cards.");
+  const u = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(fid).first();
+  return json(req, env, { friend: fid, name: u ? u.name : "Friend", cards: (await cardsOwned(env, fid)).map(r => ({ c: r.card, f: r.foil, n: r.n })) });
+}
 async function cardsDaily(req, env, user) {
   const w = await cardWallet(env, user.id), today = nyDay();
   const r = await env.DB.prepare("UPDATE cardw SET daily_day = ? WHERE user_id = ? AND daily_day != ?").bind(today, user.id, today).run();
@@ -1497,6 +1504,7 @@ export default {
       if (path === "/mayor/vote" && m === "POST") return mayorVote(req, env, user);
       if (path === "/mayor/impeach" && m === "POST") return mayorImpeach(req, env, user);
       if (path === "/cards" && m === "GET") return cardsView(req, env, user);
+      if (path === "/cards/of" && m === "GET") return cardsOf(req, env, url, user);
       if (path === "/cards/daily" && m === "POST") return cardsDaily(req, env, user);
       if (path === "/cards/buy" && m === "POST") return cardsBuy(req, env, user);
       if (path === "/cards/achs" && m === "POST") return cardsAchs(req, env, user);

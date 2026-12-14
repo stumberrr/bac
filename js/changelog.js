@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:57, v:"0.57", date:"Dec 13, 2026", title:"See your friends' cards", items:[
+  "👀 In Cards → Trade, pick a friend and press “See their cards and spares” to browse their whole collection and which cards they have spares of.",
+  "🔁 When you ask for a card in a trade, you now only see cards your friend actually has a spare of, so you can't ask for something they can't give."
+ ]},
  {n:56, v:"0.56", date:"Dec 13, 2026", title:"Trade up and down", items:[
   "🔁 Mixed-rarity trades! In Cards → Trade you can now trade up: give 3 spare cards of one rarity for 1 card of the next rarity up, or trade down: 1 card for 3 of the rarity below. 1 for 1 swaps of the same rarity still work too (suggested by BrandonMP611).",
   "💰 Card wagers can be mixed the same way: wager 3 spares and your friend matches with 1 card of the next rarity up (or 3 of the same), or wager 1 card and they match with 1 of the same rarity or 3 of the rarity below. The winner takes all."
