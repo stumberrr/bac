@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:55, v:"0.55", date:"Dec 13, 2026", title:"Wagers in friend games", items:[
+  "💰 You can now wager on friend games! When you press Play, pick a wager: 5, 10 or 25 🎟️ tokens, or one of your spare BAC Cards. Your friend has to accept first. The winner takes everything, and a draw gives it all back. Wagers are the same size for both of you, so players at any level can play each other fairly. You can start 3 wagered games a day.",
+  "⏱️ Wagered games have a move clock: 24 hours per move. If you keep waiting until the last minute, your own clock gets shorter (down to 6 hours). If your clock runs out you lose the game, so nobody can stall a wager forever (suggested by BrandonMP611).",
+  "♻️ New “Spares” view in Cards → Collection: see every duplicate you own, how many spares, and what they are worth if you recycle them."
+ ]},
  {n:54, v:"0.54", date:"Dec 13, 2026", title:"Trading BAC Cards", items:[
   "🔁 You can now trade BAC Cards with your friends! Open Cards, then Trade: offer one of your spare cards for a card of the same rarity (foils only for foils). You always keep one copy of every card you own, and you can finish 5 trades a day.",
   "🏅 Two new Cards achievements for trading (suggested by BrandonMP611)."

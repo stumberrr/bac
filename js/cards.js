@@ -17,7 +17,7 @@ const web = async (path, body) => {
   const r = await fetch(API + path, body === undefined ? { headers: h } : { method: "POST", headers: h, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Error " + r.status); return j;
 };
-let TR = null, tr = { friend: "", f: false, t: 0, give: null, want: null }, friendsL = null;
+let fDup = false, TR = null, tr = { friend: "", f: false, t: 0, give: null, want: null }, friendsL = null;
 let D = null, tab = "packs", fTier = -1, fFoil = false, sel = null, reveal = null, flipped = new Set(), msg = "", busy = false, sentAch = -1, boardRows = null;
 const key = (c, f) => c + "|" + (f ? 1 : 0);
 const own = () => { const m = new Map(); if (D) for (const r of D.cards) m.set(key(r.c, r.f), r.n); return m; };
@@ -70,8 +70,14 @@ function revealHTML() {
 }
 function colHTML() {
   const m = own();
-  const chips = ["All", ...TIERS.map(t => t.n)].map((n, k) => `<button data-ft="${k - 1}" class="${fTier === k - 1 ? "on" : ""}">${n}</button>`).join("") + `<button data-foil="1" class="${fFoil ? "on" : ""}">✦ Foil</button>`;
+  const spareN = D.cards.reduce((a, r) => a + Math.max(0, r.n - 1), 0);
+  const chips = ["All", ...TIERS.map(t => t.n)].map((n, k) => `<button data-ft="${k - 1}" class="${fTier === k - 1 ? "on" : ""}">${n}</button>`).join("") + (fDup ? "" : `<button data-foil="1" class="${fFoil ? "on" : ""}">✦ Foil</button>`) + `<button data-dup="1" class="${fDup ? "on" : ""}">♻️ Spares (${spareN})</button>`;
   let h = `<div class="cardchips">${chips}</div>`;
+  if (fDup) {   // every card you own more than once, with how many spares you have
+    const rows = D.cards.filter(r => r.n > 1 && (fTier < 0 || Number(r.c.split("-")[1]) === fTier)).sort((a, b) => Number(b.c.split("-")[1]) - Number(a.c.split("-")[1]) || b.f - a.f || Number(a.c.split("-")[0]) - Number(b.c.split("-")[0]));
+    const val = rows.reduce((a, r) => a + (r.n - 1) * TIERS[Number(r.c.split("-")[1])].rec * (r.f ? 3 : 1), 0);
+    return h + `<p class="small">${rows.length ? `${rows.reduce((a, r) => a + r.n - 1, 0)} spare cards${fTier >= 0 ? " (" + TIERS[fTier].n + ")" : ""}, worth ${val} 🎟️ if you recycled them all. Tap a card to recycle a spare, or use Trade to swap spares with friends.` : "No spares here. Duplicates show up once you pull the same card twice."}</p><div class="bcgrid">${rows.map(r => { const [i, t] = r.c.split("-").map(Number); return card(i, t, { f: r.f, n: r.n }); }).join("")}</div>`;
+  }
   const slot = (i, t) => { const n = m.get(key(i + "-" + t, fFoil ? 1 : 0)) || 0; return n ? card(i, t, { f: fFoil, n }) : card(i, t, { lock: 1 }); };
   if (fTier >= 0) h += `<div class="bcgrid">${CALLERS.map((c, i) => slot(i, fTier)).join("")}</div>`;
   else h += CALLERS.map((c, i) => `<div class="bcrow"><div class="bcname">${esc2(c.name)}</div><div class="bcgrid four">${[0, 1, 2, 3].map(t => slot(i, t)).join("")}</div></div>`).join("");
@@ -129,12 +135,12 @@ function draw() {
 }
 async function refresh(force) {
   if (!tok()) { D = null; apply(); if (box.classList.contains("show")) draw(); return; }
-  try { D = await web("/cards"); } catch (e) { return; }
+  try { const r = await web("/cards"); if (!Array.isArray(r.cards)) return; D = r; } catch (e) { return; }
   await sendAchs(); apply(); if (box.classList.contains("show")) draw();
 }
 async function sendAchs() {   // 5 tokens for each new achievement
   if (!Array.isArray(S.ach) || S.ach.length === sentAch) return; sentAch = S.ach.length;
-  try { const r = await web("/cards/achs", { ids: S.ach.slice(0, 600) }); D = r; if (r.gained) toast("🎟️ +" + r.gained + " card tokens for your achievements!"); } catch (e) { sentAch = -1; }
+  try { const r = await web("/cards/achs", { ids: S.ach.slice(0, 600) }); if (Array.isArray(r.cards)) D = r; if (r.gained) toast("🎟️ +" + r.gained + " card tokens for your achievements!"); } catch (e) { sentAch = -1; }
 }
 async function act(path, body, openedMsg) {
   if (busy) return; busy = true; msg = "";
@@ -151,6 +157,7 @@ box.addEventListener("click", async ev => {
   const fl = ev.target.closest("[data-flip]"); if (fl && reveal) { flipped.add(Number(fl.dataset.flip)); draw(); return; }
   const ft = ev.target.closest("[data-ft]"); if (ft) { fTier = Number(ft.dataset.ft); draw(); return; }
   if (ev.target.closest("[data-foil]")) { fFoil = !fFoil; draw(); return; }
+  if (ev.target.closest("[data-dup]")) { fDup = !fDup; draw(); return; }
   const c = ev.target.closest("[data-card]"); if (c && !reveal && !sel) { sel = { c: c.dataset.card, f: c.dataset.f === "1" }; draw(); return; }
   const d = ev.target.closest("[data-do]"); if (!d) return;
   const a = d.dataset.do;
@@ -174,6 +181,12 @@ async function tradeCall(path, body, ok, reset) {
   busy = false; draw();
 }
 btn.onclick = async () => { box.classList.add("show"); sel = null; reveal = null; msg = ""; boardRows = null; draw(); await refresh(); };
+window.BAC_CARDS = {   // used by the Friends panel for wagers
+  tokens: () => (D ? D.tokens : null),
+  load: () => { if (!D) refresh(); },
+  reload: () => refresh(),
+  spares: (tier, foil) => { if (!D || !Array.isArray(D.cards)) return []; const o = []; for (const r of D.cards) { const t = Number(r.c.split("-")[1]); if (r.n > 1 && (tier === undefined || (t === tier && !!r.f === !!foil))) o.push({ c: r.c, f: r.f, n: r.n - 1, t, label: CALLERS[Number(r.c.split("-")[0])].name + " · " + TIERS[t].n + (r.f ? " ✦" : "") }); } return o.sort((a, b) => b.t - a.t); },
+};
 apply();
 setTimeout(refresh, 2500);
 setInterval(() => { if (!document.hidden) refresh(); }, 10 * 60e3);

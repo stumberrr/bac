@@ -90,6 +90,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_votes (day TEXT NOT NULL, user_id TEXT NOT NULL, cand TEXT NOT NULL, PRIMARY KEY (day, user_id))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_days (day TEXT PRIMARY KEY, mayor TEXT NOT NULL DEFAULT '', last TEXT, info TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS ctrades (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, give TEXT NOT NULL, want TEXT NOT NULL, f INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, moved INTEGER NOT NULL, day TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS fwagers (game_id INTEGER PRIMARY KEY, creator TEXT NOT NULL, kind TEXT NOT NULL, amt INTEGER NOT NULL DEFAULT 0, tier INTEGER NOT NULL DEFAULT 0, foil INTEGER NOT NULL DEFAULT 0, c0 TEXT, c1 TEXT, state TEXT NOT NULL DEFAULT 'offer', late0 INTEGER NOT NULL DEFAULT 0, late1 INTEGER NOT NULL DEFAULT 0, day TEXT, created INTEGER NOT NULL, started INTEGER, result TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS cards (user_id TEXT NOT NULL, card TEXT NOT NULL, foil INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, card, foil))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS cardw (user_id TEXT PRIMARY KEY, tokens INTEGER NOT NULL DEFAULT 0, daily_day TEXT NOT NULL DEFAULT '', packs INTEGER NOT NULL DEFAULT 0, pity INTEGER NOT NULL DEFAULT 0, gday TEXT NOT NULL DEFAULT '', gtok INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS card_ach (user_id TEXT NOT NULL, ach TEXT NOT NULL, PRIMARY KEY (user_id, ach))"),
@@ -1264,17 +1265,76 @@ async function friendsBoard(req, env, url, user) {
 }
 
 /* ---- friend games ---- */
-function gameOut(g, uid, who, origin) {
+/* ---------- WAGERS on friend games ----------
+   A game can carry a wager: kind "t" = tokens (WAGER_TOK amounts) or "c" = one spare card each of the same rarity (and foil kind). It stays an OFFER until the friend accepts; then both stakes are held
+   (escrow) and the winner gets both. A draw gives everyone their own stake back. Every wagered game also has a move clock: you have W_BASE per move, and each time you wait past
+   W_LATE of it your own clock shrinks (x W_SHRINK, never below W_FLOOR). If a clock runs out, that player forfeits (checked whenever someone looks at the game). */
+const WAGER_TOK = [5, 10, 25], WAGER_DAY_MAX = 3, W_BASE = 24 * 3600e3, W_FLOOR = 6 * 3600e3, W_LATE = .75, W_SHRINK = .7;
+const wAllow = late => Math.max(W_FLOOR, Math.round(W_BASE * Math.pow(W_SHRINK, late)));
+const getW = (env, id) => env.DB.prepare("SELECT * FROM fwagers WHERE game_id = ?").bind(id).first();
+function wagerOut(w, g) {
+  if (!w) return null;
+  const st = JSON.parse(g.state), allow = [wAllow(w.late0), wAllow(w.late1)], live = w.state === "live" && g.status === "active";
+  return { kind: w.kind, amt: w.amt, tier: w.tier, foil: w.foil, state: w.state, c0: w.c0, c1: w.c1, creator: w.creator === g.p0 ? 0 : 1, allow, dl: live ? [0, 1].map(p => BACFG.canAct(st, p) ? g.moved + allow[p] : null) : null, result: w.result };
+}
+const stakeTake = async (env, uid, w, card) => w.kind === "t"
+  ? !!((await env.DB.prepare("UPDATE cardw SET tokens = tokens - ? WHERE user_id = ? AND tokens >= ?").bind(w.amt, uid, w.amt).run()).meta || {}).changes
+  : await takeSpare(env, uid, card, w.foil);
+const stakeGive = (env, uid, w, card, mult = 1) => w.kind === "t" ? env.DB.prepare("UPDATE cardw SET tokens = tokens + ? WHERE user_id = ?").bind(w.amt * mult, uid).run() : addCard(env, uid, card, w.foil);
+async function settleWager(env, g, res) {   // the game just ended with res = 0 / 1 / "d"
+  const w = await getW(env, g.id); if (!w || w.state !== "live") return;
+  const claim = await env.DB.prepare("UPDATE fwagers SET state = 'settled', result = ? WHERE game_id = ? AND state = 'live'").bind(String(res), g.id).run();
+  if (!(claim.meta && claim.meta.changes)) return;
+  const creator = w.creator, other = creator === g.p0 ? g.p1 : g.p0;
+  if (res === "d") { await stakeGive(env, creator, w, w.c0); await stakeGive(env, other, w, w.c1); return; }
+  const win = res === 0 ? g.p0 : g.p1;
+  await stakeGive(env, win, w, w.c0, w.kind === "t" ? 2 : 1); if (w.kind === "c") await stakeGive(env, win, w, w.c1);
+}
+async function wagerOverdue(env, g, w) {   // true if the clock ran out and the game was just ended
+  if (!w || w.state !== "live" || g.status !== "active") return false;
+  const st = JSON.parse(g.state), now = Date.now(), over = [0, 1].filter(p => BACFG.canAct(st, p) && now - g.moved > wAllow(p === 0 ? w.late0 : w.late1));
+  if (!over.length) return false;
+  const res = over.length === 1 ? 1 - over[0] : "d"; st.res = res; st.t = -1; if (over.length === 1) st.timeout = over[0];
+  const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = 'done', moved = ?, note = 'timeout' WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(st), now, g.id, g.rev).run();
+  if (r.meta && r.meta.changes) { await finishRecord(env, g, res); return true; }
+  return false;
+}
+async function wagerAct(req, env, url, user) {   // accept / decline (the friend) or cancel (whoever started it) a wager offer
+  const b = await req.json().catch(() => ({})), id = Math.floor(Number(b.id)), act = String(b.act), now = Date.now();
+  const g = await env.DB.prepare("SELECT * FROM fgames WHERE id = ? AND (p0 = ? OR p1 = ?)").bind(id, user.id, user.id).first(), w = g && await getW(env, id);
+  if (!g || !w || g.status !== "active" || w.state !== "offer") return fail(req, env, 409, "That wager is already settled.");
+  const mineCreate = w.creator === user.id;
+  if (act === "decline" || act === "cancel") {
+    if ((act === "cancel") !== mineCreate) return fail(req, env, 403, "Not yours to do.");
+    await env.DB.prepare("UPDATE fwagers SET state = 'void' WHERE game_id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE fgames SET status = 'done', note = ?, rev = rev + 1, moved = ? WHERE id = ?").bind(act === "cancel" ? "cancelled" : "declined", now, id).run();
+  } else if (act === "accept") {
+    if (mineCreate) return fail(req, env, 403, "Your friend has to accept.");
+    let c1 = null;
+    if (w.kind === "c") { const p = parseCard(b.card); if (!p || p.t !== w.tier) return fail(req, env, 400, "Pick a card of the same rarity."); c1 = p.i + "-" + p.t; }
+    await cardWallet(env, w.creator); await cardWallet(env, user.id);
+    if (!(await stakeTake(env, w.creator, w, w.c0))) return fail(req, env, 409, "They can’t cover the wager any more. Ask them to start a new one.");
+    if (!(await stakeTake(env, user.id, w, c1))) { await stakeGive(env, w.creator, w, w.c0); return fail(req, env, 400, w.kind === "t" ? "You don’t have " + w.amt + " tokens." : "You need a spare copy of that card (you keep one of each)."); }
+    const r = await env.DB.prepare("UPDATE fwagers SET state = 'live', c1 = ?, started = ? WHERE game_id = ? AND state = 'offer'").bind(c1, now, id).run();
+    if (!(r.meta && r.meta.changes)) { await stakeGive(env, w.creator, w, w.c0); await stakeGive(env, user.id, w, c1); return fail(req, env, 409, "That wager is already settled."); }
+    await env.DB.prepare("UPDATE fgames SET moved = ?, rev = rev + 1 WHERE id = ?").bind(now, id).run();
+  } else return fail(req, env, 400, "Bad request.");
+  const gg = await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first(), oid = gg.p0 === user.id ? gg.p1 : gg.p0, o = await env.DB.prepare("SELECT id, name, avatar, discord_name FROM users WHERE id = ?").bind(oid).first();
+  return json(req, env, { ok: true, game: gameOut(gg, user.id, { [oid]: o ? fInfo(url.origin, o) : undefined }, url.origin, await getW(env, id)) });
+}
+function gameOut(g, uid, who, origin, w) {
   const me = g.p0 === uid ? 0 : 1, st = JSON.parse(g.state), o = who[me === 0 ? g.p1 : g.p0] || { id: me === 0 ? g.p1 : g.p0, name: "Player", avatar: null };
-  return { id: g.id, game: g.game, me, opp: o, rev: g.rev, status: g.status, note: g.note || null, moved: g.moved, state: BACFG.view(st, me), mine: g.status === "active" && BACFG.canAct(st, me) };
+  return { id: g.id, game: g.game, me, opp: o, rev: g.rev, status: g.status, note: g.note || null, moved: g.moved, state: BACFG.view(st, me), mine: g.status === "active" && !(w && w.state === "offer") && BACFG.canAct(st, me), wager: wagerOut(w, g) };
 }
 async function finishRecord(env, g, res) {   // res: 0 / 1 (player index) or "d"
+  try { await settleWager(env, g, res); } catch (e) {}
   const [a, b] = pairKey(g.p0, g.p1), col = res === "d" ? "dr" : (res === 0 ? g.p0 : g.p1) === a ? "aw" : "bw";
   await env.DB.prepare(`INSERT INTO frecord (a, b, game, ${col}) VALUES (?, ?, ?, 1) ON CONFLICT(a, b, game) DO UPDATE SET ${col} = ${col} + 1`).bind(a, b, g.game).run();
   if (g.rev >= 4) { await cardGameTokens(env, g.p0); await cardGameTokens(env, g.p1); }   // card tokens for a real game (not an instant resign)
 }
 async function gamesList(req, env, url, user) {
   const now = Date.now();
+  for (const g of (await env.DB.prepare("SELECT g.* FROM fgames g JOIN fwagers w ON w.game_id = g.id WHERE g.status = 'active' AND w.state = 'live' AND (g.p0 = ? OR g.p1 = ?)").bind(user.id, user.id).all()).results) await wagerOverdue(env, g, await getW(env, g.id));
   // stale games quietly end without counting for anyone
   await env.DB.prepare("UPDATE fgames SET status = 'done', note = 'expired' WHERE status = 'active' AND moved < ? AND (p0 = ? OR p1 = ?)").bind(now - GAME_EXPIRE_MS, user.id, user.id).run();
   if (Math.random() < .05) await env.DB.prepare("DELETE FROM fgames WHERE status = 'done' AND moved < ?").bind(now - FR_DONE_KEEP_MS * 4).run();
@@ -1285,7 +1345,8 @@ async function gamesList(req, env, url, user) {
   if (ids.length) for (const r of (await env.DB.prepare(`SELECT id, name, avatar, discord_name FROM users WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results) who[r.id] = fInfo(url.origin, r);
   const records = {};
   for (const r of rec) { const me = r.a === user.id, o = me ? r.b : r.a; (records[o] ||= {})[r.game] = { w: me ? r.aw : r.bw, l: me ? r.bw : r.aw, d: r.dr }; }
-  return json(req, env, { games: gs.map(g => gameOut(g, user.id, who, url.origin)), records, now });
+  const wm = {}; if (gs.length) for (const w of (await env.DB.prepare(`SELECT * FROM fwagers WHERE game_id IN (${gs.map(() => "?").join(",")})`).bind(...gs.map(g => g.id)).all()).results) wm[w.game_id] = w;
+  return json(req, env, { games: gs.map(g => gameOut(g, user.id, who, url.origin, wm[g.id])), records, now });
 }
 async function gameNew(req, env, url, user) {
   let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad JSON."); }
@@ -1293,6 +1354,15 @@ async function gameNew(req, env, url, user) {
   if (!/^\d{5,25}$/.test(fid) || !BACFG.known(game)) return fail(req, env, 400, "Bad request.");
   if (!(await areFriends(env, user.id, fid))) return fail(req, env, 403, "You can only play friends.");
   const dup = await env.DB.prepare("SELECT id FROM fgames WHERE status = 'active' AND game = ? AND ((p0 = ? AND p1 = ?) OR (p0 = ? AND p1 = ?))").bind(game, user.id, fid, fid, user.id).first();
+  const wg = b.wager && typeof b.wager === "object" ? b.wager : null; let wk = null;
+  if (wg) {
+    if (dup) return fail(req, env, 400, "You already have a game of that going with them. Finish it first.");
+    await cardWallet(env, user.id);
+    if (wg.k === "t") { const amt = Math.floor(Number(wg.amt)); if (!WAGER_TOK.includes(amt)) return fail(req, env, 400, "Pick a wager from the list."); if ((await cardWallet(env, user.id)).tokens < amt) return fail(req, env, 400, "You don’t have " + amt + " tokens."); wk = { kind: "t", amt, tier: 0, foil: 0, c0: null }; }
+    else if (wg.k === "c") { const p = parseCard(wg.card), f = wg.f ? 1 : 0; if (!p) return fail(req, env, 400, "Bad card."); if ((await spareOf(env, user.id, p.i + "-" + p.t, f)) < 1) return fail(req, env, 400, "You can only wager a spare copy."); wk = { kind: "c", amt: 0, tier: p.t, foil: f, c0: p.i + "-" + p.t }; }
+    else return fail(req, env, 400, "Bad wager.");
+    if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fwagers WHERE creator = ? AND day = ?").bind(user.id, nyDay()).first()).n >= WAGER_DAY_MAX) return fail(req, env, 429, "You can start " + WAGER_DAY_MAX + " wagered games a day.");
+  }
   if (dup) return json(req, env, { ok: true, id: dup.id, existing: true });
   if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fgames WHERE status = 'active' AND (p0 = ? OR p1 = ?)").bind(user.id, user.id).first()).n >= MAX_ACTIVE_GAMES) return fail(req, env, 400, "You have " + MAX_ACTIVE_GAMES + " games going. Finish one first.");
   if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fgames WHERE status = 'active' AND (p0 = ? OR p1 = ?)").bind(fid, fid).first()).n >= MAX_ACTIVE_GAMES) return fail(req, env, 400, "That friend has too many games going.");
@@ -1301,6 +1371,7 @@ async function gameNew(req, env, url, user) {
   const first = Math.random() < .5 ? 0 : 1, now = Date.now();   // p0 is the player who started the game; the first mover is random
   const st = BACFG.init(game, first);
   const r = await env.DB.prepare("INSERT INTO fgames (game, p0, p1, state, rev, status, created, moved) VALUES (?, ?, ?, ?, 0, 'active', ?, ?)").bind(game, user.id, fid, JSON.stringify(st), now, now).run();
+  if (wk) await env.DB.prepare("INSERT INTO fwagers (game_id, creator, kind, amt, tier, foil, c0, state, day, created) VALUES (?, ?, ?, ?, ?, ?, ?, 'offer', ?, ?)").bind(r.meta.last_row_id, user.id, wk.kind, wk.amt, wk.tier, wk.foil, wk.c0, nyDay(), now).run();
   return json(req, env, { ok: true, id: r.meta.last_row_id });
 }
 async function gameMove(req, env, url, user, action) {
@@ -1309,9 +1380,11 @@ async function gameMove(req, env, url, user, action) {
   if (!Number.isFinite(id) || id < 1) return fail(req, env, 400, "Bad game.");
   const g = await env.DB.prepare("SELECT * FROM fgames WHERE id = ? AND (p0 = ? OR p1 = ?)").bind(id, user.id, user.id).first();
   if (!g) return fail(req, env, 404, "That game is gone.");
-  const out = async gg => { const oid = gg.p0 === user.id ? gg.p1 : gg.p0, o = await env.DB.prepare("SELECT id, name, avatar, discord_name FROM users WHERE id = ?").bind(oid).first(); return gameOut(gg, user.id, { [oid]: o ? fInfo(url.origin, o) : undefined }, url.origin); };
+  const out = async gg => { const oid = gg.p0 === user.id ? gg.p1 : gg.p0, o = await env.DB.prepare("SELECT id, name, avatar, discord_name FROM users WHERE id = ?").bind(oid).first(); return gameOut(gg, user.id, { [oid]: o ? fInfo(url.origin, o) : undefined }, url.origin, await getW(env, gg.id)); };
   if (g.status !== "active") return fail(req, env, 409, "That game is over.", { game: await out(g) });
-  const me = g.p0 === user.id ? 0 : 1, now = Date.now();
+  const me = g.p0 === user.id ? 0 : 1, now = Date.now(), wg = await getW(env, id);
+  if (wg && wg.state === "offer") return fail(req, env, 409, "Waiting for the wager to be accepted.", { game: await out(g) });
+  if (wg && wg.state === "live" && await wagerOverdue(env, g, wg)) return fail(req, env, 409, "The clock ran out, so that game just ended.", { game: await out(await env.DB.prepare("SELECT * FROM fgames WHERE id = ?").bind(id).first()) });
   if (action === "draw") {   // draw offers: b.act = "offer" | "accept" | "decline". The offer sits in the game state (st.dr = who offered); a move by the other player counts as a "no". Each player can offer at most 3 times a game.
     const st = JSON.parse(g.state), o = 1 - me, act = String(b.act);
     st.dn = st.dn || [0, 0];
@@ -1340,6 +1413,7 @@ async function gameMove(req, env, url, user, action) {
   if (Number(b.rev) !== g.rev) return fail(req, env, 409, "The board changed. Here is the latest.", { game: await out(g) });
   const res = BACFG.move(JSON.parse(g.state), me, b.move);
   if (res.error) return fail(req, env, 400, res.error);
+  if (wg && wg.state === "live" && now - g.moved > W_LATE * wAllow(me === 0 ? wg.late0 : wg.late1)) await env.DB.prepare(`UPDATE fwagers SET late${me} = late${me} + 1 WHERE game_id = ?`).bind(id).run();   // cutting it close shrinks your clock
   if (res.state.dr === 1 - me) res.state.dr = null;   // moving on = turning down their draw offer
   const done = res.state.res !== null;
   const r = await env.DB.prepare("UPDATE fgames SET state = ?, rev = rev + 1, status = ?, moved = ? WHERE id = ? AND rev = ? AND status = 'active'").bind(JSON.stringify(res.state), done ? "done" : "active", now, id, g.rev).run();
@@ -1410,6 +1484,7 @@ export default {
       if (path === "/fgames" && m === "GET") return gamesList(req, env, url, user);
       if (path === "/fgames/new" && m === "POST") return gameNew(req, env, url, user);
       if (path === "/fgames/move" && m === "POST") return gameMove(req, env, url, user, "move");
+      if (path === "/fgames/wager" && m === "POST") return wagerAct(req, env, url, user);
       if (path === "/fgames/resign" && m === "POST") return gameMove(req, env, url, user, "resign");
       if (path === "/fgames/draw" && m === "POST") return gameMove(req, env, url, user, "draw");
       if (path === "/me" && m === "GET") {

@@ -112,3 +112,5 @@ CREATE TABLE IF NOT EXISTS cardw (user_id TEXT PRIMARY KEY, tokens INTEGER NOT N
 CREATE TABLE IF NOT EXISTS card_ach (user_id TEXT NOT NULL, ach TEXT NOT NULL, PRIMARY KEY (user_id, ach));
 -- card trades between friends: a gives one spare card, b gives one card of the same rarity (and the same foil/normal kind)
 CREATE TABLE IF NOT EXISTS ctrades (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, give TEXT NOT NULL, want TEXT NOT NULL, f INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, moved INTEGER NOT NULL, day TEXT);
+-- wagers on friend games: tokens (kind t) or one spare card each (kind c). state: offer -> live -> settled, or void. late0/late1 shrink each player's move clock
+CREATE TABLE IF NOT EXISTS fwagers (game_id INTEGER PRIMARY KEY, creator TEXT NOT NULL, kind TEXT NOT NULL, amt INTEGER NOT NULL DEFAULT 0, tier INTEGER NOT NULL DEFAULT 0, foil INTEGER NOT NULL DEFAULT 0, c0 TEXT, c1 TEXT, state TEXT NOT NULL DEFAULT 'offer', late0 INTEGER NOT NULL DEFAULT 0, late1 INTEGER NOT NULL DEFAULT 0, day TEXT, created INTEGER NOT NULL, started INTEGER, result TEXT);

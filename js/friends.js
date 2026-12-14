@@ -14,6 +14,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const A = () => window.BACAcct || {};
 const logged = () => !!LS.get("bac-token");
 const FR = { ch: [], gifts: null, friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
+let wsel = { v: "", card: "" };   // the wager picked in the "Play" panel ("" none, "t5" "t10" "t25" tokens, "c" a spare card)
 let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, chpick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
 const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
 
@@ -39,7 +40,8 @@ const frOf = id => FR.friends.find(f => f.id === id);
 const rel = id => frOf(id) ? "friend" : FR.outgoing.some(f => f.id === id) ? "sent" : FR.incoming.some(f => f.id === id) ? "incoming" : null;
 const recOf = (oid, g) => (FR.records[oid] && FR.records[oid][g]) || { w: 0, l: 0, d: 0 };
 const recTotal = oid => { let w = 0, l = 0, d = 0; for (const r of Object.values(FR.records[oid] || {})) { w += r.w; l += r.l; d += r.d; } return { w, l, d }; };
-const myTurnCount = () => FR.games.filter(g => g.status === "active" && (g.mine || drawFor(g))).length;
+const wagerForMe = g => g.status === "active" && g.wager && g.wager.state === "offer" && g.wager.creator !== g.me;   // a friend wants to wager on a game with me
+const myTurnCount = () => FR.games.filter(g => g.status === "active" && (g.mine || drawFor(g) || wagerForMe(g))).length;
 const drawFor = g => g.status === "active" && g.state && g.state.dr === 1 - g.me;   // the friend has offered a draw
 const gameById = id => FR.games.find(g => g.id === id);
 const active = () => FR.games.filter(g => g.status === "active");
@@ -189,9 +191,11 @@ function statusLine(g) {
   const s = g.state, o = esc(g.opp.name);
   if (g.status !== "active") {
     if (g.note === "expired") return `<b class="frs">⌛ This game timed out.</b>`;
+    if (g.note === "declined" || g.note === "cancelled") return `<b class="frs">🚫 The wager was ${g.note}, so no game.</b>`;
     const r = s.res; if (r === "d") return `<b class="frs">🤝 It’s a draw${s.why ? " (" + esc(s.why) + ")" : ""}.</b>`;
-    return r === g.me ? `<b class="frs win">🏆 You won${s.resigned !== undefined ? " (" + o + " resigned)" : s.tb ? " on " + (s.tb === "boards" ? "boards" : s.tb === "squares" ? "squares (boards were tied)" : "the tiebreak") : ""}!</b>` : `<b class="frs lose">${o} won${s.resigned !== undefined ? " (you resigned)" : ""}.</b>`;
+    return r === g.me ? `<b class="frs win">🏆 You won${s.timeout !== undefined ? " (" + o + " ran out of time)" : s.resigned !== undefined ? " (" + o + " resigned)" : s.tb ? " on " + (s.tb === "boards" ? "boards" : s.tb === "squares" ? "squares (boards were tied)" : "the tiebreak") : ""}!</b>` : `<b class="frs lose">${o} won${s.timeout !== undefined ? " (you ran out of time)" : s.resigned !== undefined ? " (you resigned)" : ""}.</b>`;
   }
+  if (g.wager && g.wager.state === "offer") return `<b class="frs">💰 Waiting for the wager…</b>`;
   if (g.game === "rps") return g.mine ? `<b class="frs me">Your pick!</b>` : `<b class="frs">Waiting for ${o}…</b>`;
   const extra = g.game === "dab" && s.last !== undefined && g.mine && s.sc[g.me] + s.sc[1 - g.me] > 0 && s.t === g.me ? "" : "";
   return g.mine ? `<b class="frs me">Your turn!${extra}</b> <small>${o} played ${ago(g.moved)}</small>` : `<b class="frs">Waiting for ${o}…</b> <small>last move ${ago(g.moved)}</small>`;
@@ -212,17 +216,37 @@ function extraLine(g) {
   return "";
 }
 function drawHTML(g) {   // offer / accept / decline a draw (in Tic-Tac-Teleport only when both agree)
+  if (g.wager && g.wager.state === "offer") return "";
   const s = g.state, n = (s.dn || [0, 0])[g.me];
   if (s.dr === 1 - g.me) return `<p class="frdraw">🤝 ${esc(g.opp.name)} offers a draw. <button class="ok" data-a="drawyes">Accept</button> <button data-a="drawno">Decline</button></p>`;
   if (s.dr === g.me) return `<p class="small">🤝 Draw offered. Waiting for ${esc(g.opp.name)}…</p>`;
   return n >= 3 ? "" : `<p><button class="frb2" data-a="drawoffer">🤝 Offer a draw</button></p>`;
 }
+const wlabel = (c, f) => { const [i, t] = c.split("-").map(Number); return CALLERS[i].name + " · " + ["Common", "Rare", "Epic", "Legendary"][t] + (f ? " ✦" : ""); };
+const left = ms => { const m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60); return h ? h + "h " + (m % 60) + "m" : m + "m"; };
+const stake = w => w.kind === "t" ? `${w.amt} 🎟️ each` : `a spare ${["Common", "Rare", "Epic", "Legendary"][w.tier]}${w.foil ? " foil" : ""} card each`;
+function wagerHTML(g) {   // the 💰 box: offer / accept / the move clock / what happened
+  const w = g.wager; if (!w || w.state === "void") return "";
+  const o = esc(g.opp.name), mineOffer = w.creator === g.me;
+  if (w.state === "offer") {
+    if (mineOffer) return `<div class="frwg">💰 You offered a wager: ${stake(w)}${w.kind === "c" ? " (your card: " + esc(wlabel(w.c0, w.foil)) + ")" : ""}. Waiting for ${o} to accept. <button data-a="wcan" data-id="${g.id}">Cancel</button></div>`;
+    let pick = "";
+    if (w.kind === "c") { const sp = (window.BAC_CARDS && BAC_CARDS.spares(w.tier, w.foil)) || []; pick = sp.length ? `<select id="frwa">${sp.map(c => `<option value="${c.c}">${esc(c.label)} (×${c.n})</option>`).join("")}</select>` : `<small>You have no spare card of that rarity, so you can’t accept.</small>`; }
+    else if (window.BAC_CARDS && BAC_CARDS.tokens() !== null && BAC_CARDS.tokens() < w.amt) pick = `<small>You only have ${BAC_CARDS.tokens()} 🎟️.</small>`;
+    return `<div class="frwg">💰 ${o} wants to wager ${stake(w)}. The winner takes everything, a draw gives it all back. ${pick} <button class="ok" data-a="wacc" data-id="${g.id}">Accept</button> <button data-a="wdec" data-id="${g.id}">Decline</button></div>`;
+  }
+  if (g.status === "active") {
+    const dl = w.dl || [], my = dl[g.me], th = dl[1 - g.me];
+    return `<div class="frwg">💰 Wager: ${stake(w)}. Winner takes all.${my ? `<br>⏱ <b>You have ${left(my - Date.now())}</b> to move. Your clock is ${left(w.allow[g.me])} and shrinks every time you wait until the last minute.` : th ? `<br>⏱ ${o} has ${left(th - Date.now())} to move. If it runs out, you win.` : ""}</div>`;
+  }
+  const r = g.state.res; return `<div class="frwg">💰 Wager (${stake(w)}): ${r === "d" ? "draw, everything was given back" : r === g.me ? "you won it" : "you lost it"}.</div>`;
+}
 function gameHTML(g) {
   if (!g) return `<button class="frb2" data-a="back">← Back</button><p class="small">That game isn’t available any more.</p>`;
   const over = g.status !== "active", mkb = BOARD[g.game](g);
-  return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${extraLine(g)}${mkb}${recLine(g)}
+  return `<button class="frb2" data-a="back">← Back</button><h3 class="frgt">${gicon(g.game)} ${gname(g.game)} <small>vs ${esc(g.opp.name)}</small></h3><p>${statusLine(g)}</p>${wagerHTML(g)}${extraLine(g)}${mkb}${recLine(g)}
     ${over ? "" : drawHTML(g)}
-    <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
+    <div class="mrow">${over ? `<button class="big" data-a="rematch">🔁 Play again</button>` : g.wager && g.wager.state === "offer" ? "" : `<button data-a="resign" class="${armed === "r" + g.id ? "bad" : ""}">${armed === "r" + g.id ? "Really resign? Tap again" : "🏳️ Resign"}</button>`}</div>${msg ? `<p class="small" style="color:var(--bad)">${esc(msg)}</p>` : ""}`;
 }
 
 /* ---------- daily gifts ---------- */
@@ -312,18 +336,23 @@ function friendsTab() {
     h += `<div class="frr col"><div class="frr2">${rowWho(u)}<span>${G ? (G.sentTo.includes(u.id) ? `<button disabled class="gsent" title="Already gifted today">🎁 ✔</button>` : `<button data-a="gift" data-id="${esc(u.id)}" title="Send a free daily gift">🎁</button>`) : ""}<button data-a="chpick" data-id="${esc(u.id)}" title="Challenge them" ${FR.ch.some(c => c.status !== "done" && c.opp.id === u.id) ? "disabled" : ""}>⚔️</button><button data-a="play" data-id="${esc(u.id)}">🎮 Play${mineN ? ` <i class="frdot">${mineN}</i>` : ""}</button><button data-a="rm" data-id="${esc(u.id)}" class="${armed === "x" + u.id ? "bad" : ""}" title="Remove friend">${armed === "x" + u.id ? "Remove?" : "✕"}</button></span></div>
       <small class="frm">${u.seen ? "last synced " + ago(u.seen) : ""}${t.w + t.l + t.d ? ` · games: you ${t.w}–${t.l}${t.d ? "–" + t.d : ""}` : ""}</small>`;
     if (chpick === u.id) h += `<div class="frpick"><small>24 hours, whoever gains more wins:</small>${Object.entries(CHS).map(([k, v]) => `<button data-a="chnew" data-id="${esc(u.id)}" data-g="${k}">${v.ic} ${v.nm}</button>`).join("")}</div>`;
-    if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).filter(k => !BACFG.GAMES[k].hidden).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}</div>`;
+    if (pick === u.id) h += `<div class="frpick">${Object.keys(BACFG.GAMES).filter(k => !BACFG.GAMES[k].hidden).map(k => { const ex = ga.find(g => g.game === k); return `<button data-a="new" data-id="${esc(u.id)}" data-g="${k}">${gicon(k)} ${gname(k)}${ex ? " <small>(resume)</small>" : ""}</button>`; }).join("")}${wagerPickHTML()}</div>`;
     h += `</div>`;
   }
   if (FR.outgoing.length) h += `<h4>Waiting for a reply</h4>` + FR.outgoing.map(u => `<div class="frr">${rowWho(u)}<span><button data-a="decline" data-id="${esc(u.id)}">Cancel</button></span></div>`).join("");
   return h;
 }
+function wagerPickHTML() {   // under the game buttons: optionally wager tokens or a spare card
+  const B = window.BAC_CARDS; if (!B) return "";
+  const sp = B.spares ? B.spares() : [];
+  return `<div class="frwp"><small>💰 Wager (optional, your friend has to accept):</small><select id="frwk"><option value="">No wager, just for fun</option>${[5, 10, 25].map(n => `<option value="t${n}" ${wsel.v === "t" + n ? "selected" : ""}>${n} 🎟️ each</option>`).join("")}<option value="c" ${wsel.v === "c" ? "selected" : ""}>One of my spare cards</option></select>${wsel.v === "c" ? (sp.length ? `<select id="frwc">${sp.map(c => `<option value="${c.c}|${c.f}" ${wsel.card === c.c + "|" + c.f ? "selected" : ""}>${esc(c.label)} (×${c.n})</option>`).join("")}</select>` : `<small>You have no spare cards.</small>`) : ""}</div>`;
+}
 function gamesTab() {
   const on = active().sort((a, b) => (b.mine - a.mine) || b.moved - a.moved), done = FR.games.filter(g => g.status !== "active");
-  const row = g => `<button class="frg ${g.mine ? "mine" : ""}" data-a="open" data-id="${g.id}"><span class="gi">${gicon(g.game)}</span><span class="gt"><b>${gname(g.game)}</b> <small>vs ${esc(g.opp.name)}</small><small>${g.status === "active" ? (g.mine ? "Your turn!" : "Waiting for them") : g.state.res === "d" ? "Draw" : g.state.res === g.me ? "You won" : g.note === "expired" ? "Timed out" : "You lost"} · ${ago(g.moved)}</small></span></button>`;
+  const row = g => `<button class="frg ${g.mine ? "mine" : ""}" data-a="open" data-id="${g.id}"><span class="gi">${gicon(g.game)}</span><span class="gt"><b>${gname(g.game)}</b>${g.wager && g.wager.state !== "void" ? " 💰" : ""} <small>vs ${esc(g.opp.name)}</small><small>${g.status === "active" ? (wagerForMe(g) ? "Wager offer!" : g.wager && g.wager.state === "offer" ? "Waiting for them to accept" : g.mine ? "Your turn!" : "Waiting for them") : g.note === "declined" || g.note === "cancelled" ? "Wager declined" : g.state.res === "d" ? "Draw" : g.state.res === g.me ? "You won" : g.note === "expired" ? "Timed out" : "You lost"} · ${ago(g.moved)}</small></span></button>`;
   let h = `<h4>Your games</h4>` + (on.length ? on.map(row).join("") : `<p class="small">No games going. Go to the Friends tab and press 🎮 Play next to a friend.</p>`);
   if (done.length) h += `<h4>Recently finished</h4>` + done.map(row).join("");
-  return h + `<p class="small">Games are just for fun: no prizes, no chat. They time out after 14 days without a move.</p>`;
+  return h + `<p class="small">Games are just for fun unless you both agree to a 💰 wager. No chat. Games without a wager time out after 14 days without a move.</p>`;
 }
 function boardTab() {
   const BD = A().BOARDS || { tot: ["Total commitment", String] }, keys = Object.keys(BD);
@@ -391,8 +420,10 @@ async function act(a, id, el) {
   if (window.BACAcct && BACAcct.refreshProfile) BACAcct.refreshProfile();
 }
 async function newGame(fid, game) {
-  ckSel = null;
-  const r = await post("/fgames/new", { friend: fid, game }); if (!r.ok) { toast(r.j.error || "Couldn’t start that game."); return; }
+  ckSel = null; const body = { friend: fid, game };
+  if (wsel.v[0] === "t") body.wager = { k: "t", amt: Number(wsel.v.slice(1)) };
+  else if (wsel.v === "c") { const c = (wsel.card || (document.getElementById("frwc") || {}).value || "").split("|"); if (!c[0]) { toast("Pick a spare card to wager first."); return; } body.wager = { k: "c", card: c[0], f: c[1] === "1" ? 1 : 0 }; }
+  const r = await post("/fgames/new", body); if (!r.ok) { toast(r.j.error || "Couldn’t start that game."); return; }
   await loadGames(); pick = null; gview = r.j.id; msg = ""; badge(); render(); schedule();
 }
 async function sendMove(m) {
@@ -408,6 +439,14 @@ async function drawAct(act) {
   const g = gameById(gview); if (!g) return;
   const r = await post("/fgames/draw", { id: g.id, act });
   if (r.j && r.j.game) FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); if (!r.ok) msg = (r.j && r.j.error) || "Couldn’t do that. Check your connection."; else msg = "";
+  await loadGames(); badge(); render();
+}
+async function wagerCall(act, id) {
+  const g = gameById(Number(id)) || gameById(gview); if (!g) return;
+  const card = act === "accept" ? (document.getElementById("frwa") || {}).value : undefined;
+  const r = await post("/fgames/wager", { id: g.id, act, card });
+  if (r.j && r.j.game) FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); if (!r.ok) msg = (r.j && r.j.error) || "Couldn’t do that. Check your connection."; else msg = "";
+  if (window.BAC_CARDS && BAC_CARDS.reload) BAC_CARDS.reload();
   await loadGames(); badge(); render();
 }
 async function resign() {
@@ -455,12 +494,16 @@ P.addEventListener("click", async e => {
   else if (a === "new") newGame(id, b.dataset.g);
   else if (a === "bk") { boardKey = b.dataset.k; FR.board = null; render(); loadBoard(); }
   else if (a === "resign") resign();
+  else if (a === "wacc") wagerCall("accept", id);
+  else if (a === "wdec") wagerCall("decline", id);
+  else if (a === "wcan") wagerCall("cancel", id);
   else if (a === "drawoffer") drawAct("offer");
   else if (a === "drawyes") drawAct("accept");
   else if (a === "drawno") drawAct("decline");
   else if (a === "rematch") { const g = gameById(gview); if (g) newGame(g.opp.id, g.game); }
   else act(a, id, b);
 });
+P.addEventListener("change", e => { if (e.target.id === "frwk") { wsel.v = e.target.value; if (wsel.v === "c" && window.BAC_CARDS && BAC_CARDS.load) BAC_CARDS.load(); render(); } else if (e.target.id === "frwc") wsel.card = e.target.value; });
 P.addEventListener("input", e => { if (e.target.id === "frq") { searchQ = e.target.value; searchRes = null; clearTimeout(doSearch.t); doSearch.t = setTimeout(doSearch, 350); if (searchQ.trim().length < 2) render(); else $("frres").innerHTML = searchHTML(); } });
 $("frbody").addEventListener("scroll", () => { const b = $("frbody"); if (tab === "add" && !gview && searchQ.trim().length < 2 && b.scrollTop + b.clientHeight > b.scrollHeight - 80) loadBrowse(); });
 function open(opts = {}) {
