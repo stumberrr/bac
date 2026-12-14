@@ -14,7 +14,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const A = () => window.BACAcct || {};
 const logged = () => !!LS.get("bac-token");
 const FR = { ch: [], gifts: null, friends: [], incoming: [], outgoing: [], games: [], records: {}, board: null, primed: false, frAt: 0 };
-let wsel = { v: "", card: "" };   // the wager picked in the "Play" panel ("" none, "t5" "t10" "t25" tokens, "c" a spare card)
+let wsel = { v: "", cards: [] };   // the wager picked in the "Play" panel ("" none, "t5" "t10" "t25" tokens, "c" a spare card)
 let browse = { rows: [], more: true, next: 0, loading: false, loaded: false }, tab = "friends", gview = null, pick = null, chpick = null, boardKey = "tot", armed = "", msg = "", searchQ = "", searchRes = null, searchBusy = false, busy = false, timer = 0, polling = false;
 const gname = g => BACFG.GAMES[g] ? BACFG.GAMES[g].name : g, gicon = g => BACFG.GAMES[g] ? BACFG.GAMES[g].icon : "🎮";
 
@@ -222,16 +222,23 @@ function drawHTML(g) {   // offer / accept / decline a draw (in Tic-Tac-Teleport
   if (s.dr === g.me) return `<p class="small">🤝 Draw offered. Waiting for ${esc(g.opp.name)}…</p>`;
   return n >= 3 ? "" : `<p><button class="frb2" data-a="drawoffer">🤝 Offer a draw</button></p>`;
 }
-const wlabel = (c, f) => { const [i, t] = c.split("-").map(Number); return CALLERS[i].name + " · " + ["Common", "Rare", "Epic", "Legendary"][t] + (f ? " ✦" : ""); };
+const WT = ["Common", "Rare", "Epic", "Legendary"];
+const wlabel = (c, f) => String(c).split(",").map(x => { const [i, t] = x.split("-").map(Number); return CALLERS[i].name + " · " + WT[t] + (f ? " ✦" : ""); }).join(", ");
+let wmode = {};   // per game: which way the friend matches a card wager ("s" same size, "x" the other size)
+const wsizes = w => { const n = String(w.c0 || "").split(",").length, t = w.tier; return n === 1 ? [[1, t, "1 card of the same rarity (" + WT[t] + ")"], t > 0 ? [3, t - 1, "3 cards of the rarity below (" + WT[t - 1] + ")"] : null] : [[1, t + 1, "1 card of the next rarity up (" + WT[t + 1] + ")"], [3, t, "3 cards of the same rarity (" + WT[t] + ")"]]; };
 const left = ms => { const m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60); return h ? h + "h " + (m % 60) + "m" : m + "m"; };
-const stake = w => w.kind === "t" ? `${w.amt} 🎟️ each` : `a spare ${["Common", "Rare", "Epic", "Legendary"][w.tier]}${w.foil ? " foil" : ""} card each`;
+const stake = w => w.kind === "t" ? `${w.amt} 🎟️ each` : String(w.c0 || "").split(",").length > 1 ? `3 spare ${WT[w.tier]}${w.foil ? " foil" : ""} cards against a matching stake` : `a spare ${WT[w.tier]}${w.foil ? " foil" : ""} card against a matching stake`;
 function wagerHTML(g) {   // the 💰 box: offer / accept / the move clock / what happened
   const w = g.wager; if (!w || w.state === "void") return "";
   const o = esc(g.opp.name), mineOffer = w.creator === g.me;
   if (w.state === "offer") {
     if (mineOffer) return `<div class="frwg">💰 You offered a wager: ${stake(w)}${w.kind === "c" ? " (your card: " + esc(wlabel(w.c0, w.foil)) + ")" : ""}. Waiting for ${o} to accept. <button data-a="wcan" data-id="${g.id}">Cancel</button></div>`;
     let pick = "";
-    if (w.kind === "c") { const sp = (window.BAC_CARDS && BAC_CARDS.spares(w.tier, w.foil)) || []; pick = sp.length ? `<select id="frwa">${sp.map(c => `<option value="${c.c}">${esc(c.label)} (×${c.n})</option>`).join("")}</select>` : `<small>You have no spare card of that rarity, so you can’t accept.</small>`; }
+    if (w.kind === "c") {
+      const opts = wsizes(w).filter(Boolean).filter(z => z[1] <= 3), mi = Math.min(wmode[g.id] || 0, opts.length - 1), z = opts[mi];
+      const sp = (window.BAC_CARDS && BAC_CARDS.spares(z[1], w.foil)) || [], tot = sp.reduce((a, c) => a + c.n, 0);
+      pick = `<br><select id="frwm">${opts.map((x, k) => `<option value="${k}" ${k === mi ? "selected" : ""}>Match with ${x[2]}</option>`).join("")}</select> ` + (tot >= z[0] ? Array.from({ length: z[0] }, (_, k) => `<select class="frwa" id="frwa${k}">${sp.map(c => `<option value="${c.c}">${esc(c.label)} (×${c.n})</option>`).join("")}</select>`).join(" ") : `<small>You don’t have ${z[0] === 1 ? "a spare card" : "3 spares"} of that rarity${w.foil ? " (foil)" : ""}, so you can’t accept that way.</small>`);
+    }
     else if (window.BAC_CARDS && BAC_CARDS.tokens() !== null && BAC_CARDS.tokens() < w.amt) pick = `<small>You only have ${BAC_CARDS.tokens()} 🎟️.</small>`;
     return `<div class="frwg">💰 ${o} wants to wager ${stake(w)}. The winner takes everything, a draw gives it all back. ${pick} <button class="ok" data-a="wacc" data-id="${g.id}">Accept</button> <button data-a="wdec" data-id="${g.id}">Decline</button></div>`;
   }
@@ -345,7 +352,7 @@ function friendsTab() {
 function wagerPickHTML() {   // under the game buttons: optionally wager tokens or a spare card
   const B = window.BAC_CARDS; if (!B) return "";
   const sp = B.spares ? B.spares() : [];
-  return `<div class="frwp"><small>💰 Wager (optional, your friend has to accept):</small><select id="frwk"><option value="">No wager, just for fun</option>${[5, 10, 25].map(n => `<option value="t${n}" ${wsel.v === "t" + n ? "selected" : ""}>${n} 🎟️ each</option>`).join("")}<option value="c" ${wsel.v === "c" ? "selected" : ""}>One of my spare cards</option></select>${wsel.v === "c" ? (sp.length ? `<select id="frwc">${sp.map(c => `<option value="${c.c}|${c.f}" ${wsel.card === c.c + "|" + c.f ? "selected" : ""}>${esc(c.label)} (×${c.n})</option>`).join("")}</select>` : `<small>You have no spare cards.</small>`) : ""}</div>`;
+  return `<div class="frwp"><small>💰 Wager (optional, your friend has to accept):</small><select id="frwk"><option value="">No wager, just for fun</option>${[5, 10, 25].map(n => `<option value="t${n}" ${wsel.v === "t" + n ? "selected" : ""}>${n} 🎟️ each</option>`).join("")}<option value="c" ${wsel.v === "c" ? "selected" : ""}>One of my spare cards</option><option value="c3" ${wsel.v === "c3" ? "selected" : ""}>Three spares of one rarity</option></select>${wsel.v[0] === "c" ? (sp.length ? Array.from({ length: wsel.v === "c3" ? 3 : 1 }, (_, k) => `<select class="frwc" id="frwc${k}">${sp.map(c => `<option value="${c.c}|${c.f}" ${(wsel.cards || [])[k] === c.c + "|" + c.f ? "selected" : ""}>${esc(c.label)} (×${c.n})</option>`).join("")}</select>`).join(" ") + (wsel.v === "c3" ? `<small>All three must be the same rarity (and all foil or all normal). Your friend matches with 1 card of the next rarity up, or 3 of the same rarity.</small>` : `<small>Your friend matches with 1 card of the same rarity, or 3 of the rarity below.</small>`) : `<small>You have no spare cards.</small>`) : ""}</div>`;
 }
 function gamesTab() {
   const on = active().sort((a, b) => (b.mine - a.mine) || b.moved - a.moved), done = FR.games.filter(g => g.status !== "active");
@@ -422,7 +429,11 @@ async function act(a, id, el) {
 async function newGame(fid, game) {
   ckSel = null; const body = { friend: fid, game };
   if (wsel.v[0] === "t") body.wager = { k: "t", amt: Number(wsel.v.slice(1)) };
-  else if (wsel.v === "c") { const c = (wsel.card || (document.getElementById("frwc") || {}).value || "").split("|"); if (!c[0]) { toast("Pick a spare card to wager first."); return; } body.wager = { k: "c", card: c[0], f: c[1] === "1" ? 1 : 0 }; }
+  else if (wsel.v[0] === "c") {
+    const vals = [...document.querySelectorAll(".frwc")].map(e => e.value.split("|")); if (!vals.length || !vals[0][0]) { toast("Pick a spare card to wager first."); return; }
+    if (vals.some(v => v[1] !== vals[0][1])) { toast("Use all foil or all normal cards."); return; }
+    body.wager = { k: "c", cards: vals.map(v => v[0]), f: vals[0][1] === "1" ? 1 : 0 };
+  }
   const r = await post("/fgames/new", body); if (!r.ok) { toast(r.j.error || "Couldn’t start that game."); return; }
   await loadGames(); pick = null; gview = r.j.id; msg = ""; badge(); render(); schedule();
 }
@@ -443,8 +454,8 @@ async function drawAct(act) {
 }
 async function wagerCall(act, id) {
   const g = gameById(Number(id)) || gameById(gview); if (!g) return;
-  const card = act === "accept" ? (document.getElementById("frwa") || {}).value : undefined;
-  const r = await post("/fgames/wager", { id: g.id, act, card });
+  const cards = act === "accept" ? [...document.querySelectorAll(".frwa")].map(e => e.value) : undefined;
+  const r = await post("/fgames/wager", { id: g.id, act, cards });
   if (r.j && r.j.game) FR.games = FR.games.map(x => (x.id === g.id ? r.j.game : x)); if (!r.ok) msg = (r.j && r.j.error) || "Couldn’t do that. Check your connection."; else msg = "";
   if (window.BAC_CARDS && BAC_CARDS.reload) BAC_CARDS.reload();
   await loadGames(); badge(); render();
@@ -503,7 +514,7 @@ P.addEventListener("click", async e => {
   else if (a === "rematch") { const g = gameById(gview); if (g) newGame(g.opp.id, g.game); }
   else act(a, id, b);
 });
-P.addEventListener("change", e => { if (e.target.id === "frwk") { wsel.v = e.target.value; if (wsel.v === "c" && window.BAC_CARDS && BAC_CARDS.load) BAC_CARDS.load(); render(); } else if (e.target.id === "frwc") wsel.card = e.target.value; });
+P.addEventListener("change", e => { if (e.target.id === "frwk") { wsel.v = e.target.value; if (wsel.v[0] === "c" && window.BAC_CARDS && BAC_CARDS.load) BAC_CARDS.load(); render(); } else if (e.target.classList.contains("frwc")) wsel.cards = [...document.querySelectorAll(".frwc")].map(x => x.value); else if (e.target.id === "frwm") { const g = gameById(gview); if (g) { wmode[g.id] = Number(e.target.value); render(); } } });
 P.addEventListener("input", e => { if (e.target.id === "frq") { searchQ = e.target.value; searchRes = null; clearTimeout(doSearch.t); doSearch.t = setTimeout(doSearch, 350); if (searchQ.trim().length < 2) render(); else $("frres").innerHTML = searchHTML(); } });
 $("frbody").addEventListener("scroll", () => { const b = $("frbody"); if (tab === "add" && !gview && searchQ.trim().length < 2 && b.scrollTop + b.clientHeight > b.scrollHeight - 80) loadBrowse(); });
 function open(opts = {}) {

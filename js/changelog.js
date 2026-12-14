@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:56, v:"0.56", date:"Dec 13, 2026", title:"Trade up and down", items:[
+  "🔁 Mixed-rarity trades! In Cards → Trade you can now trade up: give 3 spare cards of one rarity for 1 card of the next rarity up, or trade down: 1 card for 3 of the rarity below. 1 for 1 swaps of the same rarity still work too (suggested by BrandonMP611).",
+  "💰 Card wagers can be mixed the same way: wager 3 spares and your friend matches with 1 card of the next rarity up (or 3 of the same), or wager 1 card and they match with 1 of the same rarity or 3 of the rarity below. The winner takes all."
+ ]},
  {n:55, v:"0.55", date:"Dec 13, 2026", title:"Wagers in friend games", items:[
   "💰 You can now wager on friend games! When you press Play, pick a wager: 5, 10 or 25 🎟️ tokens, or one of your spare BAC Cards. Your friend has to accept first. The winner takes everything, and a draw gives it all back. Wagers are the same size for both of you, so players at any level can play each other fairly. You can start 3 wagered games a day.",
   "⏱️ Wagered games have a move clock: 24 hours per move. If you keep waiting until the last minute, your own clock gets shorter (down to 6 hours). If your clock runs out you lose the game, so nobody can stall a wager forever (suggested by BrandonMP611).",

@@ -783,12 +783,28 @@ async function cardGameTokens(env, uid) {   // +GAME_TOK for a finished friend g
   await env.DB.prepare("UPDATE cardw SET tokens = tokens + ?, gtok = CASE WHEN gday = ? THEN gtok + ? ELSE ? END, gday = ? WHERE user_id = ? AND (gday != ? OR gtok + ? <= ?)").bind(GAME_TOK, today, GAME_TOK, GAME_TOK, today, uid, today, GAME_TOK, GAME_TOK_DAY).run();
 }
 /* ---------- CARD TRADES ----------
-   Friends only. A trade swaps ONE spare copy for ONE card of the SAME rarity (foils only for foils, normal for normal), so nobody can drain a stack of cheap cards into a rare one
-   and alt accounts can't funnel value to a main. You can only give away spares (you always keep one of every card you own). Each player can finish TRADE_DAY_MAX trades a day. */
-const TRADE_DAY_MAX = 5, TRADE_PENDING_MAX = 5, TRADE_EXPIRE_MS = 3 * 864e5;
+   Friends only. Spares only (you always keep one of every card you own). Foils trade for foils, normal cards for normal cards. Three kinds of trade, all with fixed sizes so nobody can be fleeced:
+     1 card  <-> 1 card of the SAME rarity,
+     3 cards of one rarity -> 1 card of the NEXT rarity up ("trade up"),
+     1 card -> 3 cards of the rarity below ("trade down", the other side of a trade up).
+   The cards of an offer are stored as comma lists ("3-1,3-1,8-1"). Each player can finish TRADE_DAY_MAX trades a day. */
+const TRADE_DAY_MAX = 5, TRADE_PENDING_MAX = 5, TRADE_EXPIRE_MS = 3 * 864e5, TRADE_UP = 3;
 const parseCard = c => { const m = /^(\d+)-([0-3])$/.exec(String(c)); return m && Number(m[1]) < CARD_CALLERS ? { i: Number(m[1]), t: Number(m[2]) } : null; };
+const cardList = x => (Array.isArray(x) ? x : String(x || "").split(",")).map(c => String(c).trim()).filter(Boolean);
+const countOf = list => { const m = {}; for (const c of list) m[c] = (m[c] || 0) + 1; return m; };
+function tradeShape(give, want) {   // is this a trade we allow? returns an error text or null
+  const g = give.map(parseCard), w = want.map(parseCard);
+  if (!g.length || !w.length || g.some(x => !x) || w.some(x => !x) || g.length > TRADE_UP || w.length > TRADE_UP) return "That is not a trade you can make.";
+  const tg = g[0].t, tw = w[0].t;
+  if (g.some(x => x.t !== tg) || w.some(x => x.t !== tw)) return "Each side of a trade has to be one rarity.";
+  if (g.length === 1 && w.length === 1) return tg === tw && give[0] !== want[0] ? null : "A 1 for 1 trade swaps two different cards of the same rarity.";
+  if (g.length === TRADE_UP && w.length === 1) return tw === tg + 1 ? null : "3 cards trade for 1 card of the next rarity up.";
+  if (g.length === 1 && w.length === TRADE_UP) return tg === tw + 1 ? null : "1 card trades for 3 cards of the rarity below.";
+  return "That is not a trade you can make.";
+}
 const tradesToday = (env, uid, day) => env.DB.prepare("SELECT COUNT(*) AS n FROM ctrades WHERE status = 'done' AND day = ? AND (a = ? OR b = ?)").bind(day, uid, uid).first().then(r => r.n);
 const spareOf = async (env, uid, card, f) => { const r = await env.DB.prepare("SELECT n FROM cards WHERE user_id = ? AND card = ? AND foil = ?").bind(uid, card, f).first(); return r ? r.n - 1 : 0; };
+const hasSpares = async (env, uid, list, f) => { for (const [c, n] of Object.entries(countOf(list))) if ((await spareOf(env, uid, c, f)) < n) return false; return true; };
 async function tradesView(req, env, url, user, extra) {
   const now = Date.now(), today = nyDay();
   await env.DB.prepare("UPDATE ctrades SET status = 'expired', moved = ? WHERE status = 'pending' AND created < ? AND (a = ? OR b = ?)").bind(now, now - TRADE_EXPIRE_MS, user.id, user.id).run();
@@ -797,26 +813,33 @@ async function tradesView(req, env, url, user, extra) {
   if (ids.length) for (const r of (await env.DB.prepare(`SELECT id, name, avatar, discord_name FROM users WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results) who[r.id] = fInfo(url.origin, r);
   const list = [];
   for (const r of rows) {
-    const mine = r.a === user.id, o = who[mine ? r.b : r.a] || { id: mine ? r.b : r.a, name: "Player" };
-    list.push({ id: r.id, mine, other: o, give: mine ? r.give : r.want, get: mine ? r.want : r.give, f: r.f, status: r.status, ok: r.status === "pending" && !mine ? (await spareOf(env, user.id, r.want, r.f)) > 0 : undefined });
+    const mine = r.a === user.id, o = who[mine ? r.b : r.a] || { id: mine ? r.b : r.a, name: "Player" }, gv = cardList(r.give), wt = cardList(r.want);
+    list.push({ id: r.id, mine, other: o, give: mine ? gv : wt, get: mine ? wt : gv, f: r.f, status: r.status, ok: r.status === "pending" && !mine ? await hasSpares(env, user.id, wt, r.f) : undefined });
   }
   return json(req, env, Object.assign({ list, left: Math.max(0, TRADE_DAY_MAX - await tradesToday(env, user.id, today)), max: TRADE_DAY_MAX }, extra || {}));
 }
 async function tradeNew(req, env, url, user) {
-  const b = await req.json().catch(() => ({})), to = String(b.friend || ""), g = parseCard(b.give), w = parseCard(b.want), f = b.f ? 1 : 0;
-  if (!/^\d{5,25}$/.test(to) || !g || !w || g.t !== w.t || (g.i === w.i)) return fail(req, env, 400, "A trade swaps two different cards of the same rarity.");
+  const b = await req.json().catch(() => ({})), to = String(b.friend || ""), give = cardList(b.give), want = cardList(b.want), f = b.f ? 1 : 0;
+  if (!/^\d{5,25}$/.test(to)) return fail(req, env, 400, "Pick a friend.");
+  const bad = tradeShape(give, want); if (bad) return fail(req, env, 400, bad);
   if (!(await areFriends(env, user.id, to))) return fail(req, env, 403, "You can only trade with friends.");
-  const give = g.i + "-" + g.t, want = w.i + "-" + w.t;
-  if ((await spareOf(env, user.id, give, f)) < 1) return fail(req, env, 400, "You can only trade spare copies. You keep one of every card.");
+  if (!(await hasSpares(env, user.id, give, f))) return fail(req, env, 400, "You can only trade spare copies. You keep one of every card.");
   const pend = (await env.DB.prepare("SELECT COUNT(*) AS n FROM ctrades WHERE a = ? AND status = 'pending'").bind(user.id).first()).n;
   if (pend >= TRADE_PENDING_MAX) return fail(req, env, 400, "You already have " + TRADE_PENDING_MAX + " offers waiting.");
-  if (await env.DB.prepare("SELECT 1 FROM ctrades WHERE a = ? AND b = ? AND give = ? AND want = ? AND f = ? AND status = 'pending'").bind(user.id, to, give, want, f).first()) return fail(req, env, 400, "You already sent that offer.");
+  const gs = give.join(","), ws = want.join(",");
+  if (await env.DB.prepare("SELECT 1 FROM ctrades WHERE a = ? AND b = ? AND give = ? AND want = ? AND f = ? AND status = 'pending'").bind(user.id, to, gs, ws, f).first()) return fail(req, env, 400, "You already sent that offer.");
   const now = Date.now();
-  await env.DB.prepare("INSERT INTO ctrades (a, b, give, want, f, status, created, moved) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)").bind(user.id, to, give, want, f, now, now).run();
+  await env.DB.prepare("INSERT INTO ctrades (a, b, give, want, f, status, created, moved) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)").bind(user.id, to, gs, ws, f, now, now).run();
   return tradesView(req, env, url, user);
 }
-const addCard = (env, uid, card, f) => env.DB.prepare("INSERT INTO cards (user_id, card, foil, n) VALUES (?, ?, ?, 1) ON CONFLICT (user_id, card, foil) DO UPDATE SET n = n + 1").bind(uid, card, f).run();
-const takeSpare = async (env, uid, card, f) => { const r = await env.DB.prepare("UPDATE cards SET n = n - 1 WHERE user_id = ? AND card = ? AND foil = ? AND n > 1").bind(uid, card, f).run(); return !!(r.meta && r.meta.changes); };
+const addCard = (env, uid, card, f, n = 1) => env.DB.prepare("INSERT INTO cards (user_id, card, foil, n) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, card, foil) DO UPDATE SET n = n + ?").bind(uid, card, f, n, n).run();
+const takeSpare = async (env, uid, card, f, n = 1) => { const r = await env.DB.prepare("UPDATE cards SET n = n - ? WHERE user_id = ? AND card = ? AND foil = ? AND n > ?").bind(n, uid, card, f, n).run(); return !!(r.meta && r.meta.changes); };
+async function takeAll(env, uid, list, f) {   // take every card of the list (spares only); if one fails, put back what was taken
+  const done = [];
+  for (const [c, n] of Object.entries(countOf(list))) { if (!(await takeSpare(env, uid, c, f, n))) { for (const [d, k] of done) await addCard(env, uid, d, f, k); return false; } done.push([c, n]); }
+  return true;
+}
+const giveAll = async (env, uid, list, f) => { for (const [c, n] of Object.entries(countOf(list))) await addCard(env, uid, c, f, n); };
 async function tradeAct(req, env, url, user) {
   const b = await req.json().catch(() => ({})), id = Math.floor(Number(b.id)), act = String(b.act), now = Date.now(), today = nyDay();
   const t = await env.DB.prepare("SELECT * FROM ctrades WHERE id = ? AND (a = ? OR b = ?)").bind(id, user.id, user.id).first();
@@ -828,14 +851,16 @@ async function tradeAct(req, env, url, user) {
     return tradesView(req, env, url, user);
   }
   if (act !== "accept" || t.b !== user.id) return fail(req, env, 400, "Bad request.");
+  const give = cardList(t.give), want = cardList(t.want);
+  if (tradeShape(give, want)) return fail(req, env, 400, "That offer isn’t valid.");
   if (!(await areFriends(env, t.a, t.b))) return fail(req, env, 403, "You are not friends any more.");
   if (await tradesToday(env, t.a, today) >= TRADE_DAY_MAX || await tradesToday(env, t.b, today) >= TRADE_DAY_MAX) return fail(req, env, 429, "One of you has used all " + TRADE_DAY_MAX + " trades for today.");
   const claim = await env.DB.prepare("UPDATE ctrades SET status = 'done', moved = ?, day = ? WHERE id = ? AND status = 'pending'").bind(now, today, id).run();
   if (!(claim.meta && claim.meta.changes)) return fail(req, env, 409, "That offer is already over.");
   const undo = () => env.DB.prepare("UPDATE ctrades SET status = 'pending', day = NULL WHERE id = ?").bind(id).run();
-  if (!(await takeSpare(env, t.a, t.give, t.f))) { await env.DB.prepare("UPDATE ctrades SET status = 'cancelled' WHERE id = ?").bind(id).run(); return fail(req, env, 409, "They no longer have a spare copy of that card. The offer was cancelled."); }
-  if (!(await takeSpare(env, t.b, t.want, t.f))) { await addCard(env, t.a, t.give, t.f); await undo(); return fail(req, env, 409, "You don’t have a spare copy of the card they want."); }
-  await addCard(env, t.b, t.give, t.f); await addCard(env, t.a, t.want, t.f);
+  if (!(await takeAll(env, t.a, give, t.f))) { await env.DB.prepare("UPDATE ctrades SET status = 'cancelled' WHERE id = ?").bind(id).run(); return fail(req, env, 409, "They no longer have those spare copies. The offer was cancelled."); }
+  if (!(await takeAll(env, t.b, want, t.f))) { await giveAll(env, t.a, give, t.f); await undo(); return fail(req, env, 409, "You don’t have spare copies of the cards they want."); }
+  await giveAll(env, t.b, give, t.f); await giveAll(env, t.a, want, t.f);
   return tradesView(req, env, url, user, { traded: true });
 }
 let cardBoardMemo = null;
@@ -1279,8 +1304,17 @@ function wagerOut(w, g) {
 }
 const stakeTake = async (env, uid, w, card) => w.kind === "t"
   ? !!((await env.DB.prepare("UPDATE cardw SET tokens = tokens - ? WHERE user_id = ? AND tokens >= ?").bind(w.amt, uid, w.amt).run()).meta || {}).changes
-  : await takeSpare(env, uid, card, w.foil);
-const stakeGive = (env, uid, w, card, mult = 1) => w.kind === "t" ? env.DB.prepare("UPDATE cardw SET tokens = tokens + ? WHERE user_id = ?").bind(w.amt * mult, uid).run() : addCard(env, uid, card, w.foil);
+  : await takeAll(env, uid, cardList(card), w.foil);
+const stakeGive = (env, uid, w, card, mult = 1) => w.kind === "t" ? env.DB.prepare("UPDATE cardw SET tokens = tokens + ? WHERE user_id = ?").bind(w.amt * mult, uid).run() : giveAll(env, uid, cardList(card), w.foil);
+// a card wager is 1 card each of the same rarity, or the same sizes as a trade: 3 of one rarity against 1 of the next rarity up (or 3 of the same rarity)
+const wagerMatch = (a, b) => {
+  const pa = a.map(parseCard), pb = b.map(parseCard);
+  if (!pa.length || !pb.length || pa.some(x => !x) || pb.some(x => !x) || pa.some(x => x.t !== pa[0].t) || pb.some(x => x.t !== pb[0].t)) return "Each side of the wager has to be one rarity.";
+  if (a.length === b.length && (a.length === 1 || a.length === TRADE_UP)) return pa[0].t === pb[0].t ? null : "Match the same rarity.";
+  if (a.length === TRADE_UP && b.length === 1) return pb[0].t === pa[0].t + 1 ? null : "3 cards are matched by 1 card of the next rarity up.";
+  if (a.length === 1 && b.length === TRADE_UP) return pa[0].t === pb[0].t + 1 ? null : "1 card is matched by 3 cards of the rarity below.";
+  return "That is not a fair match.";
+};
 async function settleWager(env, g, res) {   // the game just ended with res = 0 / 1 / "d"
   const w = await getW(env, g.id); if (!w || w.state !== "live") return;
   const claim = await env.DB.prepare("UPDATE fwagers SET state = 'settled', result = ? WHERE game_id = ? AND state = 'live'").bind(String(res), g.id).run();
@@ -1311,7 +1345,7 @@ async function wagerAct(req, env, url, user) {   // accept / decline (the friend
   } else if (act === "accept") {
     if (mineCreate) return fail(req, env, 403, "Your friend has to accept.");
     let c1 = null;
-    if (w.kind === "c") { const p = parseCard(b.card); if (!p || p.t !== w.tier) return fail(req, env, 400, "Pick a card of the same rarity."); c1 = p.i + "-" + p.t; }
+    if (w.kind === "c") { const l = cardList(b.cards || b.card), bad = wagerMatch(cardList(w.c0), l); if (bad) return fail(req, env, 400, bad); c1 = l.join(","); }
     await cardWallet(env, w.creator); await cardWallet(env, user.id);
     if (!(await stakeTake(env, w.creator, w, w.c0))) return fail(req, env, 409, "They can’t cover the wager any more. Ask them to start a new one.");
     if (!(await stakeTake(env, user.id, w, c1))) { await stakeGive(env, w.creator, w, w.c0); return fail(req, env, 400, w.kind === "t" ? "You don’t have " + w.amt + " tokens." : "You need a spare copy of that card (you keep one of each)."); }
@@ -1359,7 +1393,12 @@ async function gameNew(req, env, url, user) {
     if (dup) return fail(req, env, 400, "You already have a game of that going with them. Finish it first.");
     await cardWallet(env, user.id);
     if (wg.k === "t") { const amt = Math.floor(Number(wg.amt)); if (!WAGER_TOK.includes(amt)) return fail(req, env, 400, "Pick a wager from the list."); if ((await cardWallet(env, user.id)).tokens < amt) return fail(req, env, 400, "You don’t have " + amt + " tokens."); wk = { kind: "t", amt, tier: 0, foil: 0, c0: null }; }
-    else if (wg.k === "c") { const p = parseCard(wg.card), f = wg.f ? 1 : 0; if (!p) return fail(req, env, 400, "Bad card."); if ((await spareOf(env, user.id, p.i + "-" + p.t, f)) < 1) return fail(req, env, 400, "You can only wager a spare copy."); wk = { kind: "c", amt: 0, tier: p.t, foil: f, c0: p.i + "-" + p.t }; }
+    else if (wg.k === "c") {
+      const l = cardList(wg.cards || wg.card), f = wg.f ? 1 : 0, ps = l.map(parseCard);
+      if (!(l.length === 1 || l.length === TRADE_UP) || ps.some(x => !x || x.t !== ps[0].t)) return fail(req, env, 400, "Wager 1 card, or 3 cards of one rarity.");
+      if (!(await hasSpares(env, user.id, l, f))) return fail(req, env, 400, "You can only wager spare copies.");
+      wk = { kind: "c", amt: 0, tier: ps[0].t, foil: f, c0: l.join(",") };
+    }
     else return fail(req, env, 400, "Bad wager.");
     if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM fwagers WHERE creator = ? AND day = ?").bind(user.id, nyDay()).first()).n >= WAGER_DAY_MAX) return fail(req, env, 429, "You can start " + WAGER_DAY_MAX + " wagered games a day.");
   }

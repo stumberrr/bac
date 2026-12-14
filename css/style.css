@@ -489,7 +489,7 @@ html.grey{filter:grayscale(1)}
 .bctr .arr{font-size:1.4em;text-align:center!important}.bctra{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #trfriend{width:100%;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font:inherit;margin:6px 0}
 .bc.sel{outline:3px solid var(--ok);outline-offset:1px}
-.bcs{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.9em}.bcs .bc{width:88px}.bcs small{text-align:center!important}
+.bcs{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:3px;font-size:.9em}.bcs .bc{width:66px}.bcs small{flex-basis:100%;text-align:center!important}.cardchips button:disabled{opacity:.4}
 .frwg{padding:8px;border:1px solid var(--warn);border-radius:10px;margin:6px 0;font-size:.85em}.frwg select,.frwp select{padding:5px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font:inherit;max-width:100%}
 .frwp{margin-top:6px;display:flex;flex-direction:column;gap:4px;width:100%}
 .frwp{grid-column:1/-1}
