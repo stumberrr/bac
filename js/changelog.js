@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:54, v:"0.54", date:"Dec 13, 2026", title:"Trading BAC Cards", items:[
+  "🔁 You can now trade BAC Cards with your friends! Open Cards, then Trade: offer one of your spare cards for a card of the same rarity (foils only for foils). You always keep one copy of every card you own, and you can finish 5 trades a day.",
+  "🏅 Two new Cards achievements for trading (suggested by BrandonMP611)."
+ ]},
  {n:53, v:"0.53", date:"Dec 13, 2026", title:"BAC Cards", items:[
   "🃏 BAC Cards! Every caller now has a collectable card in 4 rarities (Common, Rare, Epic, Legendary) and any card can drop as a shiny ✦ foil. Open “Cards” in the ⋯ menu. You need to be logged in, because your collection lives on your account.",
   "🎁 Everyone gets a free pack every day (New York time) plus a starter gift. Cards have nothing to do with commitment, so new players and veterans collect at the same speed. You also earn 🎟️ tokens for achievements and for finished friend games, and tokens buy more packs.",

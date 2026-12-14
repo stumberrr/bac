@@ -17,6 +17,7 @@ const web = async (path, body) => {
   const r = await fetch(API + path, body === undefined ? { headers: h } : { method: "POST", headers: h, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Error " + r.status); return j;
 };
+let TR = null, tr = { friend: "", f: false, t: 0, give: null, want: null }, friendsL = null;
 let D = null, tab = "packs", fTier = -1, fFoil = false, sel = null, reveal = null, flipped = new Set(), msg = "", busy = false, sentAch = -1, boardRows = null;
 const key = (c, f) => c + "|" + (f ? 1 : 0);
 const own = () => { const m = new Map(); if (D) for (const r of D.cards) m.set(key(r.c, r.f), r.n); return m; };
@@ -26,15 +27,15 @@ const stats = () => {   // what the collection adds up to
   for (let i = 0; i < NC; i++) { let all = 0; for (let t = 0; t < 4; t++) { if (has(m, i, t)) { k++; all++; per[t]++; if (t === 3) l++; } if (m.get(key(i + "-" + t, 1))) f++; } if (all === 4) fc++; }
   for (let t = 0; t < 4; t++) if (per[t] === NC) fr++;
   const gl = k * .0001 + fc * .001 + fr * .005 + (k === NC * 4 ? .01 : 0);
-  return { k, f, l, fc, fr, per, gl, p: D ? D.packs : 0 };
+  return { k, f, l, fc, fr, per, gl, p: D ? D.packs : 0, tr: D ? D.trades || 0 : 0 };
 };
 function apply() {   // remember the totals in the save (for achievements and the income bonus, also offline) and update the bonus
-  if (D) { const s = stats(); S.cds = { k: s.k, f: s.f, l: s.l, fc: s.fc, fr: s.fr, p: s.p }; CARD_GL = s.gl; try { checkAch(); } catch (e) {} }
+  if (D) { const s = stats(); S.cds = { k: s.k, f: s.f, l: s.l, fc: s.fc, fr: s.fr, p: s.p, tr: s.tr }; CARD_GL = s.gl; try { checkAch(); } catch (e) {} }
   else if (S.cds) { const c = S.cds; CARD_GL = c.k * .0001 + c.fc * .001 + c.fr * .005 + (c.k >= NC * 4 ? .01 : 0); }
-  btn.querySelector(".lb").textContent = " Cards" + (D && D.dailyReady ? " 🎁" : "");
+  btn.querySelector(".lb").textContent = " Cards" + (D && D.dailyReady ? " 🎁" : "") + (D && D.tradesIn ? " 🔁" : "");
 }
 const esc2 = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const card = (i, t, o = {}) => `<div class="bc t${t}${o.f ? " foil" : ""}${o.lock ? " lock" : ""}${o.big ? " big" : ""}" ${o.lock && !o.pick ? "" : `data-card="${i}-${t}" data-f="${o.f ? 1 : 0}"`} style="--cc:${CALLERS[i].color}"><div class="bc-in">
+const card = (i, t, o = {}) => `<div class="bc t${t}${o.f ? " foil" : ""}${o.lock ? " lock" : ""}${o.big ? " big" : ""}" ${o.attr ? o.attr : o.lock && !o.pick ? "" : `data-card="${i}-${t}" data-f="${o.f ? 1 : 0}"`} style="--cc:${CALLERS[i].color}"><div class="bc-in">
   <div class="bc-top"><b>${esc2(CALLERS[i].name)}</b><i>#${String(i + 1).padStart(2, "0")}</i></div>
   <div class="bc-art"><span>${CALLERS[i].tag}</span><img src="img/callers/${CALLERS[i].img}.png" alt="" loading="lazy" onerror="this.remove()"></div>
   <div class="bc-bot"><span>${TIERS[t].n}${o.f ? " ✦" : ""}</span>${o.n > 1 ? `<em>×${o.n}</em>` : ""}${o.isNew ? `<em class="new">NEW</em>` : ""}</div></div></div>`;
@@ -52,7 +53,7 @@ box.addEventListener("click", e => { if (e.target === box) box.classList.remove(
 function head() {
   const s = D ? stats() : null;
   $("cardhd").innerHTML = D ? `<div class="cardwal"><span>🎟️ <b>${D.tokens}</b> tokens</span><span>📖 <b>${s.k}</b>/${NC * 4} cards · ✦ <b>${s.f}</b> foil</span><span>📈 +${(s.gl * 100).toFixed(1)}% income</span></div>` : "";
-  $("cardtabs").innerHTML = [["packs", "🎁 Packs"], ["col", "📖 Collection"], ["sets", "🏅 Sets"], ["board", "🏆 Board"]].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
+  $("cardtabs").innerHTML = [["packs", "🎁 Packs"], ["col", "📖 Collection"], ["trade", "🔁 Trade" + (D && D.tradesIn ? " (" + D.tradesIn + ")" : "")], ["sets", "🏅 Sets"], ["board", "🏆 Board"]].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
 }
 function packsHTML() {
   const w = D.pity;
@@ -85,6 +86,25 @@ function setsHTML() {
   h += CALLERS.map((c, i) => { const n = [0, 1, 2, 3].filter(t => has(m, i, t)).length; return `<div class="bcset sm ${n === 4 ? "done" : ""}"><b>${esc2(c.name)}</b> <span>${[0, 1, 2, 3].map(t => has(m, i, t) ? "●" : "○").join(" ")}</span></div>`; }).join("");
   return h;
 }
+const mini = (c, f, extra) => { const [i, t] = c.split("-").map(Number); return card(i, t, Object.assign({ f, pick: 1 }, extra || {})); };
+function tradeHTML() {
+  if (!TR || !friendsL) return '<p class="small">Loading…</p>';
+  const m = own(); let h = `<p class="small">Swap one <b>spare</b> card with a friend for one card of the <b>same rarity</b> (foils only for foils). You always keep one of every card. You have <b>${TR.left}</b> of ${TR.max} trades left today.</p>`;
+  const nm = x => esc2(x.other.name), pend = TR.list.filter(x => x.status === "pending");
+  const inc = pend.filter(x => !x.mine), out = pend.filter(x => x.mine);
+  if (inc.length) h += `<h3 class="ah">Offers for you</h3>` + inc.map(x => `<div class="bctr"><div class="bcs"><small>${nm(x)} gives</small>${mini(x.get, x.f)}</div><div class="arr">⇄</div><div class="bcs"><small>you give</small>${mini(x.give, x.f)}</div><div class="bctra"><button class="ok" data-do="tacc" data-id="${x.id}" ${x.ok ? "" : "disabled"}>Accept</button><button data-do="tdec" data-id="${x.id}">Decline</button>${x.ok ? "" : '<small>You have no spare copy of that card.</small>'}</div></div>`).join("");
+  if (out.length) h += `<h3 class="ah">Your offers</h3>` + out.map(x => `<div class="bctr"><div class="bcs"><small>you give</small>${mini(x.give, x.f)}</div><div class="arr">⇄</div><div class="bcs"><small>${nm(x)} gives</small>${mini(x.get, x.f)}</div><div class="bctra"><button data-do="tcan" data-id="${x.id}">Cancel</button></div></div>`).join("");
+  const done = TR.list.filter(x => x.status !== "pending").slice(0, 5).map(x => `<div class="small">${x.status === "done" ? "✅ Traded with" : x.status === "declined" ? (x.mine ? "❌ Declined by" : "❌ You declined") : "• " + x.status + ":"} ${nm(x)}</div>`).join("");
+  h += `<h3 class="ah">New offer</h3>`;
+  if (!friendsL.length) return h + '<p class="small">Add some friends first (the 👥 button), then you can trade with them.</p>' + done;
+  h += `<select id="trfriend"><option value="">Pick a friend…</option>${friendsL.map(f => `<option value="${f.id}" ${tr.friend === f.id ? "selected" : ""}>${esc2(f.name)}</option>`).join("")}</select>
+  <div class="cardchips">${TIERS.map((t, k) => `<button data-trt="${k}" class="${tr.t === k ? "on" : ""}">${t.n}</button>`).join("")}<button data-trfoil="1" class="${tr.f ? "on" : ""}">✦ Foil</button></div>`;
+  const spares = []; for (let i = 0; i < NC; i++) { const n = (m.get(key(i + "-" + tr.t, tr.f ? 1 : 0)) || 0) - 1; if (n > 0) spares.push([i, n]); }
+  h += `<p class="small"><b>1.</b> Your spare ${TIERS[tr.t].n}${tr.f ? " foil" : ""} cards:</p>` + (spares.length ? `<div class="bcgrid">${spares.map(([i, n]) => card(i, tr.t, { f: tr.f, n: n + 1, pick: 1, attr: `data-tg="${i}"` }).replace('class="bc ', `class="bc ${tr.give === i ? "sel " : ""}`)).join("")}</div>` : '<p class="small">You have no spares in this rarity yet.</p>');
+  if (tr.give !== null) h += `<p class="small"><b>2.</b> The card you want:</p><div class="bcgrid">${CALLERS.map((c, i) => i === tr.give ? "" : card(i, tr.t, { f: tr.f, n: m.get(key(i + "-" + tr.t, tr.f ? 1 : 0)) || 0, pick: 1, attr: `data-tw="${i}"` }).replace('class="bc ', `class="bc ${tr.want === i ? "sel " : ""}`)).join("")}</div>`;
+  h += `<div class="mrow"><button class="big" data-do="tsend" ${tr.friend && tr.give !== null && tr.want !== null ? "" : "disabled"}>Send offer</button></div>` + done;
+  return h;
+}
 function boardHTML() {
   if (!boardRows) return '<p class="small">Loading…</p>';
   return `<p class="small">Score: Common 1 · Rare 3 · Epic 8 · Legendary 20 points per different card, foils count double. Only players visible on the leaderboards are shown.</p>` +
@@ -104,7 +124,7 @@ function draw() {
   if (!D) { b.innerHTML = '<p class="small">Loading…</p>'; return; }
   let h = msg ? `<p class="small cardmsg">${esc2(msg)}</p>` : "";
   if (reveal) h += revealHTML(); else if (sel) h += previewHTML();
-  else h += tab === "packs" ? packsHTML() : tab === "col" ? colHTML() : tab === "sets" ? setsHTML() : boardHTML();
+  else h += tab === "packs" ? packsHTML() : tab === "col" ? colHTML() : tab === "trade" ? tradeHTML() : tab === "sets" ? setsHTML() : boardHTML();
   b.innerHTML = h;
 }
 async function refresh(force) {
@@ -123,7 +143,11 @@ async function act(path, body, openedMsg) {
   busy = false; draw();
 }
 box.addEventListener("click", async ev => {
-  const t = ev.target.closest("[data-t]"); if (t) { tab = t.dataset.t; sel = null; if (tab === "board" && !boardRows) { draw(); try { boardRows = (await web("/cards/board")).rows; } catch (e) { boardRows = []; } } draw(); return; }
+  const t = ev.target.closest("[data-t]"); if (t) { tab = t.dataset.t; sel = null; if (tab === "trade") loadTrade(); if (tab === "board" && !boardRows) { draw(); try { boardRows = (await web("/cards/board")).rows; } catch (e) { boardRows = []; } } draw(); return; }
+  const trt = ev.target.closest("[data-trt]"); if (trt) { tr.t = Number(trt.dataset.trt); tr.give = tr.want = null; draw(); return; }
+  if (ev.target.closest("[data-trfoil]")) { tr.f = !tr.f; tr.give = tr.want = null; draw(); return; }
+  const tg = ev.target.closest("[data-tg]"); if (tg) { tr.give = Number(tg.dataset.tg); if (tr.want === tr.give) tr.want = null; draw(); return; }
+  const tw = ev.target.closest("[data-tw]"); if (tw) { tr.want = Number(tw.dataset.tw); draw(); return; }
   const fl = ev.target.closest("[data-flip]"); if (fl && reveal) { flipped.add(Number(fl.dataset.flip)); draw(); return; }
   const ft = ev.target.closest("[data-ft]"); if (ft) { fTier = Number(ft.dataset.ft); draw(); return; }
   if (ev.target.closest("[data-foil]")) { fFoil = !fFoil; draw(); return; }
@@ -135,8 +159,20 @@ box.addEventListener("click", async ev => {
   else if (a === "flipall") { reveal.forEach((_, k) => flipped.add(k)); draw(); }
   else if (a === "done") { reveal = null; flipped = new Set(); draw(); }
   else if (a === "closeprev") { sel = null; draw(); }
+  else if (a === "tsend") tradeCall("/cards/trade", { friend: tr.friend, give: tr.give + "-" + tr.t, want: tr.want + "-" + tr.t, f: tr.f ? 1 : 0 }, "Offer sent!", true);
+  else if (a === "tacc" || a === "tdec" || a === "tcan") tradeCall("/cards/trade/act", { id: Number(d.dataset.id), act: a === "tacc" ? "accept" : a === "tdec" ? "decline" : "cancel" }, a === "tacc" ? "Trade done! 🎉" : "Done.");
   else if (a === "recycle") { await act("/cards/recycle", { card: sel.c, foil: sel.f ? 1 : 0 }); const m = own(); if ((m.get(key(sel.c, sel.f ? 1 : 0)) || 0) < 1) sel = null; draw(); }
 });
+box.addEventListener("change", e => { if (e.target.id === "trfriend") { tr.friend = e.target.value; draw(); } });
+async function loadTrade() {
+  try { TR = await web("/cards/trades"); if (!friendsL) friendsL = (await web("/friends/state")).friends || []; } catch (e) { msg = e.message; }
+  draw();
+}
+async function tradeCall(path, body, ok, reset) {
+  if (busy) return; busy = true; msg = "";
+  try { TR = await web(path, body); msg = ok; if (reset) tr.give = tr.want = null; if (TR.traded) { D = await web("/cards"); apply(); } } catch (e) { msg = e.message; }
+  busy = false; draw();
+}
 btn.onclick = async () => { box.classList.add("show"); sel = null; reveal = null; msg = ""; boardRows = null; draw(); await refresh(); };
 apply();
 setTimeout(refresh, 2500);

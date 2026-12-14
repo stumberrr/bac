@@ -230,7 +230,7 @@ A("Story","reel1","Roll Tape","Unlock your first video reel.",()=>S.st>=2,NB);
 A("Story","reel5","High Five","Unlock 5 video reels.",()=>S.st>=6,NB);
 A("Little things","holdp","Hold, Please","Press the pause button.",()=>S.hp>=1,NW);
 A("Little things","lurk1","Out Of Office","Turn on Lurk Mode.",()=>S.lk>=1,NW);
-const CD = () => S.cds || {k:0,f:0,l:0,fc:0,fr:0,p:0};
+const CD = () => S.cds || {k:0,f:0,l:0,fc:0,fr:0,p:0,tr:0};
 A("Cards","cpk1","First Pull","Open your first BAC card pack.",()=>CD().p>=1,NW);
 A("Cards","cpk10","Pack Rat","Open 10 BAC card packs.",()=>CD().p>=10,NW);
 A("Cards","cpk50","Pack Mule","Open 50 BAC card packs.",()=>CD().p>=50,NW);
@@ -244,6 +244,8 @@ A("Cards","cfo10","Holo Collector","Collect 10 different foil BAC cards.",()=>CD
 A("Cards","cset1","Full Roster","Collect all four tiers of one caller.",()=>CD().fc>=1,NW);
 A("Cards","cset10","Casting Call","Complete the card set of 10 callers.",()=>CD().fc>=10,NW);
 A("Cards","crar1","All Of A Kind","Collect every caller in one rarity.",()=>CD().fr>=1,NW);
+A("Cards","ctr1","Fair Trade","Complete a BAC card trade with a friend.",()=>CD().tr>=1,NW);
+A("Cards","ctr10","Deal Maker","Complete 10 BAC card trades.",()=>CD().tr>=10,NW);
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
 let achKey = "", achOld = 0, achNew = 0;
 function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; a && a.nw ? achNew++ : achOld++; }); }
