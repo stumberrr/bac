@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:52, v:"0.52", date:"Dec 13, 2026", title:"Mayor history", items:[
+  "📜 The Mayor screen now has a “Mayor history” button: who was mayor on each past day, how many votes they won with, and who has been mayor the most.",
+  "🏛️ Every candidate now shows whether they have been mayor before and how many times."
+ ]},
  {n:51, v:"0.51", date:"Dec 13, 2026", title:"Offer a draw in friend games", items:[
   "🤝 You can now offer a draw in any friend game, Tic-Tac-Teleport included. Your friend gets Accept and Decline buttons, and just making a move counts as a no. You can offer up to 3 times per game (suggested by BrandonMP611)."
  ]},

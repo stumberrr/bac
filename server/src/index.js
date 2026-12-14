@@ -649,6 +649,21 @@ async function mayorState(env, today) {   // who is mayor right now, and is Timr
   }
   return { st, m, rigged, impeached, term, dayNo };
 }
+async function mayorTerms(env) {   // how many elections each candidate has won so far ("tim" included)
+  const { results } = await env.DB.prepare("SELECT info FROM mayor_days WHERE info IS NOT NULL").all(), t = {};
+  for (const r of results) { try { const w = JSON.parse(r.info).win; t[w] = (t[w] || 0) + 1; } catch (e) {} }
+  return t;
+}
+async function mayorHistory(req, env) {   // the last 40 days, newest first. Today is left out, so a running Timrek term never gives away how long it will last
+  const today = nyDay(); await mayorFill(env, today);
+  const { results } = await env.DB.prepare("SELECT day, mayor, info FROM mayor_days WHERE day < ? ORDER BY day DESC LIMIT 40").bind(today).all();
+  const done = new Set((await env.DB.prepare("SELECT done FROM impeach WHERE done IS NOT NULL").all()).results.map(r => r.done)), days = [];
+  for (const r of results) {
+    const i = r.info ? JSON.parse(r.info) : null, e = i ? { win: i.win === "tim" ? "tim" : Number(i.win), votes: i.tally ? Object.values(i.tally).reduce((a, c) => a + c, 0) : 0, mine: null, top: i.tally ? i.tally[i.win] || 0 : 0 } : null;
+    days.push({ day: r.day, mayor: !r.mayor ? null : r.mayor === "tim" ? "tim" : Number(r.mayor), impeached: done.has(r.day) || undefined, won: e ? { by: e.win, votes: e.top, of: e.votes } : undefined });
+  }
+  return json(req, env, { days, terms: await mayorTerms(env) });
+}
 async function mayorView(req, env, user) {
   const today = nyDay(), z = await mayorState(env, today), m = z.m;
   const out = {   // (how long Timrek stays is never sent to the page)
@@ -662,9 +677,11 @@ async function mayorView(req, env, user) {
       const h = await env.DB.prepare("SELECT hits FROM impeach WHERE term = ?").bind(z.term).first(), u = user ? await env.DB.prepare("SELECT n FROM impeach_user WHERE term = ? AND user_id = ? AND day = ?").bind(z.term, user.id, today).first() : null;
       out.imp = { hits: h ? h.hits : 0, target: IMP_TARGET, left: user ? Math.max(0, IMP_PER_DAY - (u ? u.n : 0)) : null, perDay: IMP_PER_DAY };
     }
+    out.terms = await mayorTerms(env);
   } else {
     const cands = mayorCands(today, z.impeached), mine = user ? await env.DB.prepare("SELECT cand FROM mayor_votes WHERE day = ? AND user_id = ?").bind(today, user.id).first() : null;
     out.election = { cands: cands.map(c => c === "tim" ? "tim" : Number(c)), tally: await mayorTally(env, today, cands), mine: mine ? (mine.cand === "tim" ? "tim" : Number(mine.cand)) : null };
+    out.terms = await mayorTerms(env);
   }
   return json(req, env, out);
 }
@@ -1205,6 +1222,7 @@ export default {
       if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
+      if (path === "/mayor/history" && m === "GET") return mayorHistory(req, env);
       if (path === "/mayor" && m === "GET") return mayorView(req, env, await authUser(req, env).catch(() => null));
       if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
       if (path === "/achwho" && m === "GET") return achWho(req, env, ctx, url);

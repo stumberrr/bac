@@ -446,3 +446,6 @@ html.grey{filter:grayscale(1)}
 .frp #frx{min-width:48px;min-height:40px;font-size:18px}
 .mimp{padding:10px;border:1px dashed #777;border-radius:10px;margin:8px 0}.mimp.done{border-color:#3ddc97}
 .mvote2{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:.85em}
+.frdraw{padding:8px;border:1px solid var(--pri);border-radius:10px}
+.mh{display:flex;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid #8883;font-size:.85em}.mh span{opacity:.6;min-width:5.5em}.mh b{flex:1;display:flex;align-items:center;gap:6px}.mh small{opacity:.7;text-align:right!important}
+.mterm{opacity:.7}

@@ -42,6 +42,7 @@ document.body.appendChild(box);
 $("mayorx").onclick = () => box.classList.remove("show");
 box.addEventListener("click", e => { if (e.target === box) box.classList.remove("show"); });
 const hm = ms => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + "h " + m + "m" : Math.max(1, m) + "m"; };
+const termTxt = id => { const n = (st && st.terms && st.terms[id]) || 0; return n ? "🏛️ Mayor " + n + (n === 1 ? " time" : " times") + " before" : "Never been mayor"; };
 const perkHtml = (id, ballot) => `<ul class="mperks">${lines(id, ballot).map(t => `<li>${t}</li>`).join("")}</ul>`;
 function draw() {
   const b = $("mayorbody"); if (!st || !st.day) { b.innerHTML = '<p class="small">Couldn’t reach the server. Try again in a bit.</p>'; return; }
@@ -58,13 +59,32 @@ function draw() {
     const tot = Math.max(1, Object.values(e.tally).reduce((a, c) => a + c, 0));
     h += `<h3 class="ah">Vote for tomorrow’s mayor <small>closes in ${hm(left)}</small></h3>` + (tok ? "" : `<p class="small">Log in to vote. Everyone gets the mayor’s perks, logged in or not.</p>`);
     h += e.cands.map(id => { const n = e.tally[id] || 0, mine = e.mine === id;
-      return `<div class="mcand ${mine ? "mine" : ""} ${id === "tim" ? "tyr" : ""}">${face(id, 40)}<div><b>${nameOf(id, 1)}</b> <em>${id === "tim" ? "Trust Me" : MAYORS[id].title}</em>${perkHtml(id, 1)}<div class="mbar"><i style="width:${Math.round(n / tot * 100)}%"></i></div></div><div class="mvote"><span>${n} vote${n === 1 ? "" : "s"}</span><button data-v="${id}" ${tok ? "" : "disabled"}>${mine ? "✔ Voted" : "Vote"}</button></div></div>`; }).join("");
+      return `<div class="mcand ${mine ? "mine" : ""} ${id === "tim" ? "tyr" : ""}">${face(id, 40)}<div><b>${nameOf(id, 1)}</b> <em>${id === "tim" ? "Trust Me" : MAYORS[id].title}</em><br><small class="mterm">${termTxt(id)}</small>${perkHtml(id, 1)}<div class="mbar"><i style="width:${Math.round(n / tot * 100)}%"></i></div></div><div class="mvote"><span>${n} vote${n === 1 ? "" : "s"}</span><button data-v="${id}" ${tok ? "" : "disabled"}>${mine ? "✔ Voted" : "Vote"}</button></div></div>`; }).join("");
     if (e.rigged) h += `<p class="small">Five candidates, one name. What a coincidence.</p>`;
   }
   if (st.prev) h += `<p class="small">Last election (${st.prev.day}): ${nameOf(st.prev.win)} won.</p>`;
+  h += `<div class="mrow"><button id="mayorh">📜 Mayor history</button></div><div id="mayorhist"></div>`;
   b.innerHTML = h;
 }
+async function history() {
+  const z = $("mayorhist"); if (!z) return; z.innerHTML = '<p class="small">Loading…</p>';
+  try {
+    const j = await web("/mayor/history"), rows = []; let tim = null;
+    const flush = () => { if (tim) { rows.push(`<div class="mh tyr"><span>${tim.a === tim.b ? tim.a : tim.b + " – " + tim.a}</span><b>🎩 Timrek the Terrible</b><small>${tim.n} day${tim.n === 1 ? "" : "s"} in office</small></div>`); tim = null; } };
+    for (const d of j.days) {   // newest first
+      if (d.mayor === "tim" && !d.impeached) { if (tim) { tim.b = d.day; tim.n++; } else tim = { a: d.day, b: d.day, n: 1 }; continue; }
+      flush();
+      if (d.impeached) { rows.push(`<div class="mh tyr"><span>${d.day}</span><b>🎩 Timrek was impeached</b><small>no mayor for the rest of the day</small></div>`); continue; }
+      if (d.mayor === null) continue;
+      rows.push(`<div class="mh"><span>${d.day}</span><b>${face(d.mayor, 22)} ${nameOf(d.mayor)}</b><small>${d.won ? "won with " + d.won.votes + " of " + d.won.of + " vote" + (d.won.of === 1 ? "" : "s") : ""}</small></div>`);
+    }
+    flush();
+    const top = Object.entries(j.terms).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => nameOf(id === "tim" ? "tim" : Number(id)) + " ×" + n).join(" · ");
+    z.innerHTML = (top ? `<p class="small">Most terms: ${top}</p>` : "") + (rows.join("") || '<p class="small">No past mayors yet. The first one takes office at midnight.</p>');
+  } catch (e) { z.innerHTML = '<p class="small">Couldn’t load the history.</p>'; }
+}
 $("mayorbody").addEventListener("click", async ev => {
+  if (ev.target.closest("#mayorh")) { history(); return; }
   const im = ev.target.closest("[data-imp]");
   if (im) {
     if (busy || im.disabled) return;
