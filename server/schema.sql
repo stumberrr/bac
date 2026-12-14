@@ -106,3 +106,7 @@ CREATE TABLE IF NOT EXISTS mayor_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 -- impeachment of a rigged mayor: signatures (won fights) per term, and per player and day (limits how many count)
 CREATE TABLE IF NOT EXISTS impeach (term TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, done TEXT);
 CREATE TABLE IF NOT EXISTS impeach_user (term TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (term, user_id, day));
+-- BAC cards: what each player owns (card = "<caller>-<tier>", foil 0/1), their token wallet, and which achievements already paid tokens
+CREATE TABLE IF NOT EXISTS cards (user_id TEXT NOT NULL, card TEXT NOT NULL, foil INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, card, foil));
+CREATE TABLE IF NOT EXISTS cardw (user_id TEXT PRIMARY KEY, tokens INTEGER NOT NULL DEFAULT 0, daily_day TEXT NOT NULL DEFAULT '', packs INTEGER NOT NULL DEFAULT 0, pity INTEGER NOT NULL DEFAULT 0, gday TEXT NOT NULL DEFAULT '', gtok INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS card_ach (user_id TEXT NOT NULL, ach TEXT NOT NULL, PRIMARY KEY (user_id, ach));

@@ -422,3 +422,4 @@ const TIMREK = {title:"Rigged Election", slogan:"The votes were counted. Twice."
   promises:["A free bagel for everyone*","The call will never drop**","Absolutely no rigging whatsoever","*terms apply  **until it does"],
   lines:["-10% to ALL income (taxes)","Connection drains 10% faster (budget cuts)","Golden bagels appear 25% less often (confiscated)","Timrek has 15% more health (re-election fund)","Everything is… grey (mandatory)"]};
 let MAYOR_FX = {};   // the perks of today's mayor (set by js/mayor.js); fx() adds them to the Legacy tree
+let CARD_GL = 0;   // small income bonus from the BAC card collection (js/cards.js); added to fx("gl")

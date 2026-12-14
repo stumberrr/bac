@@ -87,7 +87,7 @@ function recompute(){                                   // call after buying any
   TIER = CALLERS.map((c,i)=>S.up.filter(x=>x.startsWith("b"+i+"_")).length);
   CLICKUPS = S.up.filter(x=>x[0]==="c").length; TIMEUPS = S.up.filter(x=>x[0]==="t").length;
 }
-const fx = k => (FX[k] || 0) + (MAYOR_FX[k] || 0);                             // total Legacy-tree bonus for an effect key
+const fx = k => (FX[k] || 0) + (MAYOR_FX[k] || 0) + (k === "gl" ? CARD_GL : 0);                             // total Legacy-tree bonus for an effect key
 /* ---------- device settings (kept on this device, not in the save) ----------
    pauseHidden: freeze the game while the tab/window is in the background (on for everyone by default)
    cc: subtitles on the reels (off by default)   lurk: Lurk Mode (see tick())   Their screen is js/settings.js */
@@ -230,6 +230,20 @@ A("Story","reel1","Roll Tape","Unlock your first video reel.",()=>S.st>=2,NB);
 A("Story","reel5","High Five","Unlock 5 video reels.",()=>S.st>=6,NB);
 A("Little things","holdp","Hold, Please","Press the pause button.",()=>S.hp>=1,NW);
 A("Little things","lurk1","Out Of Office","Turn on Lurk Mode.",()=>S.lk>=1,NW);
+const CD = () => S.cds || {k:0,f:0,l:0,fc:0,fr:0,p:0};
+A("Cards","cpk1","First Pull","Open your first BAC card pack.",()=>CD().p>=1,NW);
+A("Cards","cpk10","Pack Rat","Open 10 BAC card packs.",()=>CD().p>=10,NW);
+A("Cards","cpk50","Pack Mule","Open 50 BAC card packs.",()=>CD().p>=50,NW);
+A("Cards","cc10","Starter Deck","Collect 10 different BAC cards.",()=>CD().k>=10,NW);
+A("Cards","cc26","Quarter Binder","Collect 26 different BAC cards.",()=>CD().k>=26,NW);
+A("Cards","cc52","Half The Binder","Collect 52 different BAC cards.",()=>CD().k>=52,NW);
+A("Cards","cc104","Full Binder","Collect every BAC card.",()=>CD().k>=104,NW);
+A("Cards","clg1","Hold The Line","Pull a Legendary BAC card.",()=>CD().l>=1,NW);
+A("Cards","cfo1","Shiny!","Pull a foil BAC card.",()=>CD().f>=1,NW);
+A("Cards","cfo10","Holo Collector","Collect 10 different foil BAC cards.",()=>CD().f>=10,NW);
+A("Cards","cset1","Full Roster","Collect all four tiers of one caller.",()=>CD().fc>=1,NW);
+A("Cards","cset10","Casting Call","Complete the card set of 10 callers.",()=>CD().fc>=10,NW);
+A("Cards","crar1","All Of A Kind","Collect every caller in one rarity.",()=>CD().fr>=1,NW);
 /* Income from achievements: the original ones stay +1% each so nobody loses income; the ones from the achievements update give ACH_NEW_BONUS each. */
 let achKey = "", achOld = 0, achNew = 0;
 function achBoost(){ const k = S.ach.length + "|" + S.ach[S.ach.length-1]; if (k !== achKey) { achKey = k; achOld = achNew = 0; S.ach.forEach(id => { const a = ACHID[id]; a && a.nw ? achNew++ : achOld++; }); }

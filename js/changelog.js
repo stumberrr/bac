@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:53, v:"0.53", date:"Dec 13, 2026", title:"BAC Cards", items:[
+  "🃏 BAC Cards! Every caller now has a collectable card in 4 rarities (Common, Rare, Epic, Legendary) and any card can drop as a shiny ✦ foil. Open “Cards” in the ⋯ menu. You need to be logged in, because your collection lives on your account.",
+  "🎁 Everyone gets a free pack every day (New York time) plus a starter gift. Cards have nothing to do with commitment, so new players and veterans collect at the same speed. You also earn 🎟️ tokens for achievements and for finished friend games, and tokens buy more packs.",
+  "🏅 Collect sets (all of one caller, all of one rarity, the whole binder) for small permanent income bonuses, new Cards achievements, and a Cards leaderboard. Trading and wagers are coming in the next updates (suggested by BrandonMP611)."
+ ]},
  {n:52, v:"0.52", date:"Dec 13, 2026", title:"Mayor history", items:[
   "📜 The Mayor screen now has a “Mayor history” button: who was mayor on each past day, how many votes they won with, and who has been mayor the most.",
   "🏛️ Every candidate now shows whether they have been mayor before and how many times."

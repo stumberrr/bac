@@ -89,6 +89,9 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS fgames (id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, p0 TEXT NOT NULL, p1 TEXT NOT NULL, state TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created INTEGER NOT NULL, moved INTEGER NOT NULL, note TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_votes (day TEXT NOT NULL, user_id TEXT NOT NULL, cand TEXT NOT NULL, PRIMARY KEY (day, user_id))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_days (day TEXT PRIMARY KEY, mayor TEXT NOT NULL DEFAULT '', last TEXT, info TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS cards (user_id TEXT NOT NULL, card TEXT NOT NULL, foil INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, card, foil))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS cardw (user_id TEXT PRIMARY KEY, tokens INTEGER NOT NULL DEFAULT 0, daily_day TEXT NOT NULL DEFAULT '', packs INTEGER NOT NULL DEFAULT 0, pity INTEGER NOT NULL DEFAULT 0, gday TEXT NOT NULL DEFAULT '', gtok INTEGER NOT NULL DEFAULT 0)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS card_ach (user_id TEXT NOT NULL, ach TEXT NOT NULL, PRIMARY KEY (user_id, ach))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS impeach (term TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, done TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS impeach_user (term TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (term, user_id, day))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS mayor_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
@@ -704,6 +707,89 @@ async function mayorImpeach(req, env, user) {   // one won impeachment fight = o
   if (h.hits >= IMP_TARGET) await env.DB.prepare("UPDATE impeach SET done = ? WHERE term = ? AND done IS NULL").bind(today, z.term).run();
   return mayorView(req, env, user);
 }
+/* ---------- BAC CARDS ----------
+   Every caller has a card in 4 tiers (0 Common, 1 Rare, 2 Epic, 3 Legendary) and every card can also drop as a FOIL. A card is "<caller index>-<tier>", e.g. "12-2".
+   Cards have nothing to do with commitment, so a new player and a veteran earn them at the same speed: a free pack every New York day, a starter gift, tokens for achievements
+   (small, once each) and tokens for finished friend games (small, capped per day). Packs are opened HERE so the odds can't be edited in the browser.
+   Keep CARD_CALLERS equal to the number of callers in js/config.js and the odds/prices equal to what js/cards.js says. */
+const CARD_CALLERS = 26, PACK_SIZE = 5, PACK_COST = 100, CARD_START = 300;
+const TIER_W = [620, 260, 90, 30];        // drop weights per 1000 for Common / Rare / Epic / Legendary
+const FOIL_ODDS = 12, PITY_PACKS = 30;    // 1 card in 12 is foil. A Legendary is guaranteed within 30 packs.
+const TIER_PTS = [1, 3, 8, 20], RECYCLE = [2, 8, 25, 80], ACH_TOK = 5, ACH_TOK_MAX = 100, GAME_TOK = 5, GAME_TOK_DAY = 20;
+const rndInt = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+const pickTier = (from = 0) => { let tot = 0; for (let i = from; i < 4; i++) tot += TIER_W[i]; let r = rndInt(tot); for (let i = from; i < 4; i++) { if (r < TIER_W[i]) return i; r -= TIER_W[i]; } return from; };
+async function cardWallet(env, uid) {
+  await env.DB.prepare("INSERT OR IGNORE INTO cardw (user_id, tokens) VALUES (?, ?)").bind(uid, CARD_START).run();
+  return env.DB.prepare("SELECT * FROM cardw WHERE user_id = ?").bind(uid).first();
+}
+async function cardsOwned(env, uid) { return (await env.DB.prepare("SELECT card, foil, n FROM cards WHERE user_id = ? AND n > 0").bind(uid).all()).results; }
+async function openPack(env, uid, w) {   // returns the cards that came out; w = the wallet row (for the legendary guarantee)
+  const have = new Map((await cardsOwned(env, uid)).map(r => [r.card + "|" + r.foil, r.n])), out = [];
+  let pity = w.pity + 1; const want = pity >= PITY_PACKS ? rndInt(PACK_SIZE) : -1;
+  for (let k = 0; k < PACK_SIZE; k++) {
+    let t = k === want ? 3 : pickTier(); if (k === PACK_SIZE - 1 && !out.some(c => c.t >= 1) && t < 1) t = pickTier(1);   // every pack holds at least one Rare or better
+    const i = rndInt(CARD_CALLERS), foil = rndInt(FOIL_ODDS) === 0 ? 1 : 0, id = i + "-" + t, key = id + "|" + foil;
+    out.push({ c: id, f: foil, t, isNew: !have.has(key) }); have.set(key, (have.get(key) || 0) + 1);
+    if (t === 3) pity = 0;
+  }
+  for (const c of out) await env.DB.prepare("INSERT INTO cards (user_id, card, foil, n) VALUES (?, ?, ?, 1) ON CONFLICT (user_id, card, foil) DO UPDATE SET n = n + 1").bind(uid, c.c, c.f).run();
+  await env.DB.prepare("UPDATE cardw SET packs = packs + 1, pity = ? WHERE user_id = ?").bind(pity, uid).run();
+  return out.map(c => ({ c: c.c, f: c.f, new: c.isNew }));
+}
+async function cardsView(req, env, user, extra) {
+  const w = await cardWallet(env, user.id), today = nyDay(), cards = await cardsOwned(env, user.id);
+  return json(req, env, Object.assign({ tokens: w.tokens, packs: w.packs, pity: w.pity, dailyReady: w.daily_day !== today, next: secsToNyMidnight(), cards: cards.map(r => ({ c: r.card, f: r.foil, n: r.n })), gameTok: w.gday === today ? w.gtok : 0 }, extra || {}));
+}
+async function cardsDaily(req, env, user) {
+  const w = await cardWallet(env, user.id), today = nyDay();
+  const r = await env.DB.prepare("UPDATE cardw SET daily_day = ? WHERE user_id = ? AND daily_day != ?").bind(today, user.id, today).run();
+  if (!(r.meta && r.meta.changes)) return fail(req, env, 409, "You already opened today’s free pack.");
+  return cardsView(req, env, user, { opened: await openPack(env, user.id, w) });
+}
+async function cardsBuy(req, env, user) {
+  const b = await req.json().catch(() => ({})), n = Math.max(1, Math.min(5, Math.floor(Number(b.n) || 1)));
+  const w = await cardWallet(env, user.id), r = await env.DB.prepare("UPDATE cardw SET tokens = tokens - ? WHERE user_id = ? AND tokens >= ?").bind(n * PACK_COST, user.id, n * PACK_COST).run();
+  if (!(r.meta && r.meta.changes)) return fail(req, env, 400, "Not enough tokens. A pack costs " + PACK_COST + ".");
+  const opened = []; let cur = w;
+  for (let i = 0; i < n; i++) { opened.push(...await openPack(env, user.id, cur)); cur = await env.DB.prepare("SELECT * FROM cardw WHERE user_id = ?").bind(user.id).first(); }
+  return cardsView(req, env, user, { opened });
+}
+async function cardsAchs(req, env, user) {   // tokens for achievements: ACH_TOK each, once per achievement, for at most ACH_TOK_MAX of them in total
+  const b = await req.json().catch(() => ({})), ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String).filter(x => /^[A-Za-z0-9_]{1,40}$/.test(x)))].slice(0, 600);
+  await cardWallet(env, user.id);
+  const have = (await env.DB.prepare("SELECT COUNT(*) AS n FROM card_ach WHERE user_id = ?").bind(user.id).first()).n; let room = ACH_TOK_MAX - have, got = 0;
+  for (const id of ids) {
+    if (room <= 0) break;
+    const r = await env.DB.prepare("INSERT OR IGNORE INTO card_ach (user_id, ach) VALUES (?, ?)").bind(user.id, id).run();
+    if (r.meta && r.meta.changes) { got++; room--; }
+  }
+  if (got) await env.DB.prepare("UPDATE cardw SET tokens = tokens + ? WHERE user_id = ?").bind(got * ACH_TOK, user.id).run();
+  return cardsView(req, env, user, { gained: got * ACH_TOK });
+}
+async function cardsRecycle(req, env, user) {   // turn a spare copy (you always keep one) into tokens
+  const b = await req.json().catch(() => ({})), c = String(b.card), f = b.foil ? 1 : 0, m = /^(\d+)-([0-3])$/.exec(c);
+  if (!m || Number(m[1]) >= CARD_CALLERS) return fail(req, env, 400, "Bad card.");
+  await cardWallet(env, user.id);
+  const r = await env.DB.prepare("UPDATE cards SET n = n - 1 WHERE user_id = ? AND card = ? AND foil = ? AND n > 1").bind(user.id, c, f).run();
+  if (!(r.meta && r.meta.changes)) return fail(req, env, 400, "You need a spare copy to recycle.");
+  const v = RECYCLE[Number(m[2])] * (f ? 3 : 1);
+  await env.DB.prepare("UPDATE cardw SET tokens = tokens + ? WHERE user_id = ?").bind(v, user.id).run();
+  return cardsView(req, env, user, { gained: v });
+}
+async function cardGameTokens(env, uid) {   // +GAME_TOK for a finished friend game, at most GAME_TOK_DAY a day
+  const today = nyDay(); await cardWallet(env, uid);
+  await env.DB.prepare("UPDATE cardw SET tokens = tokens + ?, gtok = CASE WHEN gday = ? THEN gtok + ? ELSE ? END, gday = ? WHERE user_id = ? AND (gday != ? OR gtok + ? <= ?)").bind(GAME_TOK, today, GAME_TOK, GAME_TOK, today, uid, today, GAME_TOK, GAME_TOK_DAY).run();
+}
+let cardBoardMemo = null;
+async function cardsBoard(req, env, url) {
+  if (!cardBoardMemo || Date.now() - cardBoardMemo.t > 60e3) {
+    const rows = (await env.DB.prepare(
+      `SELECT u.id, u.name, u.avatar, u.discord_name AS d, SUM(c.pts) AS v, COUNT(*) AS k FROM (SELECT user_id, (CASE substr(card, instr(card, '-') + 1) WHEN '0' THEN 1 WHEN '1' THEN 3 WHEN '2' THEN 8 ELSE 20 END) * (1 + foil) AS pts FROM cards WHERE n > 0) c
+       JOIN users u ON u.id = c.user_id WHERE u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL) GROUP BY u.id ORDER BY v DESC, k DESC LIMIT 50`).all()).results;
+    cardBoardMemo = { t: Date.now(), rows: rows.map(r => ({ ...r, avatar: avUrl(url.origin, r.id, r.avatar) })) };
+  }
+  return json(req, env, { rows: cardBoardMemo.rows });
+}
 async function dailyGet(req, env, user) {
   const r = await env.DB.prepare("SELECT day, total FROM daily WHERE user_id = ?").bind(user.id).first(), today = nyDay();
   return json(req, env, { day: today, claimed: !!r && r.day === today, total: r ? r.total : 0, next: secsToNyMidnight() });
@@ -1128,6 +1214,7 @@ function gameOut(g, uid, who, origin) {
 async function finishRecord(env, g, res) {   // res: 0 / 1 (player index) or "d"
   const [a, b] = pairKey(g.p0, g.p1), col = res === "d" ? "dr" : (res === 0 ? g.p0 : g.p1) === a ? "aw" : "bw";
   await env.DB.prepare(`INSERT INTO frecord (a, b, game, ${col}) VALUES (?, ?, ?, 1) ON CONFLICT(a, b, game) DO UPDATE SET ${col} = ${col} + 1`).bind(a, b, g.game).run();
+  if (g.rev >= 4) { await cardGameTokens(env, g.p0); await cardGameTokens(env, g.p1); }   // card tokens for a real game (not an instant resign)
 }
 async function gamesList(req, env, url, user) {
   const now = Date.now();
@@ -1222,6 +1309,7 @@ export default {
       if (path === "/auth/google/callback" && m === "GET") return handleCallback(req, env, url, "google");
       if (path === "/leaderboard" && m === "GET") return leaderboard(req, env, url, ctx);
       if (path === "/arcade" && m === "GET") return arcadeTop(req, env, url);
+      if (path === "/cards/board" && m === "GET") return cardsBoard(req, env, url);
       if (path === "/mayor/history" && m === "GET") return mayorHistory(req, env);
       if (path === "/mayor" && m === "GET") return mayorView(req, env, await authUser(req, env).catch(() => null));
       if (path === "/achstats" && m === "GET") return achStats(req, env, ctx);
@@ -1238,6 +1326,11 @@ export default {
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
       if (path === "/mayor/vote" && m === "POST") return mayorVote(req, env, user);
       if (path === "/mayor/impeach" && m === "POST") return mayorImpeach(req, env, user);
+      if (path === "/cards" && m === "GET") return cardsView(req, env, user);
+      if (path === "/cards/daily" && m === "POST") return cardsDaily(req, env, user);
+      if (path === "/cards/buy" && m === "POST") return cardsBuy(req, env, user);
+      if (path === "/cards/achs" && m === "POST") return cardsAchs(req, env, user);
+      if (path === "/cards/recycle" && m === "POST") return cardsRecycle(req, env, user);
       if (path === "/daily" && m === "GET") return dailyGet(req, env, user);
       if (path === "/daily" && m === "POST") return dailyClaim(req, env, user);
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);

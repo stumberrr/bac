@@ -1,0 +1,146 @@
+/* ==========================================================================
+   cards.js  |  BAC CARDS
+   Every caller has a card in 4 tiers (Common, Rare, Epic, Legendary), and any card can drop as a shiny FOIL. Packs are opened on the server (server/src/index.js, "BAC CARDS"),
+   which keeps the odds, the token wallet and the collection. Cards are separate from commitment: everyone earns the same free pack a day, so new players and veterans
+   collect at the same speed. Completing sets gives a SMALL income bonus (at most about +6.6%), worked out here from the collection (CARD_GL, read by fx("gl")).
+   A card is "<caller index>-<tier>" (for example "12-2"). Prices and odds below are only TEXT: the server decides.
+   ========================================================================== */
+(() => {
+const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, "");
+if (!API) return;
+const NC = CALLERS.length, TIERS = [
+  { n: "Common", pts: 1, odds: "62%", rec: 2 }, { n: "Rare", pts: 3, odds: "26%", rec: 8 }, { n: "Epic", pts: 8, odds: "9%", rec: 25 }, { n: "Legendary", pts: 20, odds: "3%", rec: 80 }];
+const PACK_COST = 100;
+const tok = () => { try { return localStorage.getItem("bac-token"); } catch (e) { return null; } };
+const web = async (path, body) => {
+  const t = tok(), h = { "Content-Type": "application/json" }; if (t) h.Authorization = "Bearer " + t;
+  const r = await fetch(API + path, body === undefined ? { headers: h } : { method: "POST", headers: h, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Error " + r.status); return j;
+};
+let D = null, tab = "packs", fTier = -1, fFoil = false, sel = null, reveal = null, flipped = new Set(), msg = "", busy = false, sentAch = -1, boardRows = null;
+const key = (c, f) => c + "|" + (f ? 1 : 0);
+const own = () => { const m = new Map(); if (D) for (const r of D.cards) m.set(key(r.c, r.f), r.n); return m; };
+const has = (m, i, t) => (m.get(key(i + "-" + t, 0)) || 0) + (m.get(key(i + "-" + t, 1)) || 0) > 0;
+const stats = () => {   // what the collection adds up to
+  const m = own(); let k = 0, f = 0, l = 0, fc = 0, fr = 0; const per = [0, 0, 0, 0];
+  for (let i = 0; i < NC; i++) { let all = 0; for (let t = 0; t < 4; t++) { if (has(m, i, t)) { k++; all++; per[t]++; if (t === 3) l++; } if (m.get(key(i + "-" + t, 1))) f++; } if (all === 4) fc++; }
+  for (let t = 0; t < 4; t++) if (per[t] === NC) fr++;
+  const gl = k * .0001 + fc * .001 + fr * .005 + (k === NC * 4 ? .01 : 0);
+  return { k, f, l, fc, fr, per, gl, p: D ? D.packs : 0 };
+};
+function apply() {   // remember the totals in the save (for achievements and the income bonus, also offline) and update the bonus
+  if (D) { const s = stats(); S.cds = { k: s.k, f: s.f, l: s.l, fc: s.fc, fr: s.fr, p: s.p }; CARD_GL = s.gl; try { checkAch(); } catch (e) {} }
+  else if (S.cds) { const c = S.cds; CARD_GL = c.k * .0001 + c.fc * .001 + c.fr * .005 + (c.k >= NC * 4 ? .01 : 0); }
+  btn.querySelector(".lb").textContent = " Cards" + (D && D.dailyReady ? " 🎁" : "");
+}
+const esc2 = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const card = (i, t, o = {}) => `<div class="bc t${t}${o.f ? " foil" : ""}${o.lock ? " lock" : ""}${o.big ? " big" : ""}" ${o.lock && !o.pick ? "" : `data-card="${i}-${t}" data-f="${o.f ? 1 : 0}"`} style="--cc:${CALLERS[i].color}"><div class="bc-in">
+  <div class="bc-top"><b>${esc2(CALLERS[i].name)}</b><i>#${String(i + 1).padStart(2, "0")}</i></div>
+  <div class="bc-art"><span>${CALLERS[i].tag}</span><img src="img/callers/${CALLERS[i].img}.png" alt="" loading="lazy" onerror="this.remove()"></div>
+  <div class="bc-bot"><span>${TIERS[t].n}${o.f ? " ✦" : ""}</span>${o.n > 1 ? `<em>×${o.n}</em>` : ""}${o.isNew ? `<em class="new">NEW</em>` : ""}</div></div></div>`;
+const back = n => `<div class="bc back" data-flip="${n}"><div class="bc-in"><div class="bc-bk">BAC</div></div></div>`;
+const hm = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + "h " + m + "m" : Math.max(1, m) + "m"; };
+
+const btn = document.createElement("button"); btn.id = "cards-open"; btn.innerHTML = '<span class="ic">🃏</span><span class="lb"> Cards</span>';
+const ml = $("morelist"), mb = $("mayor-open"); ml.insertBefore(btn, mb ? mb.nextSibling : ml.firstChild);
+const box = document.createElement("div"); box.className = "modal"; box.id = "cardm"; box.style.zIndex = 171;
+box.innerHTML = '<div class="box cardb"><h2>🃏 BAC Cards</h2><div id="cardhd"></div><div class="cardtabs" id="cardtabs"></div><div id="cardbody"></div><div class="mrow"><button id="cardx">Close</button></div></div>';
+document.body.appendChild(box);
+$("cardx").onclick = () => box.classList.remove("show");
+box.addEventListener("click", e => { if (e.target === box) box.classList.remove("show"); });
+
+function head() {
+  const s = D ? stats() : null;
+  $("cardhd").innerHTML = D ? `<div class="cardwal"><span>🎟️ <b>${D.tokens}</b> tokens</span><span>📖 <b>${s.k}</b>/${NC * 4} cards · ✦ <b>${s.f}</b> foil</span><span>📈 +${(s.gl * 100).toFixed(1)}% income</span></div>` : "";
+  $("cardtabs").innerHTML = [["packs", "🎁 Packs"], ["col", "📖 Collection"], ["sets", "🏅 Sets"], ["board", "🏆 Board"]].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
+}
+function packsHTML() {
+  const w = D.pity;
+  let h = `<div class="cardbuy"><button class="big" data-do="daily" ${D.dailyReady ? "" : "disabled"}>${D.dailyReady ? "🎁 Open your free daily pack" : "🎁 Free pack opened. Next in " + hm(D.next)}</button>
+  <div class="mrow"><button data-do="buy" data-n="1" ${D.tokens >= PACK_COST ? "" : "disabled"}>Buy a pack · ${PACK_COST} 🎟️</button><button data-do="buy" data-n="5" ${D.tokens >= PACK_COST * 5 ? "" : "disabled"}>Buy 5 · ${PACK_COST * 5} 🎟️</button></div></div>`;
+  h += `<p class="small">A pack has 5 cards, always at least one Rare or better. Per card: ${TIERS.map(t => t.n + " " + t.odds).join(" · ")}. 1 card in 12 is a shiny ✦ foil. A Legendary is guaranteed within 30 packs <b>(${w}/30)</b>.</p>
+  <p class="small"><b>Getting tokens</b> (the same for everybody, commitment can’t buy them): a free pack every day · 5 🎟️ for each achievement (up to 100 of them) · 5 🎟️ for each finished friend game (up to 20 a day) · recycling spare cards.</p>`;
+  return h;
+}
+function revealHTML() {
+  const n = reveal.length, done = flipped.size === n;
+  return `<div class="bcgrid pack">${reveal.map((c, k) => { const [i, t] = c.c.split("-").map(Number); return flipped.has(k) ? card(i, t, { f: c.f, isNew: c.new, pick: 1 }) : back(k); }).join("")}</div>
+  <div class="mrow">${done ? `<button class="big" data-do="done">Done</button>` : `<button data-do="flipall">Reveal all</button>`}</div><p class="small">Tap a card to flip it.</p>`;
+}
+function colHTML() {
+  const m = own();
+  const chips = ["All", ...TIERS.map(t => t.n)].map((n, k) => `<button data-ft="${k - 1}" class="${fTier === k - 1 ? "on" : ""}">${n}</button>`).join("") + `<button data-foil="1" class="${fFoil ? "on" : ""}">✦ Foil</button>`;
+  let h = `<div class="cardchips">${chips}</div>`;
+  const slot = (i, t) => { const n = m.get(key(i + "-" + t, fFoil ? 1 : 0)) || 0; return n ? card(i, t, { f: fFoil, n }) : card(i, t, { lock: 1 }); };
+  if (fTier >= 0) h += `<div class="bcgrid">${CALLERS.map((c, i) => slot(i, fTier)).join("")}</div>`;
+  else h += CALLERS.map((c, i) => `<div class="bcrow"><div class="bcname">${esc2(c.name)}</div><div class="bcgrid four">${[0, 1, 2, 3].map(t => slot(i, t)).join("")}</div></div>`).join("");
+  return h;
+}
+function setsHTML() {
+  const s = stats(), m = own(), bar = (a, b) => `<div class="mbar"><i style="width:${Math.round(a / b * 100)}%"></i></div>`;
+  let h = `<p class="small">Sets give small permanent income bonuses: +0.01% per card, +0.1% per complete caller, +0.5% per complete rarity and +1% for the whole collection. Foils count as the same card.</p>
+  <div class="bcset"><b>Whole collection</b> <span>${s.k} / ${NC * 4}</span>${bar(s.k, NC * 4)}</div>
+  <h3 class="ah">Rarities <small>${s.fr}/4 complete</small></h3>${TIERS.map((t, k) => `<div class="bcset"><b>${t.n}</b> <span>${s.per[k]} / ${NC}</span>${bar(s.per[k], NC)}</div>`).join("")}
+  <h3 class="ah">Callers <small>${s.fc}/${NC} complete</small></h3>`;
+  h += CALLERS.map((c, i) => { const n = [0, 1, 2, 3].filter(t => has(m, i, t)).length; return `<div class="bcset sm ${n === 4 ? "done" : ""}"><b>${esc2(c.name)}</b> <span>${[0, 1, 2, 3].map(t => has(m, i, t) ? "●" : "○").join(" ")}</span></div>`; }).join("");
+  return h;
+}
+function boardHTML() {
+  if (!boardRows) return '<p class="small">Loading…</p>';
+  return `<p class="small">Score: Common 1 · Rare 3 · Epic 8 · Legendary 20 points per different card, foils count double. Only players visible on the leaderboards are shown.</p>` +
+    (boardRows.length ? boardRows.map((r, k) => `<div class="mh"><span>#${k + 1}</span><b>${esc2(r.name)}</b><small>${r.v} pts · ${r.k} cards</small></div>`).join("") : '<p class="small">No collectors yet.</p>');
+}
+function previewHTML() {
+  const [i, t] = sel.c.split("-").map(Number), m = own(), n0 = m.get(key(sel.c, 0)) || 0, n1 = m.get(key(sel.c, 1)) || 0, n = sel.f ? n1 : n0, spare = n > 1, val = TIERS[t].rec * (sel.f ? 3 : 1);
+  const line = t >= 2 ? MAYORS[i].title : TIERS[t].n === "Rare" ? "Connected and clear" : "On hold";
+  return `<button data-do="closeprev">← Back</button><div class="bcbig">${card(i, t, { f: sel.f, big: 1, pick: 1, lock: !n })}</div>
+  <p class="small"><b>${esc2(CALLERS[i].name)}</b> · ${TIERS[t].n}${sel.f ? " ✦ foil" : ""} · “${esc2(line)}”<br>${esc2(CALLERS[i].desc)}</p>
+  <p class="small">You own: <b>${n0}</b> normal · <b>${n1}</b> foil</p>
+  ${spare ? `<button data-do="recycle">♻️ Recycle 1 spare copy · +${val} 🎟️</button>` : n ? '<p class="small">You keep your last copy of every card, so you can only recycle spares.</p>' : '<p class="small">You don’t own this one yet.</p>'}`;
+}
+function draw() {
+  head(); const b = $("cardbody");
+  if (!tok()) { b.innerHTML = '<p>🔒 Log in to collect BAC Cards. Your collection lives on your account, so it follows you everywhere.</p>'; return; }
+  if (!D) { b.innerHTML = '<p class="small">Loading…</p>'; return; }
+  let h = msg ? `<p class="small cardmsg">${esc2(msg)}</p>` : "";
+  if (reveal) h += revealHTML(); else if (sel) h += previewHTML();
+  else h += tab === "packs" ? packsHTML() : tab === "col" ? colHTML() : tab === "sets" ? setsHTML() : boardHTML();
+  b.innerHTML = h;
+}
+async function refresh(force) {
+  if (!tok()) { D = null; apply(); if (box.classList.contains("show")) draw(); return; }
+  try { D = await web("/cards"); } catch (e) { return; }
+  await sendAchs(); apply(); if (box.classList.contains("show")) draw();
+}
+async function sendAchs() {   // 5 tokens for each new achievement
+  if (!Array.isArray(S.ach) || S.ach.length === sentAch) return; sentAch = S.ach.length;
+  try { const r = await web("/cards/achs", { ids: S.ach.slice(0, 600) }); D = r; if (r.gained) toast("🎟️ +" + r.gained + " card tokens for your achievements!"); } catch (e) { sentAch = -1; }
+}
+async function act(path, body, openedMsg) {
+  if (busy) return; busy = true; msg = "";
+  try { const r = await web(path, body); D = r; if (r.opened) { reveal = r.opened; flipped = new Set(); msg = ""; } else if (r.gained) msg = "+" + r.gained + " 🎟️"; apply(); }
+  catch (e) { msg = e.message; }
+  busy = false; draw();
+}
+box.addEventListener("click", async ev => {
+  const t = ev.target.closest("[data-t]"); if (t) { tab = t.dataset.t; sel = null; if (tab === "board" && !boardRows) { draw(); try { boardRows = (await web("/cards/board")).rows; } catch (e) { boardRows = []; } } draw(); return; }
+  const fl = ev.target.closest("[data-flip]"); if (fl && reveal) { flipped.add(Number(fl.dataset.flip)); draw(); return; }
+  const ft = ev.target.closest("[data-ft]"); if (ft) { fTier = Number(ft.dataset.ft); draw(); return; }
+  if (ev.target.closest("[data-foil]")) { fFoil = !fFoil; draw(); return; }
+  const c = ev.target.closest("[data-card]"); if (c && !reveal && !sel) { sel = { c: c.dataset.card, f: c.dataset.f === "1" }; draw(); return; }
+  const d = ev.target.closest("[data-do]"); if (!d) return;
+  const a = d.dataset.do;
+  if (a === "daily") act("/cards/daily", {});
+  else if (a === "buy") act("/cards/buy", { n: Number(d.dataset.n) });
+  else if (a === "flipall") { reveal.forEach((_, k) => flipped.add(k)); draw(); }
+  else if (a === "done") { reveal = null; flipped = new Set(); draw(); }
+  else if (a === "closeprev") { sel = null; draw(); }
+  else if (a === "recycle") { await act("/cards/recycle", { card: sel.c, foil: sel.f ? 1 : 0 }); const m = own(); if ((m.get(key(sel.c, sel.f ? 1 : 0)) || 0) < 1) sel = null; draw(); }
+});
+btn.onclick = async () => { box.classList.add("show"); sel = null; reveal = null; msg = ""; boardRows = null; draw(); await refresh(); };
+apply();
+setTimeout(refresh, 2500);
+setInterval(() => { if (!document.hidden) refresh(); }, 10 * 60e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+addEventListener("bac-login", refresh);
+})();
