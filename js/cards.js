@@ -8,6 +8,7 @@
 (() => {
 const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, "");
 if (!API) return;
+const pmap = f => PROG.map(i => f(CALLERS[i], i));   // the callers in progression order (Foxc08 sits after EthanChannel)
 const NC = CALLERS.length, TIERS = [
   { n: "Common", pts: 1, odds: "62%", rec: 2 }, { n: "Rare", pts: 3, odds: "26%", rec: 8 }, { n: "Epic", pts: 8, odds: "9%", rec: 25 }, { n: "Legendary", pts: 20, odds: "3%", rec: 80 }];
 const PACK_COST = 100;
@@ -79,8 +80,8 @@ function colHTML() {
     return h + `<p class="small">${rows.length ? `${rows.reduce((a, r) => a + r.n - 1, 0)} spare cards${fTier >= 0 ? " (" + TIERS[fTier].n + ")" : ""}, worth ${val} 🎟️ if you recycled them all. Tap a card to recycle a spare, or use Trade to swap spares with friends.` : "No spares here. Duplicates show up once you pull the same card twice."}</p><div class="bcgrid">${rows.map(r => { const [i, t] = r.c.split("-").map(Number); return card(i, t, { f: r.f, n: r.n }); }).join("")}</div>`;
   }
   const slot = (i, t) => { const n = m.get(key(i + "-" + t, fFoil ? 1 : 0)) || 0; return n ? card(i, t, { f: fFoil, n }) : card(i, t, { lock: 1 }); };
-  if (fTier >= 0) h += `<div class="bcgrid">${CALLERS.map((c, i) => slot(i, fTier)).join("")}</div>`;
-  else h += CALLERS.map((c, i) => `<div class="bcrow"><div class="bcname">${esc2(c.name)}</div><div class="bcgrid four">${[0, 1, 2, 3].map(t => slot(i, t)).join("")}</div></div>`).join("");
+  if (fTier >= 0) h += `<div class="bcgrid">${pmap((c, i) => slot(i, fTier)).join("")}</div>`;
+  else h += pmap((c, i) => `<div class="bcrow"><div class="bcname">${esc2(c.name)}</div><div class="bcgrid four">${[0, 1, 2, 3].map(t => slot(i, t)).join("")}</div></div>`).join("");
   return h;
 }
 function setsHTML() {
@@ -89,7 +90,7 @@ function setsHTML() {
   <div class="bcset"><b>Whole collection</b> <span>${s.k} / ${NC * 4}</span>${bar(s.k, NC * 4)}</div>
   <h3 class="ah">Rarities <small>${s.fr}/4 complete</small></h3>${TIERS.map((t, k) => `<div class="bcset"><b>${t.n}</b> <span>${s.per[k]} / ${NC}</span>${bar(s.per[k], NC)}</div>`).join("")}
   <h3 class="ah">Callers <small>${s.fc}/${NC} complete</small></h3>`;
-  h += CALLERS.map((c, i) => { const n = [0, 1, 2, 3].filter(t => has(m, i, t)).length; return `<div class="bcset sm ${n === 4 ? "done" : ""}"><b>${esc2(c.name)}</b> <span>${[0, 1, 2, 3].map(t => has(m, i, t) ? "●" : "○").join(" ")}</span></div>`; }).join("");
+  h += pmap((c, i) => { const n = [0, 1, 2, 3].filter(t => has(m, i, t)).length; return `<div class="bcset sm ${n === 4 ? "done" : ""}"><b>${esc2(c.name)}</b> <span>${[0, 1, 2, 3].map(t => has(m, i, t) ? "●" : "○").join(" ")}</span></div>`; }).join("");
   return h;
 }
 const cnt0 = (l, c) => l.filter(x => x === c).length;
@@ -101,7 +102,7 @@ function viewHTML() {   // a friend's collection, with their spares marked
   const m = fown(vfr), nm = esc2(F.name), spN = F.cards.reduce((a, r) => a + Math.max(0, r.n - 1), 0), got = F.cards.filter(r => !r.f).length, gf = F.cards.filter(r => r.f).length;
   let h = `<button data-do="vback">← Back to Trade</button><h3 class="ah">${nm}’s cards</h3><p class="small">${got} / ${NC * 4} cards · ${gf} foil · <b>${spN}</b> spare${spN === 1 ? "" : "s"} they could trade</p>`;
   h += `<div class="cardchips">${TIERS.map((t, k) => `<button data-vt="${k}" class="${vt === k ? "on" : ""}">${t.n}</button>`).join("")}<button data-vfoil="1" class="${vf ? "on" : ""}">✦ Foil</button><button data-vsp="1" class="${vsp ? "on" : ""}">♻️ Spares only</button></div>`;
-  const list = CALLERS.map((c, i) => [i, m.get(key(i + "-" + vt, fo)) || 0]).filter(([, n]) => !vsp || n > 1);
+  const list = pmap((c, i) => [i, m.get(key(i + "-" + vt, fo)) || 0]).filter(([, n]) => !vsp || n > 1);
   return h + (list.length ? `<div class="bcgrid">${list.map(([i, n]) => card(i, vt, { f: vf, n, pick: 1, lock: n === 0, attr: `data-vc="1"` })).join("")}</div>` : `<p class="small">${nm} has no spare ${TIERS[vt].n}${vf ? " foil" : ""} cards.</p>`) + `<p class="small">The number on a card is how many they own. More than 1 means they have spares.</p>`;
 }
 async function loadFriend(id) {
@@ -125,7 +126,7 @@ function tradeHTML() {
   const gt = tr.t, wt = tr.mode === "up" ? gt + 1 : tr.mode === "down" ? gt - 1 : gt, gmax = tr.mode === "up" ? 3 : 1, wmax = tr.mode === "down" ? 3 : 1, fo = tr.f ? 1 : 0;
   const modes = [["same", "1 ⇄ 1 same rarity", true], ["up", "3 ⇄ 1 trade up", gt < 3], ["down", "1 ⇄ 3 trade down", gt > 0]];
   h += `<div class="cardchips">${modes.map(([k, l, ok]) => `<button data-trm="${k}" ${ok ? "" : "disabled"} class="${tr.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const cnt = (l, c) => l.filter(x => x === c).length, spares = []; for (let i = 0; i < NC; i++) { const n = (m.get(key(i + "-" + gt, fo)) || 0) - 1; if (n > 0) spares.push([i, n]); }
+  const cnt = (l, c) => l.filter(x => x === c).length, spares = []; for (const i of PROG) { const n = (m.get(key(i + "-" + gt, fo)) || 0) - 1; if (n > 0) spares.push([i, n]); }
   h += `<p class="small"><b>1.</b> Your spare ${TIERS[gt].n}${tr.f ? " foil" : ""} cards. You give ${gmax}: <b>${tr.giveL.length}/${gmax}</b> ${tr.giveL.length ? '<button data-trclr="g">clear</button>' : ""}</p>` + (spares.length ? `<div class="bcgrid">${spares.map(([i, n]) => card(i, gt, { f: tr.f, n: n + 1, pick: 1, attr: `data-tg="${i}"` }).replace('class="bc ', `class="bc ${cnt(tr.giveL, i + "-" + gt) ? "sel " : ""}`)).join("")}</div>` : '<p class="small">You have no spares in this rarity yet.</p>');
   if (tr.giveL.length === gmax) {
     const fm = fown(tr.friend), fname = tr.friend && FC[tr.friend] ? esc2(FC[tr.friend].name) : "your friend";
@@ -133,7 +134,7 @@ function tradeHTML() {
     if (!tr.friend) h += '<p class="small">Pick a friend first.</p>';
     else if (!FC[tr.friend]) h += '<p class="small">Loading their cards…</p>';
     else {
-      const av = CALLERS.map((c, i) => [i, (fm.get(key(i + "-" + wt, fo)) || 0) - 1]).filter(([i, sp]) => sp > 0 && !(tr.mode === "same" && tr.giveL[0] === i + "-" + gt));
+      const av = pmap((c, i) => [i, (fm.get(key(i + "-" + wt, fo)) || 0) - 1]).filter(([i, sp]) => sp > 0 && !(tr.mode === "same" && tr.giveL[0] === i + "-" + gt));
       h += av.length ? `<div class="bcgrid">${av.map(([i, sp]) => card(i, wt, { f: tr.f, n: sp + 1, pick: 1, attr: `data-tw="${i}"` }).replace('class="bc ', `class="bc ${cnt(tr.wantL, i + "-" + wt) ? "sel " : ""}`)).join("")}</div>` : `<p class="small">${fname} has no spare ${TIERS[wt].n}${tr.f ? " foil" : ""} cards to trade right now.</p>`;
     }
   }

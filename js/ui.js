@@ -362,6 +362,7 @@ function buffList() {
   const add = (key, icon, name, end, bad) => { const left = end - n; if (left <= 0) { delete BUFTOT[key]; return; } if (!(BUFTOT[key] >= left)) BUFTOT[key] = left; L.push({ key, icon, name, left, tot: BUFTOT[key], bad }); };
   add("fr", "⚡", "Frenzy ×" + (7 + fx("frz")), buffs.fr);
   add("cl", "🖱️", "Click frenzy ×777", buffs.cl);
+  add("ts", "⏩", "Time surge ×" + SURGE_X, buffs.ts);
   add("sp", "🥄", "Spoon ×3", buffs.sp);
   add("gm", "🎁", "Income boost ×" + (Math.round(buffs.gx * 100) / 100), buffs.gm);
   add("ivt", "📉", "Terms of service −25%", buffs.ivt, true);

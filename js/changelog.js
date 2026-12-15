@@ -5,8 +5,9 @@
    ========================================================================== */
 const CHANGELOG = [
  {n:59, v:"0.59", date:"Dec 14, 2026", title:"New caller: Foxc08", items:[
-  "🧊 Meet Foxc08, the pro Rubik's cuber! He joins the shop right after EthanChannel, filling the big price gap before Dan. He has his own upgrades, achievements, BAC cards (4 new cards, so the full binder is now 108) and a mayor perk (Speedcuber).",
-  "🗳️ Foxc08 can run for mayor starting with tomorrow's election."
+  "🧊 Meet Foxc08, the pro Rubik's cuber! He joins the shop right after EthanChannel, filling the big price gap before Dan, and he sits in the right order in achievements and cards too. He has his own upgrades, achievements, BAC cards (4 new cards, so the full binder is now 108) and a mayor perk (Speedcuber).",
+  "🗳️ Foxc08 can run for mayor starting with tomorrow's election.",
+  "⏩ Reworked the golden bagel's Time surge. It used to give a flat +6 call hours (under a minute of waiting). Now the call runs 8x faster for 20 seconds (about a day of call time, more with Frenzy Forever) and your connection steadies by 25. It shows up as a chip with a countdown like the other boosts."
  ]},
  {n:58, v:"0.58", date:"Dec 13, 2026", title:"Trade notifications", items:[
   "🔔 You now get a pop-up when a friend sends you a card trade, and when a friend accepts or declines one of yours. It shows up the next time the game checks (when you come back to the tab, or every few minutes)."

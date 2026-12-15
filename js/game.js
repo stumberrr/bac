@@ -78,7 +78,7 @@ const save = () => { if (blockSave) return; try { S.cv = CHANGELOG[0].n; } catch
 let stab = 100, ended = false, ev = null, boss = null, catchC = null, pickOpen = false, mgOpen = null;
 let bossCd = 0, nextEv = 45, nextGold = 100, nextWinter = 600 + Math.random()*1200, nextSfx = 70, frostAcc = 0;
 let lastAct = Date.now(), lastTick = Date.now(), lastSave = 0, botN = 0, cutOn = false;
-const buffs = {fr:0, cl:0, sp:0, gm:0, gx:1, ivt:0};                       // end-times of frenzy / click frenzy / spoon
+const buffs = {fr:0, cl:0, sp:0, gm:0, gx:1, ivt:0, ts:0};                       // end-times of frenzy / click frenzy / spoon
 
 /* ---------- 3. BONUSES & FORMULAS ---------- */
 let FX = {}, TIER = [], CLICKUPS = 0, TIMEUPS = 0;
@@ -94,7 +94,8 @@ const fx = k => (FX[k] || 0) + (MAYOR_FX[k] || 0) + (k === "gl" ? CARD_GL : 0); 
 const SET = (() => { const d = {pauseHidden:true, cc:false, lurk:false}; try { return Object.assign(d, JSON.parse(localStorage.getItem("bac-set")||"{}")); } catch(e) { return d; } })();
 const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET)); } catch(e){} };
 let paused = false;                                   // the Pause button
-const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd"));
+const SURGE_X = 8, SURGE_SECS = 20, SURGE_STAB = 25;   // Time surge (golden bagel): the call runs 8x faster for 20s (+ Legacy "frenzy time") and the connection steadies
+const speed = () => CALL_SPEED * (1 + .2*TIMEUPS) * (1 + fx("spd")) * (Date.now() < buffs.ts ? SURGE_X : 1);
 const glob = () => (1 + achBoost()) * (1 + (.02+fx("bossb"))*S.bossW) * (1 + (.01+fx("evw"))*S.evW) * (1 + fx("medb")*medalsTot()) * (1 + fx("nodeb")*Object.keys(S.tree).length) * (1 + GAME_WIN_BONUS*gCount()) * (1 + GAME_PLAT_BONUS*platTot()) * (1 + S.leg*(LEG_POINT_BONUS+fx("legb")))
   * PASSIVE_BOOST * (1 + CLICK_NODE_INCOME*fx("click")) * (1 + CLICK_HEADSET_INCOME)**CLICKUPS * (1 + fx("cps")) * (1 + fx("gl")) * (Date.now()<buffs.fr ? 7+fx("frz") : 1) * (Date.now()<buffs.sp ? 3 : 1) * (Date.now()<buffs.gm ? buffs.gx : 1) * (Date.now()<buffs.ivt ? .75 : 1) * (SET.lurk ? LURK_MULT : 1);
 const cps = () => S.own.reduce((a,n,i)=>a + n*CPS[i]*2**TIER[i], 0) * glob();
@@ -148,7 +149,7 @@ const L = (cat,key,title,ic,val,fmt,tiers) => { const ln = {cat,key,title,ic,val
   tiers.forEach(t => { const a = A(cat,t.id,t.name,t.d,()=>val()>=t.n,Object.assign({line:ln,n:t.n},t.o)); ln.tiers.push(a); }); return ln; };
 const days = d => d >= 10 ? Math.floor(d)+"d" : (Math.floor(d*10)/10)+"d", hrs = s => s >= 36000 ? Math.floor(s/3600)+"h" : (Math.floor(s/360)/10)+"h", mins = s => s >= 3600 ? hrs(s) : Math.floor(s/60)+"m";
 const NW = {nw:1};
-CALLERS.forEach((c,i)=>{ const ln = L("Callers","b"+i,c.name,"",()=>S.own[i],nf,[1,25,50,100].map(n=>({id:"b"+i+"_"+n,n,name:c.name+" ×"+n,d:`Own ${n} ${c.name}${n>1?" at once":""}.`}))); ln.caller = i; });
+PROG.forEach(i=>{ const c = CALLERS[i]; const ln = L("Callers","b"+i,c.name,"",()=>S.own[i],nf,[1,25,50,100].map(n=>({id:"b"+i+"_"+n,n,name:c.name+" ×"+n,d:`Own ${n} ${c.name}${n>1?" at once":""}.`}))); ln.caller = i; });
 L("Commitment","earn","Total commitment earned","💰",()=>S.allTot,nf,[1e3,1e5,1e7,1e9,1e11,1e13,1e15,1e18,1e21,1e24,1e27,1e30,1e33].map(n=>({id:"t"+n,n,name:"Earned "+nf(n),d:`Earn ${nf(n)} commitment in total, across all calls.`})));
 L("Clicking","click","Hey, looks clicked","👆",()=>S.clicks,nf,[[100],[1e3],[1e4],[1e5],[1e6,NW]].map(([n,o])=>({id:"k"+n,n,o,name:nf(n)+" Hey, looks",d:`Click Hey, look! ${nf(n)} times by hand.`})));
 L("Clicking","burst","Fastest clicking","⚡",()=>S.cb,v=>v+" in 10s",[[40,"Warm-Up Fingers"],[60,"Click Storm"],[80,"Carpal Tunnel Speedrun"]].map(([n,nm])=>({id:"cb"+n,n,o:NW,name:nm,d:`Click Hey, look! ${n} times in 10 seconds.`})));
@@ -332,7 +333,7 @@ function bagelEffect(kind, blessed){
   else if (r < .35) { buffs.fr = n+3e4+fx("frzt")*1e3; toast(`Frenzy! Income x${7+fx("frz")} for ${30+fx("frzt")}s`); Aud.bonus("fire",30,"chorus"); }
   else if (r < .6) { const x = (Math.min(cps()*900, S.commit*.15)+13)*(1+fx("lucky")); pay(x); toast("Lucky! +"+nf(x)+" commitment"); Aud.bonus("cheer",12); }
   else if (r < .8) { buffs.cl = n+1e4; toast("Click frenzy! Hey, look! x777 for 10s"); Aud.bonus("monk",20,"hot"); }
-  else { S.secs += DAY*.25; S.best = Math.max(S.best, S.secs); toast("Time surge! +6 call hours"); }
+  else { buffs.ts = n + (SURGE_SECS + fx("frzt"))*1e3; addStab(SURGE_STAB); toast(`⏩ Time surge! The call runs ${SURGE_X}x faster for ${SURGE_SECS + fx("frzt")}s and the connection steadies`); Aud.bonus("fire",SURGE_SECS,"hot"); }
 }
 function thaw(){ if (S.frostT < 60) S.fth = 1; S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
 
