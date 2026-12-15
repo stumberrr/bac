@@ -80,16 +80,16 @@ function achFilter(){                        // "Hide the ones I have": hides ow
 document.addEventListener("change", e => { if (e.target.id === "achh" || e.target.id === "aph") { achHide = e.target.checked; try { localStorage.setItem("bac-achhide", achHide ? "1" : "0"); } catch (_) {} achFilter(); apLast = ""; if ($("achp").classList.contains("show")) apRender(); return; } if (e.target.id !== "achs") return; const v = e.target.value; if (v !== "cat" && !(ARS.n > 0)) { toast("Rarity numbers haven’t loaded yet. Try again in a moment."); e.target.value = achMode; arsLoad(); return; }
   achMode = v; try { localStorage.setItem("bac-achsort", v); } catch (_) {} achLayout(); });
 function build(){
-  $("shop").innerHTML = CALLERS.map((c,i)=>`<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`).join("");
+  $("shop").innerHTML = PROG.map(i=>CALLERS[i]).map((c,k)=>{ const i = PROG[k]; return `<button class="item" data-b="${i}">${pw(i,40)}<div><b>${c.name}</b><small>${c.desc}</small><br><em></em><br><span class="cx"></span></div></button>`; }).join("");
   achLayout();
   document.querySelectorAll("[data-tip]").forEach(e=>{ if(!e.getAttribute("tabindex")) e.setAttribute("tabindex","0"); });
   renderRng();
 }
-const unlockedN = () => { let n = 0; while (n < CALLERS.length && (n === 0 || S.own[n] > 0 || S.allTot >= COSTS[n]*.3)) n++; return n; };   // how many callers you have met
+const unlockedN = () => { let n = 0; while (n < CALLERS.length && (n === 0 || S.own[PROG[n]] > 0 || S.allTot >= COSTS[PROG[n]]*.3)) n++; return n; };   // how many callers you have met
 const ACHM = Object.fromEntries(ACH.map(a=>[a.id,a]));
 function achNames(un){                          // achievements for callers you haven't met yet, and secrets, show ??? until you earn or unlock them
   const open = secretsOpen();
-  document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), own = S.ach.includes(a.id), cal = m && +m[1] >= un && !own, sec = a.sec && !own && !open, hide = cal || sec;
+  document.querySelectorAll("#ach .ar").forEach(e=>{ const a = ACHM[e.dataset.a], m = a.id.match(/^b(\d+)_\d+$/), own = S.ach.includes(a.id), cal = m && RANK[+m[1]] >= un && !own, sec = a.sec && !own && !open, hide = cal || sec;
     e.querySelector("span").textContent = hide ? "???" : a.name; e.querySelector("small").textContent = cal ? "Meet this caller to find out." : sec ? "A secret achievement. Earn all the others to see its hint." : (a.sec && !own ? "Secret hint: " : "") + a.d; });
 }
 /* The row of caller sprites is kept in place and only the counts change. Rebuilding it on every purchase reloaded every image, which made the sprites blank out and the page stutter. */
@@ -100,7 +100,7 @@ function tiles(){
     const n = S.own[i]|0; let el = tileEl[i];
     if (!n) { if (el && el.parentNode === box) el.remove(); return; }
     if (!el) { const d = document.createElement("div"); d.innerHTML = `<span class="tile" title="${c.name}">${pw(i,32)}<b></b></span>`; el = tileEl[i] = d.firstChild; }
-    if (el.parentNode !== box) { let nx = null; for (let j=i+1;j<CALLERS.length && !nx;j++) if (tileEl[j] && tileEl[j].parentNode === box) nx = tileEl[j]; box.insertBefore(el, nx); }   // keep the callers in order
+    if (el.parentNode !== box) { let nx = null; for (let r=RANK[i]+1;r<CALLERS.length && !nx;r++) { const j = PROG[r]; if (tileEl[j] && tileEl[j].parentNode === box) nx = tileEl[j]; } box.insertBefore(el, nx); }   // keep the callers in order
     const b = el.lastChild; if (b.__t !== n) { b.__t = n; b.textContent = n; }
   });
 }
@@ -135,8 +135,8 @@ function uiNow(){
   const q = bq(); document.querySelectorAll("#bq [data-q]").forEach(b=>b.classList.toggle("on", +b.dataset.q === q));
   const un = unlockedN(), gl = glob(), cpsAll = cps();                      // callers shown normally; the next one is a "???" row; the rest stay hidden
   document.querySelectorAll("#shop [data-b]").forEach(b=>{
-    const i=+b.dataset.b, lock = i === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em"), cx = b.querySelector(".cx");
-    b.hidden = i > un; b.classList.toggle("lock", lock);
+    const i=+b.dataset.b, lock = RANK[i] === un, nm = b.querySelector("b"), ds = b.querySelector("small"), em = b.querySelector("em"), cx = b.querySelector(".cx");
+    b.hidden = RANK[i] > un; b.classList.toggle("lock", lock);
     if (lock) { sT(nm,"???"); sT(ds,"Keep earning to meet the next caller."); sT(em,"???"); sT(cx,""); b.disabled = true; return; }
     const c = costN(i,q); sT(nm,CALLERS[i].name); sT(ds,CALLERS[i].desc); b.disabled = !(S.commit>=c);
     sT(em, `${q>1?"×"+q+" · ":""}${nf(c)} · +${nf(CPS[i]*2**TIER[i]*glob())}/s each · owned ${S.own[i]}`);
@@ -183,7 +183,7 @@ const apOwn = a => S.ach.includes(a.id);
 function apCard(ln, un){
   const t = ln.tiers, own = t.map(apOwn), done = own.filter(Boolean).length, cur = ln.val(), nx = t.findIndex(a=>!apOwn(a)), all = nx < 0;
   const prev = nx > 0 ? t[nx-1].n : 0, fr = all ? 1 : Math.max(0, Math.min(1, (cur-prev)/Math.max(1e-9, t[nx].n-prev))), w = Math.min(100, (done + (all ? 0 : fr))/t.length*100);
-  const masked = ln.caller !== undefined && ln.caller >= un && !done, k = ln.key, ex = apOpen[k];
+  const masked = ln.caller !== undefined && RANK[ln.caller] >= un && !done, k = ln.key, ex = apOpen[k];
   const head = ln.caller !== undefined ? `<span class="apic">${masked ? '<span class="pw unk" style="width:26px;height:26px"></span>' : pw(ln.caller,26)}</span>` : `<span class="apic">${ln.ic}</span>`;
   const ticks = t.map((a,i)=>`<u class="${own[i]?"on":""}" style="left:${(i+1)/t.length*100}%"></u>`).join("");
   const info = masked ? "Meet this caller to find out." : all ? "Every tier earned ✓" : `Next: <b>${t[nx].name}</b> · ${ln.fmt(cur)} / ${ln.fmt(t[nx].n)}`;

@@ -602,14 +602,16 @@ const secsToNyMidnight = (d = new Date()) => { const p = Object.fromEntries(new 
    five is Timrek). Logged-in players vote; at New York midnight the winner becomes mayor for the next day (a Timrek win lasts 3-5 days and the elections during it are closed: "rigged").
    mayor_days has one row per day: who is mayor that day, and the election that decided it. It is filled in lazily and never changes once written.
    MAYOR_N must match the number of callers in js/config.js. The perks themselves live in js/mayor.js (the server only decides WHO). */
-const MAYOR_N = 26, MAYOR_TIM_CHANCE = 0.08, MAYOR_TIM_BONUS = 1.25;
+const MAYOR_N = 26, MAYOR_N2 = 27, MAYOR_TIM_CHANCE = 0.08, MAYOR_TIM_BONUS = 1.25;
 const TIM_CAP = 9, IMP_OPEN = 3, IMP_TARGET = 100, IMP_PER_DAY = 3;   // Timrek leaves by himself after TIM_CAP days at the latest. From his 4th day (IMP_OPEN) everybody can sign the impeachment: IMP_PER_DAY wins a day each, IMP_TARGET wins in total
 const hash32 = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const dayAdd = (day, n) => { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const dayDiff = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+/* Foxc08 (caller 26) joined later. So that no election that already has votes changes under anyone, he only appears on ballots from the day AFTER the first time this code ran (saved as mayor_meta "n27"). */
+let MAYOR_CUT = null;
 function mayorCands(day, noTim) {
-  const r = mulberry(hash32("cands:" + day)), pool = Array.from({ length: MAYOR_N }, (_, i) => i), out = [];
+  const r = mulberry(hash32("cands:" + day)), pool = Array.from({ length: MAYOR_CUT && day >= MAYOR_CUT ? MAYOR_N2 : MAYOR_N }, (_, i) => i), out = [];
   while (out.length < 5) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
   const slot = Math.floor(r() * 5);
   if (r() < MAYOR_TIM_CHANCE && !noTim) out[slot] = "tim";
@@ -625,6 +627,7 @@ function mayorWinner(day, cands, tally) {   // most votes wins (Timrek's count i
 }
 const impDone = async (env, term) => { const r = await env.DB.prepare("SELECT done FROM impeach WHERE term = ?").bind(term).first(); return r ? r.done : null; };
 async function mayorFill(env, today) {
+  if (!MAYOR_CUT) { await env.DB.prepare("INSERT OR IGNORE INTO mayor_meta (k, v) VALUES ('n27', ?)").bind(dayAdd(today, 1)).run(); MAYOR_CUT = (await env.DB.prepare("SELECT v FROM mayor_meta WHERE k = 'n27'").first()).v; }
   await env.DB.prepare("INSERT OR IGNORE INTO mayor_meta (k, v) VALUES ('first', ?)").bind(today).run();
   const first = (await env.DB.prepare("SELECT v FROM mayor_meta WHERE k = 'first'").first()).v;
   let row = await env.DB.prepare("SELECT day, mayor, last FROM mayor_days ORDER BY day DESC LIMIT 1").first();
@@ -714,7 +717,7 @@ async function mayorImpeach(req, env, user) {   // one won impeachment fight = o
    Cards have nothing to do with commitment, so a new player and a veteran earn them at the same speed: a free pack every New York day, a starter gift, tokens for achievements
    (small, once each) and tokens for finished friend games (small, capped per day). Packs are opened HERE so the odds can't be edited in the browser.
    Keep CARD_CALLERS equal to the number of callers in js/config.js and the odds/prices equal to what js/cards.js says. */
-const CARD_CALLERS = 26, PACK_SIZE = 5, PACK_COST = 100, CARD_START = 300;
+const CARD_CALLERS = 27, PACK_SIZE = 5, PACK_COST = 100, CARD_START = 300;
 const TIER_W = [620, 260, 90, 30];        // drop weights per 1000 for Common / Rare / Epic / Legendary
 const FOIL_ODDS = 12, PITY_PACKS = 30;    // 1 card in 12 is foil. A Legendary is guaranteed within 30 packs.
 const TIER_PTS = [1, 3, 8, 20], RECYCLE = [2, 8, 25, 80], ACH_TOK = 5, ACH_TOK_MAX = 100, GAME_TOK = 5, GAME_TOK_DAY = 20;

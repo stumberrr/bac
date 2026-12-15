@@ -25,7 +25,7 @@ const ivPick = list => list[Math.random()*list.length|0];
 const ivSeen = d => !!(S.iv[d.id] && S.iv[d.id].n);
 const ivReel = d => SEG.findIndex(s => s[3] === d.after) + 1;                      // index into STORY
 const ivAvail = d => { const ri = ivReel(d); return ri > 0 && S.st > ri && S.secs >= STORY[ri].at && !(S.ivB[d.id] !== undefined && S.run <= S.ivB[d.id]); };
-const ivMeet = () => { const a = []; for (let i = 0; i < Math.max(4, unlockedN()); i++) a.push(i); return a; };   // callers to show as sprites
+const ivMeet = () => { const a = []; for (let r = 0; r < Math.max(4, unlockedN()); r++) a.push(PROG[r]); return a; };   // callers to show as sprites
 
 function ivCool(dt){ ivCd -= dt; ivGap += dt; }
 function ivReady(){

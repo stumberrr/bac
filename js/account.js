@@ -231,7 +231,7 @@ function lbHTML() {
   return tabs + (scope === "friends" ? "" : you) + list;
 }
 /* ---------- Profile page: the achievements here use the same definitions as the game, but hide what this viewer should not see yet ---------- */
-const metN = x => { let n = 0; while (n < CALLERS.length && (n === 0 || (x.own[n] || 0) > 0 || x.allTot >= COSTS[n] * .3)) n++; return n; };   // callers THIS player has met (same rule as the game)
+const metN = x => { let n = 0; while (n < CALLERS.length && (n === 0 || (x.own[PROG[n]] || 0) > 0 || x.allTot >= COSTS[PROG[n]] * .3)) n++; return n; };   // callers THIS player has met (same rule as the game)
 const MED_N = ["Bronze", "Silver", "Gold", "Platinum"], MED_I = ["🥉", "🥈", "🥇", "💎"];
 function achBlock(x, cat, met) {
   const vmet = unlockedN();   // callers YOU have met: anything later stays hidden even if the profile owner has them (no spoilers)
@@ -239,7 +239,7 @@ function achBlock(x, cat, met) {
   const all = ACH.filter(a => a.cat === cat), got = all.filter(a => have.has(a.id)).length;
   let h = `<details class="pfd"><summary><b>${esc(cat)}</b><em>${got}/${all.length}</em></summary>`;
   for (const l of lines) {
-    const own = l.tiers.map(a => have.has(a.id)), k = own.filter(Boolean).length, masked = l.caller !== undefined && (l.caller >= vmet || (l.caller >= met && !k));
+    const own = l.tiers.map(a => have.has(a.id)), k = own.filter(Boolean).length, masked = l.caller !== undefined && (RANK[l.caller] >= vmet || (RANK[l.caller] >= met && !k));
     const head = l.caller !== undefined ? (masked ? `<span class="pw unk" style="width:22px;height:22px"></span>` : pw(l.caller, 22)) : `<span class="pfi">${l.ic}</span>`;
     const top = k ? l.tiers[own.lastIndexOf(true)] : null;
     h += `<div class="pfa${k ? " on" : ""}">${head}<span class="pft"><b>${masked ? "???" : esc(l.title)}</b><small>${masked ? "Meet this caller to find out" : top ? esc(top.name) : "Not started"}</small></span><span class="pfp">${l.tiers.map((a, i) => `<u class="${own[i] ? "on" : ""}"></u>`).join("")}</span></div>`;
@@ -258,7 +258,7 @@ function profExtra(s) {
   const R = (l, v) => `<div class="sr"><span>${l}</span><b>${v}</b></div>`, met = metN(x);
   const vmet = unlockedN(), seenG = g => S.gS[g.id] || S.gD[g.id], seenI = i => S.iv[i.id] && S.iv[i.id].n > 0;   // callers, games and events you haven't met yet stay hidden, even if this player has them
   const unk = (sz, tip) => `<span class="pfx" data-tip="${tip}"><span class="pw unk" style="width:${sz}px;height:${sz}px"></span></span>`;
-  let h = `<h3 class="ah">Callers · ${met} met</h3><div class="pfc">${CALLERS.map((c, i) => i >= vmet || i >= met ? unk(30, "Meet this caller to find out") : `<span class="pfx" data-tip="${esc(c.name)}${x.own[i] ? " ×" + x.own[i] : ""}">${pw(i, 30)}${x.own[i] ? `<small>${x.own[i] > 999 ? "999+" : x.own[i]}</small>` : ""}</span>`).join("")}</div>`;
+  let h = `<h3 class="ah">Callers · ${met} met</h3><div class="pfc">${PROG.map(i => { const c = CALLERS[i]; return RANK[i] >= vmet || RANK[i] >= met ? unk(30, "Meet this caller to find out") : `<span class="pfx" data-tip="${esc(c.name)}${x.own[i] ? " ×" + x.own[i] : ""}">${pw(i, 30)}${x.own[i] ? `<small>${x.own[i] > 999 ? "999+" : x.own[i]}</small>` : ""}</span>`; }).join("")}</div>`;
   const played = MINIGAMES.filter(g => x.medals[g.id] !== undefined || x.beaten[g.id]);
   h += `<h3 class="ah">Minigames · ${played.length} beaten or medaled</h3>`;
   h += played.length ? `<div class="pfm">${played.map(g => { if (!seenG(g)) return `<span class="pfx" data-tip="A minigame you haven’t seen yet"><b>❔</b></span>`; const m = x.medals[g.id]; return `<span class="pfx" data-tip="${esc(g.name)}${m !== undefined ? " · " + MED_N[m] : ""}"><b>${g.icon}</b><small>${m !== undefined ? MED_I[m] : "✓"}</small></span>`; }).join("")}</div>` : `<p class="small">None yet.</p>`;
@@ -298,7 +298,7 @@ async function openProfile(id, from) {
   if (window.BACFriends && user) BACFriends.ensure().then(() => { if (view === "prof") render(); });
 }
 async function openWho(id) {
-  const a = ACHM[id], hidden = !a || (!S.ach.includes(id) && ((a.sec && !secretsOpen()) || (a.line && a.line.caller !== undefined && a.line.caller >= unlockedN())));
+  const a = ACHM[id], hidden = !a || (!S.ach.includes(id) && ((a.sec && !secretsOpen()) || (a.line && a.line.caller !== undefined && RANK[a.line.caller] >= unlockedN())));
   $("lbd").classList.add("show"); view = "who"; backTo = "lb"; whoD = { id, title: hidden ? "A secret achievement" : a.name, rows: null }; render();
   const r = await api("/achwho?id=" + encodeURIComponent(id)); if (!whoD || whoD.id !== id) return; whoD.rows = r.ok ? r.j.rows : false; if (view === "who") render();
 }

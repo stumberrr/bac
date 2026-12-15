@@ -100,13 +100,19 @@ const CALLERS = [
  {name:"Horsey2800",tag:"H2",color:"#b08968",img:"horsey2800",desc:"Avid Horse defender."},
  {name:"DidoDidoDido",tag:"D3",color:"#ff70a6",img:"didodidodido",desc:"Serves his country well."},
  {name:"e3ky2i",tag:"e3",color:"#8338ec",img:"e3ky2i",desc:"Placeholder description. Edit me in js/config.js!"},
- {name:"Beaglez",tag:"Bz",color:"#ffb703",img:"beaglez",desc:"GG."}
+ {name:"Beaglez",tag:"Bz",color:"#ffb703",img:"beaglez",desc:"GG."},
+ /* Added later: kept at the END of this list so nobody's saved callers, cards or votes move, but "after" puts him in the shop and the story right after that caller, and cost/cps set his price. */
+ {name:"Foxc08",tag:"Fx",color:"#ff5a36",img:"foxc08",desc:"Pro Rubik's Cuber.",after:"EthanChannel",cost:46e17,cps:4e11,up:[["Lubed Cube","Smooth turns."],["Fingertricks","Every move a flick."],["Sub-20 Average","Cross, F2L, done."],["Blindfolded Solve","Don't look."],["World Record Pace","Judges hold their breath."]]}
 ];
 /* Base cost and commitment-per-second for each caller, IN THE SAME ORDER as CALLERS.
    The first 20 follow Cookie Clicker's curve; any extra are generated (x14.5 cost, x8 output). A caller's tier is its position in CALLERS, so moving a line moves its price. */
 const COSTS = [15,100,1100,12e3,13e4,14e5,2e7,33e7,51e8,75e9,1e12,14e12,17e13,21e14,26e15,31e16,71e18,12e21,19e23,54e25];
 const CPS   = [.1,1,8,47,260,1400,7800,44e3,26e4,16e5,1e7,65e6,43e7,29e8,21e9,15e10,11e11,83e11,64e12,51e13];
 while (COSTS.length < CALLERS.length) { COSTS.push(COSTS[COSTS.length-1]*14.5); CPS.push(CPS[CPS.length-1]*8); }
+CALLERS.forEach((c,i)=>{ if (c.cost) { COSTS[i] = c.cost; CPS[i] = c.cps; } });   // callers with their own price (a caller added in the middle of the progression)
+/* PROG = caller numbers in PROGRESSION order (the order you meet them and the shop order). RANK[i] = where caller i sits in it. Almost always the same as the list order; a caller with "after" is slotted in behind that caller. Everything that means "callers you have met so far" uses RANK, everything saved still uses the plain list number. */
+const PROG = (() => { const o = CALLERS.map((c,i)=>i).filter(i=>!CALLERS[i].after); CALLERS.forEach((c,i)=>{ if (c.after) o.splice(o.indexOf(CALLERS.findIndex(x=>x.name===c.after))+1, 0, i); }); return o; })();
+const RANK = []; PROG.forEach((i,r)=>{ RANK[i] = r; });
 
 /* ---------- 6. UPGRADES --------------------------------------------------
    Every caller gets 5 "x2" upgrades. They appear when you own this many of that caller: */
@@ -415,7 +421,8 @@ const MAYORS = [
  {title:"Horse Defender",fx:{drain:-0.05,bhp:-0.05,heal:0.5}},
  {title:"Serves His Country",fx:{cost:-0.04,dbn:5,kept:0.05}},
  {title:"Placeholder Party",fx:{gl:0.02,luck:0.1,crit:0.01}},
- {title:"GG",fx:{medb:0.001,gl:0.02,brw:0.25}}
+ {title:"GG",fx:{medb:0.001,gl:0.02,brw:0.25}},
+ {title:"Speedcuber",fx:{spd:0.04,crit:0.01,luck:0.1}}
 ];
 const TIMREK = {title:"Rigged Election", slogan:"The votes were counted. Twice.", fx:{gl:-.1,drain:.1,gbf:-.25,bhp:.15},
   // on the ballot he is "Timrek the Terrific" and promises nonsense; in office he is "Timrek the Terrible" and these (real) lines apply

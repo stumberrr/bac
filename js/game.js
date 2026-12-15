@@ -52,7 +52,7 @@ let ptNote = "";                                                  // set by the 
 function loadSave(){
   try { let raw = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (raw && raw.ver === DATA_VERSION) { if (raw.sv !== SAVE_SCHEMA && typeof BACMigrate !== "undefined") raw = BACMigrate.migrate(raw).save;   // older save: rebalance it once
-      const s = Object.assign(newSave(), raw); if (s.own.length === CALLERS.length) {
+      const s = Object.assign(newSave(), raw); while (Array.isArray(s.own) && s.own.length < CALLERS.length) s.own.push(0); if (s.own.length === CALLERS.length) {   // a save from before a caller was added just gets zeros for him
       if (raw.ivV !== 1) { s.ivB = {}; INTERRUPTS.forEach(d => { const ri = SEG.findIndex(x => x[3] === d.after) + 1; if (ri > 0 && s.st > ri) s.ivB[d.id] = s.run; }); }   // old save: interruptions whose reel you already passed wait for your next new call
       const d = newSave(); Object.keys(d).forEach(k => { if (typeof d[k] === "number" && !Number.isFinite(s[k])) s[k] = d[k]; });   // repair any NaN/null numbers
       if (!(raw.ptfix >= 2)) { const ex = s.runPlay - s.secs/CALL_SPEED - 120; if (ex > 0) { s.runPlay -= ex; s.play = Math.max(s.runPlay, s.play - ex); const gone = [3600,36000,86400,360000].filter(n => s.play < n && s.ach.includes("pl"+n)); s.ach = s.ach.filter(a => !gone.some(n => a === "pl"+n)); ptNote = "Your play time was corrected: idle time no longer counts." + (gone.length ? " " + gone.length + " time-played achievement" + (gone.length > 1 ? "s" : "") + " will come back as you play." : ""); } s.ptfix = 2; }   // ONE-TIME: old play time also counted idle time (lost-call screen, videos...). The call clock never runs slower than CALL_SPEED, so any play time beyond secs/CALL_SPEED in this call is provably idle and is removed. Earlier calls can't be checked, so they stay as they were.
@@ -237,7 +237,7 @@ A("Cards","cpk50","Pack Mule","Open 50 BAC card packs.",()=>CD().p>=50,NW);
 A("Cards","cc10","Starter Deck","Collect 10 different BAC cards.",()=>CD().k>=10,NW);
 A("Cards","cc26","Quarter Binder","Collect 26 different BAC cards.",()=>CD().k>=26,NW);
 A("Cards","cc52","Half The Binder","Collect 52 different BAC cards.",()=>CD().k>=52,NW);
-A("Cards","cc104","Full Binder","Collect every BAC card.",()=>CD().k>=104,NW);
+A("Cards","cc104","Full Binder","Collect every BAC card.",()=>CD().k>=CALLERS.length*4,NW);
 A("Cards","clg1","Hold The Line","Pull a Legendary BAC card.",()=>CD().l>=1,NW);
 A("Cards","cfo1","Shiny!","Pull a foil BAC card.",()=>CD().f>=1,NW);
 A("Cards","cfo10","Holo Collector","Collect 10 different foil BAC cards.",()=>CD().f>=10,NW);
