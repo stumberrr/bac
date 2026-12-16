@@ -115,7 +115,8 @@ const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigame
 const ivWins = () => Object.values(S.iv).reduce((a, x) => a + (x.w || 0), 0);   // interruptions won
 const ivWon = id => !!(S.iv[id] && S.iv[id].w > 0);
 const evCount = () => STORY_EVENTS.filter(e => S.evDone[e.id]).length;   // classic story events done
-const calm = () => !boss && !catchC && !ev && !pickOpen && !mgOpen && !ivA && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
+const menuOpen = () => !!document.querySelector(".modal.show, .tree.show");   // Stats, Legacy, Settings, Account, Cards, Mayor, Suggestions... any full-screen menu
+const calm = () => !boss && !catchC && !ev && !pickOpen && !mgOpen && !ivA && !menuOpen() && stab >= 30 && !ended && !Aud.busy();   // safe moment for a random event
 const legSpent = () => LEG_NODES.reduce((a,n)=>a + (S.tree[n.id] ? n.cost : 0), 0);
 const legFree = () => S.leg - legSpent();
 const legFor = tot => tot > PRESTIGE_DIVISOR ? Math.floor(PRESTIGE_SCALE * Math.pow(Math.log10(tot / PRESTIGE_DIVISOR), PRESTIGE_POWER) + 1e-9) : 0;   // Legacy earned in total for a lifetime of `tot` commitment
@@ -380,6 +381,18 @@ function specials(now){                                   // clock-based achieve
 function creditCallers(dt){                               // adds each caller's share of this second's passive income to its lifetime total
   const g = glob(); for (let i = 0; i < S.own.length; i++) if (S.own[i]) S.ce[i] += S.own[i]*CPS[i]*2**TIER[i]*g*dt;
 }
+const drainRate = () => Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*(S.secs/DAY)) * Math.max(.15, 1+fx("drain")) * (mgOpen ? MG_DRAIN_MULT * Math.max(.2, 1 + fx("mgs")) : 1);   // stability lost per second right now
+/* WARNING while you are busy in a game: a minigame or the Friends window can hide the connection bar, so a banner tells you when the call is about to end */
+let gwEl = null, gwOn = false;
+function callWarn() {
+  const fr = document.getElementById("frp"), busy = !!mgOpen || !!(fr && fr.classList.contains("show")), left = stab / Math.max(1e-6, drainRate());
+  const on = busy && !frozen() && !ended && !cutOn && (left <= 90 || stab < 25);
+  if (!on) { if (gwOn && gwEl) gwEl.classList.remove("show"); gwOn = false; return; }
+  if (!gwEl) { gwEl = document.createElement("div"); gwEl.id = "gwarn"; gwEl.setAttribute("role", "alert"); document.body.appendChild(gwEl); }
+  gwEl.className = "show" + (left <= 90 ? " hot" : "");
+  gwEl.textContent = left <= 90 ? `⚠️ Your call is about to end! About ${Math.max(1, Math.ceil(left))}s left. Tap Hey, look! to hold it.` : `📶 Your connection is getting low (${Math.round(stab)}%). Tap Hey, look! to heal it.`;
+  if (!gwOn) { gwOn = true; try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {} }
+}
 function tick(){
   const now = Date.now(), dt = Math.min(5, (now-lastTick)/1e3); lastTick = now;
   if (paused || (document.hidden && SET.pauseHidden)) { lastAct += dt*1e3; return; }   // paused by the player, or the tab is in the background (setting)
@@ -395,13 +408,14 @@ function tick(){
   S.secs += speed()*dt; if (S.secs > S.best) S.best = S.secs;
   pay(cps()*dt); creditCallers(dt);
   ivCool(dt);
-  if (ivA) { specials(now); Aud.auto(); checkAch(); ui(); if (now - lastSave > 5e3) { lastSave = now; save(); } return; }   // an interruption is running: the connection holds steady and nothing else pops up, but you keep playing normally
+  if (ivA || (menuOpen() && now - lastIn < IDLE_PLAY_MS)) { specials(now); Aud.auto(); checkAch(); ui(); if (now - lastSave > 5e3) { lastSave = now; save(); } return; }   // an interruption is running, or you are looking at a menu (and are really there, not away for 10+ minutes): the connection holds steady and nothing else pops up, but you keep playing normally
   // --- connection stability ---
   const days = S.secs/DAY;
   if (frozen()) {                                                       // winter: nothing changes, and we secretly roll to thaw
     S.frostT += dt; frostAcc += dt;
     while (frostAcc >= WINTER_ROLL_EVERY) { frostAcc -= WINTER_ROLL_EVERY; if (S.frost && Math.random() < WINTER_THAW_CHANCE) thaw(); }
-  } else addStab(-Math.min(DRAIN_MAX, DRAIN_BASE + DRAIN_PER_DAY*days) * Math.max(.15, 1+fx("drain")) * (mgOpen ? MG_DRAIN_MULT * Math.max(.2, 1 + fx("mgs")) : 1) * dt);   // the connection always drains; "Hey, look!" clicks heal it
+  } else addStab(-drainRate() * dt);   // the connection always drains; "Hey, look!" clicks heal it
+  callWarn();
   if (stab < 5) lowSeen = true; else if (lowSeen && stab >= 50) { lowSeen = false; S.cc++; }
   if (stab <= 0) { if (fx("revive") && (S.rv || 0) < 1 + (fx("rev2") ? 1 : 0)) { S.rv = (S.rv || 0) + 1; S.revN++; stab = 50; toast("📶 The Unending Call revived your connection!"); } else { endCall(); return; } }
   // --- challenges and events ---
@@ -411,7 +425,7 @@ function tick(){
   else if (catchC) { catchC.t -= dt; if (catchC.t <= 0) catchFail(); else showCatch(); }
   else if (ev) { ev.t -= dt; if (ev.t <= 0) resolveEv(false); else { const t = $("evt"); if (t) t.style.width = ev.t*10+"%"; } }
   else {
-    if (!mgOpen && S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
+    if (!mgOpen && !menuOpen() && S.st < STORY.length && S.best >= STORY[S.st].at && bossCd <= 0 && stab >= 15) cutOpen(S.st);        // next first-time reel (reels no longer replay for pay after a new call)
     else if (calm()) {
       if (S.evPend.length && bossCd <= 0) startStoryEvent(S.evPend.shift());
       else if (S.gP.length && bossCd <= 0) mgOffer(S.gP.shift());

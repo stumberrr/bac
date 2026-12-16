@@ -4,6 +4,12 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:60, v:"0.60", date:"Dec 16, 2026", title:"Bacgammon, menus and warnings", items:[
+  "🎲 New friend game: Bacgammon! Real backgammon against a friend: roll, hit lone checkers, bring all 15 home and bear them off first. Draw offers and wagers work in it too (suggested by Horsey2800).",
+  "🛑 Menus are safe now. While you have Stats, Legacy, Settings, Cards and the other menus open, your connection holds steady and no events, bosses or call-ending surprises start (suggested by Horsey2800). If you wander off for 10+ minutes with a menu open, the call carries on normally.",
+  "⚠️ If you are in a minigame or the Friends window and your call is about to end, a warning banner drops down from the top with a countdown (suggested by BrandonMP611).",
+  "🐴 The Horsey2800 mayor perk is now \"Hey, Look Stampede\": stronger Hey, look! clicks, more critical hits and easier bosses (suggested by Horsey2800)."
+ ]},
  {n:59, v:"0.59", date:"Dec 14, 2026", title:"New caller: Foxc08", items:[
   "🧊 Meet Foxc08, the pro Rubik's cuber! He joins the shop right after EthanChannel, filling the big price gap before Dan, and he sits in the right order in achievements and cards too. He has his own upgrades, achievements, BAC cards (4 new cards, so the full binder is now 108) and a mayor perk (Speedcuber).",
   "🗳️ Foxc08 can run for mayor starting with tomorrow's election.",

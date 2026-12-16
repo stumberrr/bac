@@ -185,7 +185,30 @@ function boardBS(g) {
   const own = Array.from({ length: 100 }, (_, i) => `<div class="${mineShip.has(i) ? "ship" : ""} ${theirs[i] === 1 ? "hit" : theirs[i] === 0 ? "miss" : ""} ${s.last === i && can ? "lastm" : ""}"></div>`).join("");
   return `<div class="fgb bs"><b class="small">Enemy waters${can ? " · tap to fire" : ""}</b><div class="bsg enemy">${enemy}</div><b class="small">Your fleet</b><div class="bsg own">${own}</div></div>`;
 }
-const BOARD = { ut: boardUT, ch: boardCH, ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS, rv: boardRV, ck: boardCK, mc: boardMC, gm: boardGM, bs: boardBS };
+/* ---- Bacgammon (backgammon). Your side is always at the bottom and your home is the bottom right. Tap a checker (or the bar), then tap where it goes. ---- */
+let bgSel = null;
+const bgCode = (f, t) => (f + 1) * 64 + (t + 1), DICE = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+function bgHints(g) { return g.mine ? BACFG.hint(g.state, g.me).map(c => [(c >> 6) - 1, (c & 63) - 1]) : []; }
+function boardBG(g) {
+  const s = g.state, me = g.me, hs = bgHints(g), bar = me === 0 ? 24 : -1, off = me === 0 ? -1 : 24, from = new Set(hs.map(x => x[0]));
+  if (g.mine && s.bar[me] > 0) bgSel = bar;
+  if (bgSel !== null && !from.has(bgSel)) bgSel = null;
+  const dest = new Set(bgSel === null ? [] : hs.filter(x => x[0] === bgSel).map(x => x[1])), last = s.last || [];
+  const pt = i => {
+    const v = s.p[i], mineP = v * (me === 0 ? 1 : -1) > 0, n = Math.abs(v), top = (me === 0 ? i >= 12 : i < 12);
+    const cls = `pt ${top ? "up" : "down"} ${i % 2 ? "a" : "b"} ${bgSel === i ? "sel" : ""} ${dest.has(i) ? "dest" : ""} ${from.has(i) && bgSel !== i ? "can" : ""} ${last[2] === i ? "lastm" : ""}`;
+    const stack = n ? Array.from({ length: Math.min(n, 5) }, () => `<i class="ck ${mineP ? "you" : "opp"}"></i>`).join("") + (n > 5 ? `<b class="cn">${n}</b>` : "") : "";
+    return `<button class="${cls}" data-bg="${i}" ${from.has(i) || dest.has(i) ? "" : "disabled"} aria-label="Point ${me === 0 ? i + 1 : 24 - i}">${stack}</button>`;
+  };
+  const topIdx = me === 0 ? [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23] : [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0], botIdx = me === 0 ? [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0] : [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+  const half = (a, b) => a.slice(0, 6).map(pt).join("") + `<span class="gap"></span>` + a.slice(6).map(pt).join("");
+  const ck = (n, c) => Array.from({ length: Math.min(n, 4) }, () => `<i class="ck ${c}"></i>`).join("") + (n > 4 ? `<b class="cn">${n}</b>` : "");
+  const left = [...s.d], used = s.r[0] === s.r[1] ? [s.r[0], s.r[0], s.r[0], s.r[0]] : s.r.slice(), dice = used.map(v => { const k = left.indexOf(v); if (k >= 0) { left.splice(k, 1); return `<b class="die">${DICE[v - 1]}</b>`; } return `<b class="die used">${DICE[v - 1]}</b>`; }).join("");
+  const barBtn = `<button class="bgbar ${bgSel === bar ? "sel" : ""} ${from.has(bar) && bgSel !== bar ? "can" : ""}" data-bg="bar" ${from.has(bar) ? "" : "disabled"} aria-label="Bar"><span class="bt">${ck(s.bar[1 - me], "opp")}</span><span class="bb">${ck(s.bar[me], "you")}</span></button>`;
+  const offBtn = `<button class="bgoff ${dest.has(off) ? "dest" : ""}" data-bg="off" ${dest.has(off) ? "" : "disabled"}>${dest.has(off) ? "⬆ Bear off here" : "Off: you " + s.off[me] + " · " + esc(g.opp.name) + " " + s.off[1 - me]}</button>`;
+  return `<div class="fgb bg"><div class="bgrow">${half(topIdx)}</div><div class="bgmid"><span class="bgwho">${s.res !== null ? "" : (s.t === me ? "You rolled" : esc(g.opp.name) + " rolled")}</span>${s.res !== null ? "" : dice}${barBtn}</div><div class="bgrow">${half(botIdx)}</div>${offBtn}</div>`;
+}
+const BOARD = { bg: boardBG, ut: boardUT, ch: boardCH, ttt: boardTTT, c4: boardC4, dab: boardDAB, rps: boardRPS, rv: boardRV, ck: boardCK, mc: boardMC, gm: boardGM, bs: boardBS };
 
 function statusLine(g) {
   const s = g.state, o = esc(g.opp.name);
@@ -209,6 +232,7 @@ function extraLine(g) {
   if (g.game === "dab") return `<p class="small">Boxes: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${o} ${s.sc[1 - g.me]}</b> <span class="small">(close a box to go again)</span></p>`;
   if (g.game === "rv") return `<p class="small">Discs: <b style="color:var(--pri)">You ${s.sc[g.me]}</b> · <b style="color:var(--bad)">${o} ${s.sc[1 - g.me]}</b>${live && s.pass !== undefined ? ` · ${s.pass === g.me ? "You had" : o + " had"} no move and passed` : ""}</p>`;
   if (g.game === "mc") return `<p class="small">Stores: <b style="color:var(--pri)">You ${s.h[g.me*7 + 6]}</b> · <b style="color:var(--bad)">${o} ${s.h[(1 - g.me)*7 + 6]}</b>${live && s.again ? (g.mine ? " · your last stone landed in your store, go again!" : " · " + o + " goes again") : ""}${s.cap ? ` · ${s.cap[2]} stone${s.cap[2] > 1 ? "s" : ""} captured` : ""}</p>`;
+  if (g.game === "bg") { const mi = s.off[g.me], th = s.off[1 - g.me], lh = s.last && s.last[3] ? (s.last[0] === g.me ? "You hit a checker! It’s on the bar." : o + " hit your checker! It’s on the bar.") : ""; const sk = s.sk ? ` ${s.sk.w === g.me ? "You rolled" : o + " rolled"} ${s.sk.r[0]}–${s.sk.r[1]} but had no legal move.` : ""; return `<p class="small">Borne off: <b style="color:var(--pri)">You ${mi}/15</b> · <b style="color:var(--bad)">${o} ${th}/15</b>${live && g.mine && s.d.length ? ` · ${s.d.length} dice left to play` : ""}${lh ? "<br>" + lh : ""}${sk}</p>`; }
   if (g.game === "ck") return live && s.must != null ? `<p class="small">${g.mine ? "Keep jumping with the same piece!" : o + " is mid-jump…"}</p>` : "";
   if (g.game === "ch") return live && s.chk ? `<p class="small"><b style="color:var(--warn)">♚ Check!</b> ${g.mine ? "Get your king out of it." : o + " is in check."}</p>` : "";
   if (g.game === "ut") { const mine = s.w.filter(v => v === g.me).length, theirs = s.w.filter(v => v === 1 - g.me).length; return `<p class="small">Boards: <b style="color:var(--pri)">You ${mine}</b> · <b style="color:var(--bad)">${o} ${theirs}</b>${live && g.mine ? (s.nx === -1 ? " · play in <b>any</b> open board" : " · you have to play in the glowing board") : ""}</p>`; }
@@ -427,7 +451,7 @@ async function act(a, id, el) {
   if (window.BACAcct && BACAcct.refreshProfile) BACAcct.refreshProfile();
 }
 async function newGame(fid, game) {
-  ckSel = null; const body = { friend: fid, game };
+  ckSel = null; bgSel = null; const body = { friend: fid, game };
   if (wsel.v[0] === "t") body.wager = { k: "t", amt: Number(wsel.v.slice(1)) };
   else if (wsel.v[0] === "c") {
     const vals = [...document.querySelectorAll(".frwc")].map(e => e.value.split("|")); if (!vals.length || !vals[0][0]) { toast("Pick a spare card to wager first."); return; }
@@ -470,6 +494,13 @@ async function resign() {
 P.addEventListener("click", async e => {
   const pr = e.target.closest("[data-prof]"); if (pr) { e.preventDefault(); if (A().openProfile) A().openProfile(pr.dataset.prof); return; }
   const mv = e.target.closest("[data-m]"); if (mv && gview) { sendMove(Number(mv.dataset.m)); return; }
+  const bgb = e.target.closest("[data-bg]"); if (bgb && gview) {                    // bacgammon: tap a checker (or the bar), then tap where it goes
+    const g = gameById(gview); if (!g || !g.mine) return;
+    const me = g.me, bar = me === 0 ? 24 : -1, off = me === 0 ? -1 : 24, v = bgb.dataset.bg, sq = v === "bar" ? bar : v === "off" ? off : Number(v), hs = bgHints(g);
+    if (bgSel !== null && hs.some(x => x[0] === bgSel && x[1] === sq)) { const m = bgCode(bgSel, sq); bgSel = null; sendMove(m); }
+    else { bgSel = hs.some(x => x[0] === sq) && bgSel !== sq ? sq : null; render(); }
+    return;
+  }
   const kk = e.target.closest("[data-ck]"); if (kk && gview) {                      // checkers: tap a piece, then tap where it goes
     const sq = Number(kk.dataset.ck), g = gameById(gview); if (!g || !g.mine) return;
     const hs = BACFG.hint(g.state, g.me);

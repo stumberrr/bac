@@ -418,7 +418,7 @@ const MAYORS = [
  {title:"Dude He's Awesome",fx:{gl:0.04,achb:0.001,evw:0.005}},
  {title:"DNDemon",fx:{luck:0.15,rwd:0.25,crit:0.01}},
  {title:"Giraffe Guy",fx:{gbd:3,gbf:0.1,bt:2}},
- {title:"Horse Defender",fx:{drain:-0.05,bhp:-0.05,heal:0.5}},
+ {title:"Hey, Look Stampede",fx:{click:0.12,crit:0.02,bhp:-0.05}},
  {title:"Serves His Country",fx:{cost:-0.04,dbn:5,kept:0.05}},
  {title:"Placeholder Party",fx:{gl:0.02,luck:0.1,crit:0.01}},
  {title:"GG",fx:{medb:0.001,gl:0.02,brw:0.25}},

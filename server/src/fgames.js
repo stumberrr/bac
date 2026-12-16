@@ -26,6 +26,7 @@
     mc: { name: "Mancala", icon: "🫘", blurb: "Sow stones, steal stones, fill your store." },
     gm: { name: "Gomoku", icon: "🎯", blurb: "Get five in a row on a big board." },
     bs: { name: "Battleship", icon: "🚢", blurb: "Hidden fleets. Sink all five ships first." },
+    bg: { name: "Bacgammon", icon: "🎲", blurb: "Backgammon, BAC style. Roll, race all 15 checkers home, hit lone checkers and bear them off first. No doubling cube." },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
   const other = w => 1 - w;
@@ -358,7 +359,82 @@
     },
   };
 
-  const RULES = { ut, ttt, c4, dab, rps, rv, ck, ch, mc, gm, bs };
+  /* ---- Bacgammon (backgammon, no doubling cube). p[0..23] = checkers on each point: positive = player 0, negative = player 1. Player 0 moves from index 23 down to 0
+          (home = 0..5) and bears off past 0; player 1 moves from 0 up to 23 (home = 18..23). bar[w] = checkers waiting to come back in, off[w] = checkers borne off.
+          r = the two dice just rolled, d = the dice still to play (four of them on doubles). A move is a point to a point; the bar is 24 for player 0 and -1 for
+          player 1, and bearing off is -1 for player 0 and 24 for player 1. Encoded for hints as (from + 1) * 64 + (to + 1). Dice are rolled by whoever runs
+          the rules (the server). You must play as many dice as you can, and the bigger die if only one can be played. ---- */
+  const bgEnc = (f, t) => (f + 1) * 64 + (t + 1);
+  const bgSign = w => (w === 0 ? 1 : -1), bgDir = w => (w === 0 ? -1 : 1), bgBar = w => (w === 0 ? 24 : -1), bgOff = w => (w === 0 ? -1 : 24);
+  function bgMoves1(st, w, die) {   // every single move with this die: [from, to]
+    const sg = bgSign(w), dir = bgDir(w), out = [], p = st.p, open = t => p[t] * sg >= -1;
+    if (st.bar[w] > 0) { const t = bgBar(w) + dir * die; if (open(t)) out.push([bgBar(w), t]); return out; }
+    let home = true; for (let i = 0; i < 24; i++) if (p[i] * sg > 0 && (w === 0 ? i > 5 : i < 18)) { home = false; break; }
+    for (let i = 0; i < 24; i++) {
+      if (p[i] * sg <= 0) continue;
+      const t = i + dir * die;
+      if (t >= 0 && t <= 23) { if (open(t)) out.push([i, t]); continue; }
+      if (!home) continue;
+      const dist = w === 0 ? i + 1 : 24 - i;
+      if (die === dist) out.push([i, bgOff(w)]);
+      else if (die > dist) { let back = false; for (let j = 0; j < 24; j++) if (p[j] * sg > 0 && (w === 0 ? j > i : j < i)) { back = true; break; } if (!back) out.push([i, bgOff(w)]); }
+    }
+    return out;
+  }
+  function bgApply(st, w, f, t) {   // returns a new board after one checker move (no dice bookkeeping)
+    const sg = bgSign(w), n = { p: st.p.slice(), bar: st.bar.slice(), off: st.off.slice() };
+    if (f === bgBar(w)) n.bar[w]--; else n.p[f] -= sg;
+    if (t === bgOff(w)) n.off[w]++;
+    else { if (n.p[t] * sg === -1) { n.p[t] = 0; n.bar[1 - w]++; } n.p[t] += sg; }
+    return n;
+  }
+  const bgDistinct = d => [...new Set(d)].sort((a, b) => a - b);
+  const bgRest = (d, v) => { const i = d.indexOf(v), r = d.slice(); r.splice(i, 1); return r; };
+  function bgMaxUse(st, w, d, memo) {   // the most dice that can still be played from here
+    if (!d.length) return 0;
+    const key = st.p.join() + "|" + st.bar + "|" + st.off + "|" + d.join(), seen = memo.get(key); if (seen !== undefined) return seen;
+    let best = 0;
+    for (const v of bgDistinct(d)) for (const [f, t] of bgMoves1(st, w, v)) { best = Math.max(best, 1 + bgMaxUse(bgApply(st, w, f, t), w, bgRest(d, v), memo)); if (best === d.length) break; }
+    memo.set(key, best); return best;
+  }
+  function bgLegal(s, w) {   // [{f, t, die}] you may play right now
+    if (s.res !== null || s.t !== w || !s.d.length) return [];
+    const memo = new Map(), best = bgMaxUse(s, w, s.d, memo); if (best === 0) return [];
+    let list = [], have = new Set();
+    for (const v of bgDistinct(s.d)) for (const [f, t] of bgMoves1(s, w, v)) {
+      if (have.has(f + "," + t)) continue;
+      if (1 + bgMaxUse(bgApply(s, w, f, t), w, bgRest(s.d, v), memo) === best) { have.add(f + "," + t); list.push({ f, t, die: v }); }
+    }
+    if (best === 1 && s.d.length === 2 && s.d[0] !== s.d[1]) { const big = Math.max(...s.d); if (list.some(x => x.die === big)) list = list.filter(x => x.die === big); }
+    return list;
+  }
+  function bgAdvance(n, rng) {   // the turn is over: the other player rolls; a player with no legal move at all is skipped (and told so)
+    for (let k = 0; k < 12; k++) {
+      n.t = 1 - n.t; n.r = [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)]; n.d = n.r[0] === n.r[1] ? [n.r[0], n.r[0], n.r[0], n.r[0]] : n.r.slice();
+      if (bgLegal(n, n.t).length) return n;
+      n.sk = { w: n.t, r: n.r.slice() };
+    }
+    n.res = "d"; n.t = -1; n.d = []; n.why = "nobody can move"; return n;
+  }
+  const bg = {
+    init(first, rng = Math.random) {
+      const p = Array(24).fill(0); p[23] = 2; p[12] = 5; p[7] = 3; p[5] = 5; p[0] = -2; p[11] = -5; p[16] = -3; p[18] = -5;
+      const n = { g: "bg", t: 1 - first, res: null, p, bar: [0, 0], off: [0, 0], r: [0, 0], d: [] };
+      return bgAdvance(n, rng);
+    },
+    move(s, who, m, rng = Math.random) {
+      if (!Number.isInteger(m) || m < 0 || m > 26 * 64) return { error: "Pick a checker and where it goes." };
+      const f = (m >> 6) - 1, t = (m & 63) - 1, hit = bgLegal(s, who).find(x => x.f === f && x.t === t);
+      if (!hit) return { error: "That move isn’t allowed." };
+      const b = bgApply(s, who, f, t), n = clone(s); n.p = b.p; n.bar = b.bar; n.off = b.off; n.d = bgRest(s.d, hit.die); n.last = [who, f, t, s.p[t] * bgSign(who) === -1 ? 1 : 0]; delete n.sk;
+      if (n.off[who] === 15) { n.res = who; n.t = -1; n.d = []; return { state: n }; }
+      if (!n.d.length || !bgLegal(n, who).length) bgAdvance(n, rng);
+      return { state: n };
+    },
+    hint: (s, w) => bgLegal(s, w).map(x => bgEnc(x.f, x.t)),
+  };
+
+  const RULES = { ut, ttt, c4, dab, rps, rv, ck, ch, mc, gm, bs, bg };
   const known = g => Object.prototype.hasOwnProperty.call(RULES, g);
   /** who may act right now? (rps: anyone who hasn't picked yet) */
   function canAct(s, who) { if (s.res !== null) return false; if (s.g === "rps") return s.p[who] === null; return s.t === who; }
@@ -367,7 +443,7 @@
     known,
     init: (g, first = 0, rng) => RULES[g].init(first, rng),
     hint: (s, who) => (RULES[s.g] && RULES[s.g].hint ? RULES[s.g].hint(s, who) : []),   // legal moves worth highlighting (Reversi, Checkers)
-    move(s, who, m) { if (!known(s.g)) return { error: "Unknown game." }; if (who !== 0 && who !== 1) return { error: "Not a player." }; if (!canAct(s, who)) return { error: s.res !== null ? "That game is over." : "It isn’t your turn." }; return RULES[s.g].move(s, who, m); },
+    move(s, who, m, rng) { if (!known(s.g)) return { error: "Unknown game." }; if (who !== 0 && who !== 1) return { error: "Not a player." }; if (!canAct(s, who)) return { error: s.res !== null ? "That game is over." : "It isn’t your turn." }; return RULES[s.g].move(s, who, m, rng); },
     canAct,
     needsPromo: (s, who, f, t) => (s.g === "ch" ? ch.promo(s, who, f, t) : false),   // does this chess move need the promotion choice?
     view(s, who) { if (RULES[s.g] && RULES[s.g].view) return RULES[s.g].view(s, who); if (s.g !== "rps") return s; const n = clone(s); n.p = n.p.map((v, i) => (i === who ? v : v === null ? null : 9)); return n; },   // 9 = "picked, but you can't see what"
