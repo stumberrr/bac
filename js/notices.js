@@ -77,7 +77,7 @@ async function pending() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pending(); });
 setTimeout(admin, 3000);
 const am = document.createElement("div"); am.className = "modal"; am.id = "admm";
-am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent. <b>Hide</b> removes a suggestion from this list and tells the player nothing.</p><label class="chk small"><input type="checkbox" id="admh"> Show hidden</label><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admpb">👥 Players</button><button id="admtb">🧹 Fix play time</button><button id="admx">Close</button></div></div>';
+am.innerHTML = '<div class="box admb"><h2>🛠 Suggestions</h2><p class="small">Tap a button to send that player a pop-up the next time they load the game. It quotes their suggestion back to them. ✔ means it was already sent. <b>Hide</b> removes a suggestion from this list and tells the player nothing.</p><div class="mrow" style="justify-content:center;margin:6px 0"><button id="admpb">👥 Players</button></div><label class="chk small"><input type="checkbox" id="admh"> Show hidden</label><div id="adml">Loading…</div><div class="mrow" style="justify-content:center"><button id="admx">Close</button></div></div>';
 const ap = document.createElement("div"); ap.className = "modal"; ap.id = "admp";
 ap.innerHTML = '<div class="box admb"><h2>👥 Players</h2><p class="small">When each player last synced their game to the cloud (it syncs about every 5 minutes while the game is open), newest first. Only players with an account show up here.</p><div id="admpl">Loading…</div><div class="mrow" style="justify-content:center"><button id="admpx">Close</button></div></div>';
 const verTxt = p => { if (!p.last) return ""; const top = typeof CHANGELOG !== "undefined" ? CHANGELOG[0].n : 0, e = p.cv && typeof CHANGELOG !== "undefined" ? CHANGELOG.find(c => c.n === p.cv) : null;
@@ -91,20 +91,7 @@ const openPlayers = async () => {
     L.innerHTML = `<p class="small"><b>${j.total}</b> players · ${j.players.filter(p => p.last && Date.now() - p.last < 864e5).length} synced in the last 24 hours</p>` + j.players.map(p => `<div class="admr"><b>${esc(p.name || "?")}</b>${p.discord ? ` <span class="small">(${esc(p.discord)})</span>` : ""}${p.banned ? " 🚫" : ""}<div class="small">${whenTxt(p.last)}${verTxt(p)}</div></div>`).join("");
   } catch (e) { L.textContent = "Couldn’t load: " + e.message; }
 };
-const at = document.createElement("div"); at.className = "modal"; at.id = "admt";
-at.innerHTML = '<div class="box admb"><h2>🧹 Fix play time</h2><p class="small">Old versions counted idle time (a lost call left open, videos) as active time. This removes it from players who have not synced in the last 24 hours. Players who are playing fix their own save when they reload.</p><div id="admtl">Loading…</div><div class="mrow" style="justify-content:center"><button class="big" id="admta" hidden>Apply</button><button id="admtx">Close</button></div></div>';
-const hrs = s => (s / 3600).toFixed(1) + "h";
-const openTrim = async () => {
-  at.classList.add("show"); const L = $("admtl"), A = $("admta"); A.hidden = true; L.textContent = "Checking…";
-  try {
-    const j = await call("/admin/trim-play", { method: "POST", body: JSON.stringify({ apply: false }) });
-    if (!j.changes.length) { L.textContent = "Nothing to fix (" + j.checked + " saves checked)."; return; }
-    L.innerHTML = `<p class="small">${j.changes.length} of ${j.checked} saves would change:</p>` + j.changes.map(c => `<div class="admr"><b>${esc(c.name || "?")}</b>: ${hrs(c.before)} → ${hrs(c.after)}${c.lostAch ? ` · loses ${c.lostAch} time achievement${c.lostAch > 1 ? "s" : ""}` : ""}</div>`).join("");
-    A.hidden = false; A.disabled = false; A.textContent = "Apply to " + j.changes.length + " save" + (j.changes.length > 1 ? "s" : "");
-    A.onclick = async () => { A.disabled = true; try { const k = await call("/admin/trim-play", { method: "POST", body: JSON.stringify({ apply: true }) }); L.innerHTML = `<p>✔ Fixed ${k.changes.length} save${k.changes.length === 1 ? "" : "s"}.</p>`; A.hidden = true; } catch (e) { L.textContent = "Failed: " + e.message; } };
-  } catch (e) { L.textContent = "Couldn’t check: " + e.message; }
-};
-document.body.appendChild(am); document.body.appendChild(ap); document.body.appendChild(at); $("admtb").onclick = openTrim; $("admtx").onclick = () => at.classList.remove("show"); at.onclick = e => { if (e.target === at) at.classList.remove("show"); }; $("admpx").onclick = () => ap.classList.remove("show"); ap.onclick = e => { if (e.target === ap) ap.classList.remove("show"); }; $("admpb").onclick = openPlayers; $("admx").onclick = () => { am.classList.remove("show"); pending(); }; $("admh").onchange = openAdmin; am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
+document.body.appendChild(am); document.body.appendChild(ap); $("admpx").onclick = () => ap.classList.remove("show"); ap.onclick = e => { if (e.target === ap) ap.classList.remove("show"); }; $("admpb").onclick = openPlayers; $("admx").onclick = () => { am.classList.remove("show"); pending(); }; $("admh").onchange = openAdmin; am.onclick = e => { if (e.target === am) am.classList.remove("show"); };
 async function openAdmin() {
   am.classList.add("show"); const L = $("adml"); L.textContent = "Loading…";
   try {
