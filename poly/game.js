@@ -9,10 +9,11 @@ const Game = (() => {
   let RNG = Math.random;   // solo games: where the dice come from (tests and recordings can swap in their own)
   let mode = "", st = null, me = 0, G = null, lastN = 0, q = [], busy = false, pos = [], over = false, tab = "log", hl = -1, acting = false;
   let stage = -1, lastMsg = "", seenOffer = {}, chimed = "", botT = 0, pollOn = false, pollCtl = null, chatT = 0, gotAt = 0, logs = [], shownCash = [], doneShown = false, soloCfg = null, statsSaved = false;
-  let pendingGo = null, spotKey = "", walking = null, setHint = {}, buyOpen = false;
+  let pendingGo = null, spotKey = "", walking = null, setHint = {}, buyOpen = false, raiseKey = "";
   const PACE = { relaxed: 1.35, normal: 1, quick: 0.55 };
   const paceF = () => PACE[PSet.pace] || 1;
-  const isBot = i => !!(st && st.pl[i] && st.pl[i].bot) && i !== me;
+  const gaveUp = () => !!(st && st.pl[me] && st.pl[me].left);   // solo: you gave up and a bot plays your seat
+  const isBot = i => !!(st && st.pl[i] && st.pl[i].bot) && (i !== me || gaveUp());
   const mul = e => (e && e.p !== undefined && isBot(e.p) ? (PSet.pace === "quick" ? 0.3 : 0.4) : e && e.p === me ? paceF() : 0.85);   // bots stay quick
   const wait = (ms, e) => new Promise(r => setTimeout(r, ms * mul(e)));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -23,7 +24,7 @@ const Game = (() => {
   function start(o) {
     stop();
     mode = o.mode; st = o.state; me = o.me; VIEWER = me; G = o.game || null; soloCfg = o.cfg || soloCfg; over = st.ph === "over"; statsSaved = !!o.statsSaved;
-    q = []; busy = false; acting = false; seenOffer = {}; chimed = ""; tab = "log"; logs = []; doneShown = false; hl = -1; lastMsg = ""; pendingGo = null; spotKey = ""; setHint = {};
+    q = []; busy = false; acting = false; seenOffer = {}; chimed = ""; tab = "log"; logs = []; doneShown = false; hl = -1; lastMsg = ""; pendingGo = null; spotKey = ""; setHint = {}; raiseKey = "";
     chatT = G && G.chat.length ? G.chat[G.chat.length - 1].t : 0;
     Screens.show("game");
     $("gbody").innerHTML = `<div class="game"><div class="bcol"><div class="bwrap" id="bwrap"></div></div><div class="side"><div class="pls" id="pls"></div>
@@ -108,7 +109,7 @@ const Game = (() => {
     });
   }
   async function moveTok(e) {
-    const p = e.p, from = e.from, to = e.to, n = e.n, mine = p === me, bot = isBot(p), cam = mine && PSet.cam && !e.ff;
+    const p = e.p, from = e.from, to = e.to, n = e.n, mine = p === me && !gaveUp(), bot = isBot(p), cam = mine && PSet.cam && !e.ff;
     pos[p] = from;
     if (cam) { Cam.focus(from, Cam.zoom(), 520); await sleep(380); }
     if (n < 0) { for (let k = 0; k < -n; k++) { pos[p] = (pos[p] + 39) % 40; Board.tokens(st, pos, p); Board.hop(p); Sfx.play("step"); if (cam) Cam.focus(pos[p], Cam.zoom(), 260); await wait(260, e); } }
@@ -122,7 +123,7 @@ const Game = (() => {
     const q2 = SQ[to], clip = q2.t === "rr" && q2.v < 4 ? "bac" + q2.v : LAND[to];
     if (clip && !Clips.play(clip) && to === 20) Vox.play("committed");
     if (mine && st.own[to] === me && POLY.OWN.includes(to)) await Spot.open(to, { st, status: `🏠 <b>It’s yours!</b>${q2.t === "p" && st.lvl[to] ? " · " + esc(q2.u[st.lvl[to] - 1]) : ""}`, auto: 2200 * paceF() });
-    if (cam && !(mine && st.ph === "buy" && st.own[to] < 0)) Cam.reset();
+    if (cam && !(mine && st.ph === "buy" && st.pl[me].pos === to && POLY.OWN.includes(to) && st.own[to] < 0)) Cam.reset();   // stay zoomed in only if you have to decide about this square
     await wait(mine ? 260 : 160, e);
   }
   function showCard(e) {
@@ -133,7 +134,7 @@ const Game = (() => {
     c.classList.remove("flip"); void c.offsetWidth; c.classList.add("flip");
   }
   function cardWait(e) {   // your cards stay until you tap them (or a few seconds pass); everyone else's flash by
-    const c = $("ccard"), ms = e.p === me ? 4200 * paceF() : isBot(e.p) ? (PSet.pace === "quick" ? 800 : 1100) : 2200;
+    const c = $("ccard"), ms = e.p === me && !gaveUp() ? 4200 * paceF() : isBot(e.p) ? (PSet.pace === "quick" ? 800 : 1100) : 2200;
     return new Promise(res => { let t = 0; const fin = () => { clearTimeout(t); if (c) { c.onclick = null; c.hidden = true; } res(); }; if (c) c.onclick = fin; t = setTimeout(fin, ms); });
   }
   // the colors move on as the game goes (see STAGES in poly/ui.js)
@@ -151,7 +152,7 @@ const Game = (() => {
     const t = evText(e, st);
     if (t) { addLog(e, t); if (e.k !== "round") setMsg(t); }
     if (ff) { if (e.k === "move" || e.k === "jail") pos[e.p] = e.k === "jail" ? 10 : e.to; if (e.k === "win") { over = true; await gameOver(); } return; }
-    const mine = e.p === me, nm = i => esc(st.pl[i] ? st.pl[i].n : "?");
+    const mine = e.p === me && !gaveUp(), nm = i => esc(st.pl[i] ? st.pl[i].n : "?");
     switch (e.k) {
       case "roll": case "roll2": {
         await Dice3.roll(e.d, isBot(e.p) ? (PSet.pace === "quick" ? 260 : 340) : e.k === "roll2"); Sfx.play("dice");
@@ -185,6 +186,7 @@ const Game = (() => {
       case "get": case "pot": Board.floatText(pos[e.p], "+" + money(e.amt), true); Sfx.play("cash"); renderPlayers(); await wait(450, e); break;
       case "card": {   // a card can bring its own clip, voice line, song or stamp (see CARDS in poly/engine.js)
         const cd = POLY.CARDS[e.deck][e.c] || {};
+        if (Cam.zoomed) { Cam.reset(); await sleep(320); }   // the card needs the whole board
         showCard(e); Sfx.play("flip");
         const shown = cd.clip ? Clips.play(cd.clip) : e.deck === "rng" ? Clips.play("rng") : false;
         if (!shown && cd.vo) Vox.play(cd.vo);
@@ -236,10 +238,10 @@ const Game = (() => {
       case "lap1": case "norent": await wait(450, e); break;
       case "owe": Sfx.play("bad"); await wait(350, e); break;
       case "offer": if (e.to === me) { Sfx.play("turn"); FX.chip(`🤝 ${nm(e.p)} sent you a trade offer`, 2600); } await wait(200, e); break;
-      case "trade": Vox.play("guarantee"); Board.draw(st, hl); renderPlayers();
+      case "trade": Vox.play("guarantee"); Board.draw(st, hl); renderPlayers(); if (tab === "trades") renderPane();
         if (e.p === me || e.to === me) await FX.trade(true, e.p, e.to, st); else { Sfx.play("cash"); FX.chip(`🤝 ${nm(e.p)} and ${nm(e.to)} made a trade`, 2400); }
         await wait(300, e); break;
-      case "reject": if (e.p === me) await FX.trade(false, e.p, e.to, st); await wait(200, e); break;
+      case "reject": if (tab === "trades") renderPane(); if (e.p === me) await FX.trade(false, e.p, e.to, st); await wait(200, e); break;
       case "bankrupt": Sfx.play("bad"); if (!Clips.play("out") && e.why !== "resign") Vox.play("fiddle");
         Board.draw(st, hl); renderPlayers(); await FX.glitch(`${e.why === "resign" ? "🏳️" : "💀"} ${nm(e.p)} ${e.why === "resign" ? "resigned" : "is out of the call"}`); break;
       case "dealt": Board.draw(st, hl); renderPlayers(); await wait(250, e); break;
@@ -272,14 +274,16 @@ const Game = (() => {
   function renderCenter() {
     if (!$("cacts")) return;
     renderTurnBits();
-    const l = L(), free = !busy && !acting && !over && st.pl[me] && !st.pl[me].out;
+    const l = L(), free = !busy && !acting && !over && st.pl[me] && !st.pl[me].out && !gaveUp();
     let a = "";
     if (free) {
       if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? '<button data-g="bail">💵 Pay ₵50</button>' : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>hold to shake, let go to throw</small></button>`;
       if (l.decline) { const sq = st.pl[me].pos; a += `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(SQ[sq].price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button><button class="sm" data-g="spot" data-sq="${sq}">🔍 Look</button>`; }
       if (l.tim) a += `<button class="bad big" data-g="fight">⚔️ Fight (roll ${l.timNeed}+)</button><button data-g="terms">📜 Agree to his terms (₵50)</button>`;
       if (l.bid) a += '<button class="pri big" data-g="bidopen">🔨 Place your bid</button>';
-      if (l.owe) a += `<button class="ok" data-g="pay" ${l.pay ? "" : "disabled"}>Pay ${money(st.debt.amt)}</button><button data-g="autoraise">🏦 Raise it for me</button><button class="bad sm" data-g="bankruptask">Go bankrupt</button>`;
+      if (l.owe) a += l.bankrupt ? '<button class="bad big" data-g="bankruptask">Go bankrupt</button>'
+        : (l.pay ? `<button class="ok big" data-g="pay">Pay ${money(st.debt.amt)}</button><button class="sm" data-g="raiseopen">💸 Sell more</button>` : `<button class="pri big" data-g="raiseopen">💸 Raise ${money(st.debt.amt - st.pl[me].cash)}</button>${PSet.pace === "quick" ? '<button data-g="autoraise">🏦 Raise it for me</button>' : ""}`)
+          + '<button class="sm ghost" data-g="giveupask">🏳️ Give up</button>';
       if (l.end) a += '<button class="pri big" data-g="end">End turn ➜</button>';
       if (l.manage && l.build.length) a += `<button class="upg${setHint[st.turns] ? " glow" : ""}" data-g="build">🏗️ Upgrade</button>`;
       if (l.manage) a += '<button class="sm" data-g="tradeopen">🤝 Trade</button>';
@@ -287,7 +291,8 @@ const Game = (() => {
     let msg = lastMsg;
     if (free && l.decline) { const sq = st.pl[me].pos, s2 = SQ[sq]; msg = `<b>${esc(s2.n)}</b> is for sale. ${s2.t === "p" ? "Rent " + money(s2.rent[0]) + ", " + money(s2.rent[0] * 2) + " with the whole set." : s2.t === "rr" ? "BAC videos pay more the more you own." : "Rent is 4× the dice, 10× with both SMPs."}${l.buy ? "" : ' <span class="bad-t">You can’t afford it.</span>'}`; }
     else if (free && l.tim) { const sq = st.tim.sq, o = st.own[sq]; msg = `<img class="timmsg" src="img/timrek.png" alt=""><b>Timrek the Terrible</b> has the host chair at <b>${esc(SQ[sq].n)}</b>. Roll ${l.timNeed} or more on one die to beat him: <span class="ok-t">+${money(l.timAmt)}</span>. Lose and you pay ${money(POLY.TIM_LOSS)}.${o >= 0 && o !== me ? " (While he sits there, " + esc(st.pl[o].n) + " earns nothing from it…)" : ""}`; }
-    else if (free && l.owe) msg = `You owe <b>${money(st.debt.amt)}</b>${st.debt.to >= 0 ? " to " + pname(st, st.debt.to) : ""}. Sell upgrades or mortgage properties (tap them, or 🏠 My stuff) to raise it.`;
+    else if (free && l.owe) msg = `You owe <b>${money(st.debt.amt)}</b>${st.debt.to >= 0 ? " to " + pname(st, st.debt.to) : ""} and have ${money(st.pl[me].cash)}. ${l.bankrupt ? '<span class="bad-t">Even selling everything won’t cover it.</span>' : l.pay ? '<span class="ok-t">You have enough now.</span>' : "Pick what to sell or mortgage to raise the rest."}`;
+    else if (gaveUp() && !over) msg = `${lastMsg}<br><span class="muted">🤖 A bot is playing your seat now.</span>`;
     else if (free && l.end && l.build.length) msg = `${lastMsg}<br><span class="warn-t">🏗️ You can upgrade ${l.build.length === 1 ? esc(short(SQ[l.build[0]].n)) : l.build.length + " properties"} before you end your turn.</span>`;
     else if (!busy && !over && !myTurnish()) {
       const need = POLY.needs(st).filter(i => i !== me);
@@ -296,6 +301,7 @@ const Game = (() => {
     }
     $("cmsg").innerHTML = msg;
     const pk = $("timpeek"); if (pk) pk.hidden = !st.tim || over || st.ph === "tim";   // Timrek watches from the corner while he holds a chair (during a fight he's in the message instead)
+    if (gaveUp() && !over && !acting) a = '<div class="small muted" style="width:100%;text-align:center">🤖 A bot is playing your seat now.</div><button class="pri" data-g="skipend">⏩ Skip to the end</button><button class="sm" data-g="menu">🏠 Menu</button>';
     const html = a || (acting ? '<span class="spin"></span>' : "");
     if ($("cacts").innerHTML !== html) $("cacts").innerHTML = html;
     Board.mark(free && l.manage ? l.build : [], "canbuild");
@@ -365,7 +371,7 @@ const Game = (() => {
     const rules = rulesList(st.set).join(" · ");
     return `<div class="col"><div class="small muted">${esc(rules)}${mode === "online" && G ? " · " + G.set.timer + " s per move · code " + esc(G.code) : ""}</div>
       <button data-g="full">⛶ Big board${document.body.classList.contains("big") ? " (on)" : ""}</button><button data-g="settings">⚙️ Sound, pace and controls</button><button data-g="help">❓ How to play</button>
-      ${over ? "" : mode === "online" ? '<button class="bad" data-g="leaveask">🚪 Leave the game (a bot takes your seat)</button>' : '<button class="bad" data-g="resignask">🏳️ Resign this game</button>'}
+      ${over ? "" : mode === "online" ? '<button class="bad" data-g="leaveask">🚪 Leave the game (a bot takes your seat)</button>' : gaveUp() ? "" : '<button class="bad" data-g="giveupask">🏳️ Give up (a bot plays your seat)</button>'}
       <button data-g="menu">🏠 Back to the BACopoly menu${mode === "solo" && !over ? " (your game is saved)" : ""}</button></div>`;
   }
 
@@ -383,6 +389,8 @@ const Game = (() => {
     if (over) return;
     if (buyOpen && !l.decline) Spot.close();   // the choice is gone (online: your time ran out and the game chose for you)
     if (l.bid && !modalOpen()) openBid();
+    if (l.owe && !l.pay && !modalOpen() && !busy) { const key = st.turns + ":" + st.debt.amt + ":" + st.debt.why; if (raiseKey !== key) { raiseKey = key; openRaise(); } }
+    if (!l.owe && modalOpen("raise")) closeModal();
     // you landed somewhere you can buy: the property opens up big, with the choice right there
     if (l.decline && !modalOpen()) { const key = st.turns + ":" + st.pl[me].pos; if (spotKey !== key) { spotKey = key; buySpot(); } }
     else if (Cam.zoomed && !l.decline) Cam.reset();
@@ -432,6 +440,40 @@ const Game = (() => {
       if (!(await act(a))) return;
       if (mode === "online") await sleep(150);
     }
+  }
+
+  /* ---------- owing money: you pick what to sell or mortgage (🏦 Raise it for me is only offered on the quick pace) ---------- */
+  function openRaise() {
+    const l = L(); if (!l.owe || !st.debt) { if (modalOpen("raise")) closeModal(); return; }
+    const d = st.debt, p = st.pl[me], have = p.cash, pct = Math.max(0, Math.min(100, Math.round(have / d.amt * 100)));
+    const mine = POLY.OWN.filter(x => st.own[x] === me), rows = mine.map(x => {
+      const b = [];
+      if (l.sell.includes(x)) b.push(`<button class="sm" data-pa="sell" data-sq="${x}">⬇️ Sell ${esc(SQ[x].u[st.lvl[x] - 1])} <b class="ok-t">+${money(GROUPS[SQ[x].g].house / 2)}</b></button>`);
+      if (l.mort.includes(x)) b.push(`<button class="sm" data-pa="mort" data-sq="${x}">🏦 Mortgage <b class="ok-t">+${money(SQ[x].price / 2)}</b></button>`);
+      const why = !b.length ? (st.mort[x] ? "mortgaged" : POLY.mortErr(st, me, x) || "") : SQ[x].t === "p" && st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> rent ${money(POLY.rentOf(st, x, 7))}` : "rent " + money(POLY.rentOf(st, x, 7));
+      return { x, h: `<div class="prop${st.mort[x] ? " m" : ""}${b.length ? "" : " dim"}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${why}</small></div><div class="col">${b.join("")}</div></div>`, ok: b.length };
+    }).sort((a, b) => b.ok - a.ok).map(r => r.h).join("");
+    modal(`<h2>💸 You owe ${money(d.amt)}</h2><p class="small muted" style="margin-top:0">${d.to >= 0 ? "To " + esc(st.pl[d.to].n) + ". " : ""}${l.bankrupt ? '<span class="bad-t">Even selling everything won’t cover it, so you’re out of the game.</span>' : "Choose what to sell or mortgage. Upgrades sell for half what they cost, and a mortgage gives you half the property’s price (it charges no rent until you pay it off)."}</p>
+      <div class="rmeter${l.pay ? " ok" : ""}"><i style="width:${pct}%"></i><span>${money(have)} of ${money(d.amt)}${l.pay ? " ✔" : " · " + money(d.amt - have) + " to go"}</span></div>
+      <div class="list" style="margin-top:8px">${rows || '<p class="muted">You don’t own anything to sell.</p>'}</div>
+      <div class="row end" style="margin-top:12px">${l.bankrupt ? '<button class="bad" data-g="bankruptask">Go bankrupt</button>' : `<button class="sm ghost" data-g="giveupask">🏳️ Give up</button>${PSet.pace === "quick" && !l.pay ? '<button data-g="autoraise">🏦 Raise it for me</button>' : ""}<button data-x="1">Later</button><button class="${l.pay ? "ok big" : ""}" data-g="pay" ${l.pay ? "" : "disabled"}>Pay ${money(d.amt)}</button>`}</div>`, { kind: "raise", wide: true });
+  }
+  // solo, after you give up: play every bot move right away and jump to the result
+  function finishNow() {
+    if (mode !== "solo" || over || !st) return;
+    clearTimeout(botT);
+    let s = st;
+    for (let n = 0; n < 40000 && s.ph !== "over"; n++) {
+      const need = POLY.needs(s), pend = POLY.pending(s), b = need.find(i => s.pl[i].bot) ?? pend.find(i => s.pl[i].bot && s.trades.some(t => t.to === i));
+      if (b === undefined) break;
+      const a = POLY.bot(s, b, RNG); if (!a) break;
+      const r = POLY.act(s, b, a, RNG); if (r.error) break; s = r.state;
+    }
+    q = []; st = s; lastN = st.evn - 1; pos = st.pl.map(p => p.pos); Dice3.show(st.dice); applyStage(false);
+    const w = st.evs.filter(e => e.k === "win").pop(); if (w) addLog(w, evText(w, st) || "");
+    if (st.ph === "over") over = true;
+    saveSolo(); render();
+    if (over) gameOver(); else afterAnim();
   }
 
   /* ---------- rolling: hold the button (or shake your phone) to shake the dice, let go to throw ---------- */
@@ -541,10 +583,9 @@ const Game = (() => {
   }
   function showOffer(t) {
     seenOffer[t.id] = 1;
-    const v = POLY.tradeValue(st, me, t, 0.8, 0.9), verdict = v >= 60 ? ["good", "👍 Looks good for you"] : v <= -40 ? ["bad", "👎 Looks bad for you"] : ["even", "🤷 About even"];
     modal(`<h2>🤝 ${esc(st.pl[t.from].n)} wants to trade</h2>
       <div class="tside"><small>You get</small><div>${sideHTML(t.give)}</div></div><div class="tside"><small>You give</small><div>${sideHTML(t.get)}</div></div>
-      <ul class="timp">${impactLines(t, me).join("")}</ul><div class="verd ${verdict[0]}">${verdict[1]}<small>Our quick estimate, counting sets you’d finish or give away.</small></div>
+      <ul class="timp">${impactLines(t, me).join("")}</ul>
       ${feeNote(t.give.p)}<div class="row end" style="margin-top:12px"><button data-x="1">Later</button><button class="bad" data-ta="reject" data-id="${t.id}">Decline</button><button class="ok" data-ta="accept" data-id="${t.id}">Accept</button></div>`, { kind: "offer", wide: true });
   }
   let tr = null;
@@ -591,13 +632,13 @@ const Game = (() => {
     if (doneShown) return; doneShown = true;
     const w = st.evs.filter(e => e.k === "win").pop(), nw = {}; (w && w.nw || []).forEach(([i, v]) => { nw[i] = v; });
     const order = st.pl.map((p, i) => i).sort((a, b) => (st.pl[a].place || 99) - (st.pl[b].place || 99));
-    const iWon = st.win === me;
+    const iWon = st.win === me && !gaveUp();
     Music.scene(iWon ? "win" : "lose"); Cam.reset(); Spot.close();
     if (iWon) { Vox.play("wedidit", true); setTimeout(() => Stamp("guarantee"), 1500); }
     if (mode === "solo" && !statsSaved) { statsSaved = true; try { const k = "bacopoly-local", s = JSON.parse(localStorage.getItem(k) || "{}"); s.games = (s.games || 0) + 1; if (iWon) s.wins = (s.wins || 0) + 1; s.best = Math.max(s.best || 0, nw[me] || 0); localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem("bacopoly-solo"); } catch (e) {} }
     await sleep(iWon ? 1600 : 600);
     const why = w && w.why === "rounds" ? "Time’s up: the richest player wins." : "Everyone else went bankrupt.";
-    modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
+    modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : st.win === me ? "🤖 The bot playing your seat won!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
       <div class="rank">${order.map(i => `<div class="li ${i === st.win ? "w" : ""}"><b style="width:22px">${st.pl[i].place || "–"}</b>${av(st.pl[i].tok, "md")}<div class="grow"><b>${esc(st.pl[i].n)}${i === me && st.pl[i].n !== "You" ? " (you)" : ""}</b><small>${st.pl[i].out ? "bankrupt" : "worth " + money(nw[i] ?? POLY.worth(st, i))} · biggest rent collected ${money(st.pl[i].st.big)}</small></div></div>`).join("")}</div>
       <div class="row end" style="margin-top:12px">${mode === "solo" && soloCfg ? '<button data-g="again">🔁 Play again</button>' : ""}<button class="pri" data-g="menu">🏠 Menu</button></div>`, { kind: "over" });
     renderCenter(); renderPane();
@@ -651,7 +692,7 @@ const Game = (() => {
     const tw = e.target.closest("[data-tw]"); if (tw && tr && modalOpen("trade")) { tr.to = +tw.dataset.tw; tr.get = { c: 0, p: [], j: [0, 0] }; Sfx.play("click"); drawTrade(); return; }
     const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; Sfx.play("click"); renderTabs(); renderPane(); return; }
     const pa = e.target.closest("[data-pa]");
-    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
+    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (modalOpen("raise")) setTimeout(openRaise, 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
     const ta = e.target.closest("[data-ta]");
     if (ta) {
       const id = +ta.dataset.id, k = ta.dataset.ta;
@@ -663,13 +704,17 @@ const Game = (() => {
     const g = e.target.closest("[data-g]"); if (!g) return;
     const k = g.dataset.g;
     if (k === "roll") { if (!rollPtr) { shakeStart(); setTimeout(shakeEnd, 400); } return; }   // keyboard: a short shake
-    if (["buy", "decline", "end", "bail", "card", "pay", "fight", "terms"].includes(k)) { if (k === "card" && !L().card) return; Spot.close(); await act({ a: k }); return; }
+    if (["buy", "decline", "end", "bail", "card", "pay", "fight", "terms"].includes(k)) { if (k === "card" && !L().card) return; Spot.close(); if (k === "pay" && modalOpen("raise")) closeModal(); await act({ a: k }); return; }
+    if (k === "raiseopen") { openRaise(); return; }
+    if (k === "giveupask") { modal(`<h2>🏳️ Give up?</h2><p>A bot takes over your seat and plays ${mode === "online" ? "on without you" : "out the rest of the game (you can watch, or skip to the end)"}. It counts as a loss${mode === "online" ? " on the leaderboards" : ""}.</p><div class="row end"><button data-x="1">Keep playing</button><button class="bad" data-g="${mode === "online" ? "leave" : "giveup"}">Give up</button></div>`); return; }
+    if (k === "giveup") { closeModal(); Spot.close(); await act({ a: "leave" }); return; }
+    if (k === "skipend") { finishNow(); return; }
     if (k === "spot") { buySpot(); return; }
     if (k === "build") { openBuild(); return; }
     if (k === "full") { bigMode(); return; }
     if (k === "bidopen") { openBid(); return; }
     if (k === "bid") { const v = Math.max(0, Math.floor(+$("bidv").value || 0)); if (v > st.pl[me].cash) { toast("You only have " + money(st.pl[me].cash) + "."); return; } closeModal("bid"); await act({ a: "bid", v }); return; }
-    if (k === "autoraise") { await autoRaise(); return; }
+    if (k === "autoraise") { if (modalOpen("raise")) closeModal(); await autoRaise(); return; }
     if (k === "bankruptask") { modal(`<h2>Go bankrupt?</h2><p>You’re out of the game and ${st.debt && st.debt.to >= 0 ? esc(st.pl[st.debt.to].n) + " gets everything you own" : "your properties go back to the bank"}. Only do this if you really can’t raise ${money(st.debt ? st.debt.amt : 0)}.</p><div class="row end"><button data-x="1">Keep trying</button><button class="bad" data-g="bankrupt">Go bankrupt</button></div>`); return; }
     if (k === "bankrupt") { closeModal(); await act({ a: "bankrupt" }); return; }
     if (k === "tradeopen") { tradeOpen(+g.dataset.to); return; }

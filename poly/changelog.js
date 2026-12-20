@@ -6,6 +6,14 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:3, v:"1.2", date:"Dec 20, 2026", title:"Pay your way", items:[
+  "💸 Owe more than you have? A window opens where you pick which upgrades to sell and which properties to mortgage, with a meter showing how close you are. 🏦 Raise it for me is only on the quick pace now.",
+  "🏳️ No more going bankrupt while you could still pay: Go bankrupt only shows up when even selling everything wouldn’t cover it. Had enough? 🏳️ Give up, and a bot plays your seat for the rest of the game.",
+  "🏦 New house rule, off unless you turn it on: Bankruptcy goes to the bank. A bankrupt player’s properties go back on the market for anyone to buy, instead of to whoever they owed.",
+  "🔒 Online ratings now show a meter: your rating appears on the leaderboard after 3 ranked games. After a long break (a month without a ranked game while lots of others are played) a rating slowly drains back toward 1000.",
+  "🤝 Trade offers don’t tell you whether they look good or bad any more. You still see what a deal does to everyone’s sets.",
+  "🛠️ Fixed: the camera could stay zoomed in and cut off cards, pop-ups now stay in the middle of the board, and the Trades tab updates as soon as someone answers."
+ ]},
  {n:2, v:"1.1", date:"Dec 20, 2026", title:"Your turn, your hands", items:[
   "🎲 Roll for real: hold Roll (or shake your phone), let go, and 3D dice tumble across the board. Then tap the board to walk your piece yourself (you can turn that off in ⚙️).",
   "🔍 Landing somewhere opens it up big: the full picture, the inside joke behind it, the rent and all five upgrades.",

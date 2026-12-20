@@ -68,7 +68,7 @@ function rulesList(s, online) {
   return [{ quick: "Quick (20 rounds)", std: "Standard (40 rounds)", long: "Long (80 rounds)", classic: "Classic (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
     money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", s.deal ? s.deal + " dealt properties each" : "",
     s.auction ? "auctions" : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
-    s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : ""].filter(Boolean);
+    s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : ""].filter(Boolean);
 }
 
 /* ---------- the board ----------
@@ -256,7 +256,7 @@ function evText(e, st) {
     case "lap1": return `🔒 ${P(e.p)} can’t buy ${S(e.sq)} yet (house rule: pass Welcome In! once first)`;
     case "norent": return `⛓️ ${P(e.o)} ${isAre(e.o)} stuck in WAC, so ${p2(e.p)} ${e.p === VIEWER ? "pay" : "pays"} no rent at ${S(e.sq)}`;
     case "pot": return `📞 ${P(e.p)} took the BAC jar: <span class="ok-t">+${money(e.amt)}</span>`;
-    case "bankrupt": return e.why === "resign" ? `🏳️ ${P(e.p)} resigned` : `💀 ${P(e.p)} ${isAre(e.p)} out of the call!${e.to >= 0 ? " Everything goes to " + p2(e.to) + "." : ""}`;
+    case "bankrupt": return e.why === "resign" ? `🏳️ ${P(e.p)} resigned` : `💀 ${P(e.p)} ${isAre(e.p)} out of the call!${e.to >= 0 ? " Everything goes to " + p2(e.to) + "." : e.bank ? " Their properties go back on the market." : ""}`;
     case "win": return e.p >= 0 ? `🏆 ${P(e.p)} ${e.p === VIEWER ? "win" : "wins"} BACopoly!` : "The game is over.";
     case "left": return `🚪 ${P(e.p)} left. A bot is playing ${e.p === VIEWER ? "your" : "their"} seat`;
     case "dealt": return `🃏 ${P(e.p)} ${e.p === VIEWER ? "were" : "was"} dealt ${e.sqs.map(S).join(", ")}`;

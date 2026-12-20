@@ -107,6 +107,8 @@ const Spot = (() => {
 /* ---------- the big moments ---------- */
 const FX = (() => {
   const layer = () => { let l = document.getElementById("fxl"); if (!l) { l = document.createElement("div"); l.id = "fxl"; document.body.appendChild(l); } return l; };
+  // pops sit over the middle of the board (on a wide screen the board is on the left, with the players beside it); with a window open, in the middle of the screen
+  const onBoard = (el, fy) => { const w = document.getElementById("bwrap"); if (!w || document.querySelector("#modal.show")) return el; const r = w.getBoundingClientRect(); if (r.width < 50) return el; el.style.left = (r.left + r.width / 2) + "px"; el.style.top = (r.top + r.height * (fy || 0.42)) + "px"; return el; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const centerOf = sq => { const c = document.getElementById("c" + sq); if (!c) return [innerWidth / 2, innerHeight / 2]; const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -132,7 +134,7 @@ const FX = (() => {
       }
     },
     async pop(html, cls, ms) {   // a big word in the middle of the screen ("DOUBLES!", "YOUR TURN")
-      const p = document.createElement("div"); p.className = "fxpop " + (cls || ""); p.innerHTML = html; layer().appendChild(p);
+      const p = document.createElement("div"); p.className = "fxpop " + (cls || ""); p.innerHTML = html; onBoard(p, cls === "turn" ? 0.24 : 0.42); layer().appendChild(p);
       await sleep(ms || 1100); p.classList.add("out"); setTimeout(() => p.remove(), 300);
     },
     async day(k) {   // a new stretch of the game: the screen sweeps to the next call-day gradient
@@ -163,14 +165,14 @@ const FX = (() => {
     },
     async level(sq, lvl) {   // an upgrade goes up: its name, big
       const q = SQ[sq]; if (!q || !q.u) return; const g = GROUPS[q.g];
-      const d = document.createElement("div"); d.className = "lvup" + (lvl === 5 ? " max" : ""); d.style.setProperty("--gc", g.col);
+      const d = document.createElement("div"); d.className = "lvup" + (lvl === 5 ? " max" : ""); d.style.setProperty("--gc", g.col); onBoard(d, 0.38);
       d.innerHTML = `${pic(q, "md")}<div><small>${esc(q.n)} · upgrade ${lvl} of 5</small><b><span class="lvic">${lvl === 5 ? '<i class="crown"></i>' : '<i class="h"></i>'.repeat(lvl)}</span><span>${esc(q.u[lvl - 1])}</span></b><em>Rent is now ${money(q.rent[lvl])}</em></div>`;
       layer().appendChild(d); Sfx.play(lvl === 5 ? "win" : "levelup");
       if (lvl === 5) this.confetti(["#ffd84a", "#fff3b0", g.col], 50);
       await sleep(lvl === 5 ? 2000 : 1500); d.classList.add("out"); setTimeout(() => d.remove(), 300);
     },
     async trade(ok, a, b, st) {   // a trade you're part of went through, or didn't
-      const d = document.createElement("div"); d.className = "tradefx " + (ok ? "ok" : "no");
+      const d = document.createElement("div"); d.className = "tradefx " + (ok ? "ok" : "no"); onBoard(d, 0.4);
       const face = i => (st && st.pl[i] ? av(st.pl[i].tok, "lg") : "");
       d.innerHTML = ok ? `<div class="tfa l">${face(a)}</div><div class="tfm">🤝<b>DEAL!</b></div><div class="tfa r">${face(b)}</div>` : `<div class="tfa">${face(b)}</div><div class="tfm">🙅<b>NOPE</b><small>${esc(st && st.pl[b] ? st.pl[b].n : "")} turned it down</small></div>`;
       layer().appendChild(d); Sfx.play(ok ? "cash" : "bad");

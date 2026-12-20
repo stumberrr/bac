@@ -14,6 +14,14 @@ const Screens = (() => {
   }
   const head = (title, sub, back) => `<header class="top"><a class="logo" href="index.html" title="All BAC games">BAC</a><div><h1>${title}</h1><div class="sub">${sub || ""}</div></div><span class="sp"></span>${back ? `<button data-m="${back}">← Back</button>` : ""}<button data-m="settings" aria-label="Settings">⚙️</button></header>`;
 
+  /* ---------- the online rating: hidden until a few ranked games are played (a meter shows how close you are), and it drains after a long break ---------- */
+  const ratingTxt = s => (s.games >= (s.need || 3) ? String(s.rating) : "🔒 " + s.games + "/" + (s.need || 3));
+  function ratingHTML(s, short) {
+    const need = s.need || 3, pct = Math.min(100, Math.round(s.games / need * 100));
+    return (s.games < need ? `<div class="unlock"><div class="small">🔒 Your rating shows on the leaderboard after <b>${need} ranked games</b>. ${s.games ? "So far: " + s.games + "." : "You haven’t played one yet."}</div><div class="rmeter"><i style="width:${pct}%"></i><span>${s.games} of ${need} ranked games</span></div>${short ? "" : '<div class="small muted" style="margin-top:4px">A game is ranked when at least 2 people play and it reaches round 8.</div>'}</div>` : "")
+      + (s.drain ? `<p class="small warn-t" style="margin:6px 0 0">💤 Your rating drained by ${s.drain} because you haven’t played a ranked game in ${s.idle} days while lots of other games were played. Play a ranked game to stop it.</p>` : "");
+  }
+
   /* ---------- the main menu ---------- */
   function menu() {
     show("menu");
@@ -30,7 +38,7 @@ const Screens = (() => {
         <button data-m="news"><i>📰</i><span>What’s new${newsUnread() ? ' <span class="badge" style="position:static;display:inline-block">NEW</span>' : ""}<small>BACopoly’s update notes</small></span></button>
         <a href="index.html" style="text-decoration:none"><button style="width:100%"><i>🏠</i><span>All BAC games<small>Keep the Call Alive is here too</small></span></button></a>
       </div>
-      <div class="stats"><div class="stat"><b>${loc.games || 0}</b><span>games vs bots</span></div><div class="stat"><b>${loc.wins || 0}</b><span>wins vs bots</span></div>${home ? `<div class="stat"><b>${home.stats.wins}</b><span>online wins</span></div><div class="stat"><b>${home.stats.rating}</b><span>online rating</span></div>` : ""}</div>
+      <div class="stats"><div class="stat"><b>${loc.games || 0}</b><span>games vs bots</span></div><div class="stat"><b>${loc.wins || 0}</b><span>wins vs bots</span></div>${home ? `<div class="stat"><b>${home.stats.wins}</b><span>online wins</span></div><div class="stat"><b>${ratingTxt(home.stats)}</b><span>online rating</span></div>` : ""}</div>
       <p class="small muted" style="text-align:center;margin-top:18px">A fan-made game for the BAC community. It’s separate from Keep the Call Alive: nothing you win in one carries over to the other.</p></div>`;
     if (logged && Date.now() - homeAt > 15000) loadHome().then(() => { if (cur === "menu") menu(); });
   }
@@ -43,14 +51,14 @@ const Screens = (() => {
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online") online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
 
   /* ---------- rules form (solo setup and online games) ---------- */
-  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, timer: 90 } };
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, timer: 90 } };
   // ready-made ways to play. Picking one sets every rule below it; changing any rule afterwards makes it "Custom".
   const PRESETS = [
-    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
-    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
-    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
-    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
-    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1 } },
+    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
+    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
+    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
+    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
+    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1, toBank: 0 } },
   ];
   const presetOf = set => (PRESETS.find(p => Object.keys(p.set).every(k => String(p.set[k]) === String(set[k]))) || {}).k || "";
   let form = null;
@@ -77,9 +85,10 @@ const Screens = (() => {
       ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
       ${chk("evenBuild", "Upgrade evenly", "Upgrade (and sell upgrades on) a set evenly, like the classic rules. Off: any order you like")}
       ${chk("doubles3", "Three doubles = WAC", "Rolling doubles three times in a row drops your call. Off: keep rolling")}
+      ${chk("toBank", "Bankruptcy goes to the bank", "When someone goes bankrupt, their properties go back on the market for anyone to buy instead of to whoever they owed (who still gets their cash)")}
       ${changed ? '<div class="row end" style="margin-top:6px"><button class="sm ghost" data-m="rulesdef">↩ Back to the normal house rules</button></div>' : ""}`;
   }
-  const HOUSE = ["auction", "jackpot", "jailRent", "firstLap", "evenBuild", "doubles3", "timrek", "bagels"];
+  const HOUSE = ["auction", "jackpot", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "timrek", "bagels"];
   function tokHTML(sel, taken) { return `<div class="tokgrid">${CAL.map((c, i) => `<button data-tok="${i}" class="${i === sel ? "on" : ""}" ${taken && taken.includes(i) ? "disabled" : ""} title="${esc(c[0])}">${av(i, "md")}<span>${esc(short(c[0]))}</span></button>`).join("")}</div>`; }
   function solo() {
     show("solo");
@@ -128,7 +137,7 @@ const Screens = (() => {
       <div class="col"><div class="card"><h2 style="font-size:18px;margin-bottom:8px">New game</h2><p class="small muted" style="margin-top:0">Make a lobby, add bots if you like, and share the code (or invite friends from your BAC friends list).</p><button class="pri big" data-m="create" style="width:100%">➕ Create a game</button>
         <div class="row" style="margin-top:10px"><input id="jcode" placeholder="CODE" maxlength="5" style="text-transform:uppercase;letter-spacing:3px;width:120px;font-family:var(--cs);font-size:18px"><button data-m="join">Join with a code</button></div></div>
         ${home.invites.length ? `<div class="card"><h2 style="font-size:18px;margin-bottom:8px">Invites</h2><div class="list">${home.invites.map(v => `<div class="li"><div class="grow"><b>${esc(v.from)} invited you</b><small>Lobby ${esc(v.code)} · ${v.seats} seated</small></div><button class="sm ok" data-m="accinv" data-id="${v.id}">Join</button><button class="sm ghost" data-m="decinv" data-id="${v.id}">✕</button></div>`).join("")}</div></div>` : ""}
-        <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your online stats</h2><div class="stats" style="justify-content:flex-start;margin:0"><div class="stat"><b>${s.games}</b><span>games</span></div><div class="stat"><b>${s.wins}</b><span>wins</span></div><div class="stat"><b>${s.rating}</b><span>rating</span></div><div class="stat"><b>${money(s.best)}</b><span>richest finish</span></div></div><p class="small muted" style="margin-bottom:0">Games count when at least 2 people play and the game reaches round 8. Leaving a game counts as a loss.</p></div></div>
+        <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your online stats</h2><div class="stats" style="justify-content:flex-start;margin:0"><div class="stat"><b>${s.games}</b><span>games</span></div><div class="stat"><b>${s.wins}</b><span>wins</span></div><div class="stat"><b>${ratingTxt(s)}</b><span>rating</span></div><div class="stat"><b>${money(s.best)}</b><span>richest finish</span></div></div>${ratingHTML(s)}<p class="small muted" style="margin-bottom:0">Games count when at least 2 people play and the game reaches round 8. Leaving a game counts as a loss.</p></div></div>
       <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your games</h2><div class="list">${act.length ? act.map(gRow).join("") : '<p class="muted small">No games going. Create one or join with a code.</p>'}${done.length ? '<div class="ghead">Finished recently</div>' + done.map(gRow).join("") : ""}</div>
         <p class="small muted">Games keep going while you’re away: when your time for a move runs out, the game makes a safe move for you. You can close the page and come back.</p><button class="ghost sm" data-m="logout">Log out on this device</button></div></div></div>`;
   }
@@ -193,11 +202,14 @@ const Screens = (() => {
     const el = $("scr-board");
     const K = { wins: ["Wins", r => r.wins + " win" + (r.wins === 1 ? "" : "s"), r => r.games + " games"], rating: ["Rating", r => r.rating, r => r.games + " games · " + r.wins + " wins"], rich: ["Richest finish", r => money(r.best), r => r.wins + " wins"], rent: ["Biggest rent", r => money(r.rent), r => "in one go"] };
     el.innerHTML = `<div class="wrap">${head("Leaderboards", "Online games only (at least 2 people, round 8 or later)", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
+    if (lbKind === "rating" && Net.token() && !home) await loadHome();
     const r = await Net.api("/poly/board?kind=" + lbKind);
     if (cur !== "board") return;
     const rows = r.ok ? r.j.rows : null, k = K[lbKind];
-    $("lbl").innerHTML = !rows ? '<p class="muted">Can’t load the leaderboard right now.</p>' : !rows.length ? '<p class="muted">Nobody yet! Play an online game with a friend to be first.</p>' :
-      `<div class="list">${rows.map((x, i) => `<div class="li"><b style="width:26px">${i + 1}</b><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc((x.name || "?")[0])}</span><div class="grow"><b>${esc(x.name)}</b><small>${esc(k[2](x))}</small></div><b>${esc(k[1](x))}</b></div>`).join("")}</div>`;
+    const need = (r.ok && r.j.need) || 3, mine = home && home.stats;
+    const note = lbKind !== "rating" ? "" : `<p class="small muted" style="margin:0 0 8px">Everyone starts at 1000. Ratings show here after ${need} ranked games (online, at least 2 people, round 8 or later). After a long break (a month without a ranked game while lots of others are played) a rating slowly drains back toward 1000.</p>${mine ? ratingHTML(mine, true) : ""}`;
+    $("lbl").innerHTML = note + (!rows ? '<p class="muted">Can’t load the leaderboard right now.</p>' : !rows.length ? '<p class="muted">Nobody yet! Play an online game with a friend to be first.</p>' :
+      `<div class="list">${rows.map((x, i) => `<div class="li"><b style="width:26px">${i + 1}</b><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc((x.name || "?")[0])}</span><div class="grow"><b>${esc(x.name)}</b><small>${esc(k[2](x))}${x.drain ? " · 💤 −" + x.drain + " from a long break" : ""}</small></div><b>${esc(k[1](x))}</b></div>`).join("")}</div>`);
   }
 
   /* ---------- help ---------- */
@@ -213,7 +225,7 @@ const Screens = (() => {
       <h3>Call Dropped! and We Are Committed</h3><p>Land on <b>Call Dropped!</b>, draw the wrong card, or roll doubles three times in a row, and you wake up in <b>We Are Committed</b> (WAC, the old group: nobody wants to be there). To get out, roll doubles, pay ₵50, or use a BAC Invite. After 3 tries you pay ₵50 and go. Just visiting? Nothing happens.</p>
       <h3>Back And Committed</h3><p>The corner where the call lives. Nothing happens here… unless the <b>BAC jar</b> house rule is on: then every tax, card fine and WAC bail goes into a jar, and whoever lands here takes it all.</p>
       <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to a <b>sealed-bid auction</b>: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
-      <h3>Money trouble</h3><p>Can’t pay? Sell upgrades (half price back) or mortgage properties (half their price; mortgaged properties don’t charge rent). Paying off a mortgage costs 10% extra. If you still can’t pay, you’re bankrupt and out, and whoever you owed gets everything.</p>
+      <h3>Money trouble</h3><p>Can’t pay? A window opens where you choose what to give up: sell upgrades (half price back) or mortgage properties (half their price; mortgaged properties don’t charge rent). Paying off a mortgage costs 10% extra. (On the quick pace there’s also a 🏦 Raise it for me button.) You only go bankrupt if even selling everything wouldn’t cover it: then you’re out, and whoever you owed gets everything (unless the <b>Bankruptcy goes to the bank</b> house rule is on). Had enough? 🏳️ Give up, and a bot plays your seat for the rest of the game.</p>
       <h3>Trades</h3><p>Trade properties, commitment and BAC Invite cards with anyone, any time. Swapping to finish your sets is how games are won. (A set with upgrades on it can’t be traded until you sell them.)</p>
       <h3>Timrek the Terrible ${TIMF}</h3><p><img class="helptim" src="img/timrek.png" alt="Timrek the Terrible">Every so often Timrek takes the host chair on someone’s property. While he sits there, it earns its owner nothing. Land on him and you choose: <b>fight</b> (roll one die; beat his number and you win a reward and he leaves) or <b>agree to his terms</b> (pay ₵50 and move on). Lose the fight and you pay ₵100. He gets tougher every time he’s beaten, and if nobody beats him he gets bored and leaves after a few rounds. Tip: if he’s sitting on a rival’s best property, maybe leave him there.</p>
       <h3>Bagels 🥯</h3><p>Golden bagels turn up on the board now and then: land on one for ₵100. Red ones are usually Timrek’s counterfeits (−₵75)… but a few are blessed (+₵250). Watch out for the winter bagel ❄️: it freezes you for a turn.</p>
@@ -225,11 +237,12 @@ const Screens = (() => {
         <li><b>First lap</b> (off): nobody buys until they’ve passed Welcome In! once.</li>
         <li><b>Upgrade evenly</b> (on): the classic rule. Off: upgrade a set in any order.</li>
         <li><b>Three doubles = WAC</b> (on): off, and doubles just keep coming.</li>
+        <li><b>Bankruptcy goes to the bank</b> (off): a bankrupt player’s properties go back on the market for anyone to buy, instead of to whoever they owed. (They still get the cash.)</li>
         <li><b>Quick start</b>: everyone is dealt 1 to 3 random properties at the start.</li>
         <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: 20, 40 or 80 rounds, or until one is left.</li>
         <li><b>Ways to play</b>: Quick, Standard, Long, Classic (the real board game rules, no round limit) and BAC chaos set all of these at once.</li>
       <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
-      <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8.</p>
+      <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8. Everyone’s rating starts at 1000 and shows on the leaderboard after 3 ranked games. A rating only drains after a long break: a month without a ranked game while lots of other games are played.</p>
       <h3>What’s on the board</h3><div class="hsets">${sets}</div>
       <div class="hset"><div class="hsh" style="--gc:#d9ffff"><b>The BAC videos</b> <span class="muted small">railroads · ₵200</span></div>${POLY.RR.map(x => `<div class="hp">${thumb(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>
       <div class="hset"><div class="hsh" style="--gc:#ffe9a8"><b>The SMPs</b> <span class="muted small">utilities · ₵150</span></div>${POLY.UT.map(x => `<div class="hp">${pic(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div></div>`;

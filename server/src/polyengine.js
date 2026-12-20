@@ -217,8 +217,9 @@
   /* ---------- 4. SETTINGS ---------- */
   const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
-  const DEFAULTS = { len: "std", cash: 1500, auction: 1, jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 };
-  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3"];
+  const DEFAULTS = { len: "std", cash: 1500, auction: 1, jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 };
+  // toBank (house rule, off by default): a bankrupt player's properties go back on the market instead of to whoever they owed
+  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank"];
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
   const GO_PAY = { bac: [100, 200], classic: [200, 200], double: [200, 400] };
   const COLORS = ["#ff5d73", "#4aa3ff", "#3ddc97", "#ffc857", "#b07cff", "#ff8a3c"];
@@ -428,12 +429,13 @@
     const p = s.pl[i];
     if (p.out) return;
     OWN.forEach(x => { if (s.own[x] === i && s.lvl[x]) { p.cash += s.lvl[x] * GROUPS[SQ[x].g].house / 2; s.lvl[x] = 0; } });
-    const heir = to >= 0 && !s.pl[to].out ? to : -1;
+    const cred = to >= 0 && !s.pl[to].out ? to : -1, bank = !!s.set.toBank && cred >= 0, heir = bank ? -1 : cred;
     if (heir >= 0) {
       s.pl[heir].cash += Math.max(0, p.cash);
       OWN.forEach(x => { if (s.own[x] === i) s.own[x] = heir; });
       s.pl[heir].goo[0] += p.goo[0]; s.pl[heir].goo[1] += p.goo[1];
     } else {
+      if (bank) s.pl[cred].cash += Math.max(0, p.cash);   // house rule: the properties go back on the market, but whoever they owed still gets the cash
       OWN.forEach(x => { if (s.own[x] === i) { s.own[x] = -1; s.mort[x] = 0; } });
       for (let k = 0; k < p.goo[0]; k++) s.decks.rng.push(GOO.rng);
       for (let k = 0; k < p.goo[1]; k++) s.decks.gc.push(GOO.gc);
@@ -442,7 +444,7 @@
     p.place = alive(s).length + 1;
     s.trades = s.trades.filter(t => t.from !== i && t.to !== i);
     if (s.debt && s.debt.p === i) s.debt = null;
-    ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt" });
+    ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt", bank: bank ? 1 : 0 });
     const al = alive(s);
     if (al.length === 1) { s.win = al[0]; s.pl[al[0]].place = 1; s.ph = "over"; s.auc = null; s.debt = null; s.trades = []; s.bagel = null; s.tim = null; ev(s, { k: "win", p: al[0], why: "last", nw: [[al[0], worth(s, al[0])]] }); return; }
     if (s.auc) {
@@ -533,6 +535,10 @@
   const isCur = (s, who) => who === s.cur;
   const manageOK = (s, who) => who === s.cur && (s.ph === "roll" || s.ph === "end");
   const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who);
+  // the most a player could still raise by selling every upgrade (half price) and mortgaging everything (half the price)
+  function raisable(s, i) { let v = 0; OWN.forEach(x => { if (s.own[x] !== i) return; if (s.lvl[x]) v += s.lvl[x] * GROUPS[SQ[x].g].house / 2; if (!s.mort[x]) v += SQ[x].price / 2; }); return v; }
+  // bankruptcy is only for a debt you can't cover even after selling everything (otherwise: pick what to sell, or give up and let a bot play your seat)
+  const canBankrupt = (s, who) => s.ph === "owe" && !!s.debt && s.debt.p === who && s.pl[who].cash + raisable(s, who) < s.debt.amt;
   const A = {
     roll(s, who, a, rng) {
       if (!isCur(s, who) || s.ph !== "roll") return "You can’t roll right now.";
@@ -613,6 +619,7 @@
     },
     bankrupt(s, who, a, rng) {
       const d = s.debt; if (s.ph !== "owe" || !d || d.p !== who) return "You can only go bankrupt when you can’t pay.";
+      if (!canBankrupt(s, who)) return "You can still raise " + M + d.amt + ": sell upgrades or mortgage properties first (or give up and let a bot play your seat).";
       s.debt = null; bankrupt(s, who, d.to, rng, "debt");
     },
     end(s, who, a, rng) {
@@ -685,7 +692,7 @@
     if (!p || s.ph === "over" || p.out) return r;
     r.roll = my && s.ph === "roll"; r.buy = my && s.ph === "buy" && p.cash >= SQ[p.pos].price; r.decline = my && s.ph === "buy";
     r.bid = s.ph === "bid" && !!s.auc && s.auc.need.includes(i) && s.auc.bids[i] === undefined;
-    r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe;
+    r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe && canBankrupt(s, i);
     r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s);
     r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= 50; r.card = r.jail && p.goo[0] + p.goo[1] > 0;
     r.manage = manageOK(s, i); r.raise = raiseOK(s, i);
@@ -861,7 +868,7 @@
       ev(s, { k: "start", p: s.cur }); ev(s, { k: "turn", p: s.cur });
       return s;
     },
-    act, needs, pending, view, legal, bot, worth, rentOf, unmortCost, mortFee, buildErr, sellErr, mortErr, unmortErr, tradeErr, cleanSide, groupFull, cleanSet, clone, alive,
+    act, needs, pending, view, legal, bot, worth, rentOf, unmortCost, mortFee, buildErr, sellErr, mortErr, unmortErr, tradeErr, cleanSide, groupFull, cleanSet, clone, alive, raisable,
     tradeValue: (s, i, t) => tradeValue(s, i, { ...t, give: cleanSide(t.give), get: cleanSide(t.get) }, 0.8, 0.9),
   };
 });

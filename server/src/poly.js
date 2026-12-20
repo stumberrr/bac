@@ -16,6 +16,10 @@ const BID_MS = 25000;                          // sealed-bid auctions: seconds t
 const AFK_AUTO = 2;                            // timeouts in a row before a bot takes over the seat (until the player acts again)
 const WAIT_MAX = 15000, WAIT_STEP = 1100;      // long-poll: hold a request this long, checking the database this often (stays far under 50 queries a request)
 const RANKED_ROUNDS = 8;                       // a game only counts for the leaderboards if it reached this round with at least 2 people
+const RATED_MIN = 3;                           // ranked games before your rating shows on the Rating leaderboard (the page shows a meter until then)
+// Rating drain, only after a LONG break: no ranked game for DRAIN_DAYS while at least DRAIN_GAMES ranked games were played by everyone else.
+// Then the part of the rating above 1000 shrinks by DRAIN_WEEKLY every week (it never drains below 1000). One ranked game stops it.
+const DRAIN_DAYS = 30, DRAIN_GAMES = 50, DRAIN_WEEKLY = 0.1;
 const CODE_CH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export const POLY_SCHEMA = [
@@ -26,7 +30,30 @@ export const POLY_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS poly_invites (game_id INTEGER NOT NULL, user_id TEXT NOT NULL, from_id TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (game_id, user_id))",
   "CREATE INDEX IF NOT EXISTS idx_poly_inv_user ON poly_invites (user_id)",
   "CREATE TABLE IF NOT EXISTS poly_stats (user_id TEXT PRIMARY KEY, games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, rating INTEGER NOT NULL DEFAULT 1000, best INTEGER NOT NULL DEFAULT 0, rent INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS poly_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0)",   // 'ranked' = how many ranked games have ever finished (for the rating drain)
 ];
+// columns added after the first release (run once from ensureSchema in index.js)
+export async function polyUpgrade(env) {
+  const cols = (await env.DB.prepare("PRAGMA table_info(poly_stats)").all()).results.map(c => c.name);
+  if (!cols.includes("gno")) { try { await env.DB.prepare("ALTER TABLE poly_stats ADD COLUMN gno INTEGER NOT NULL DEFAULT 0").run(); } catch (e) { /* another request added it first */ } }
+}
+const rankedCount = async env => { const r = await env.DB.prepare("SELECT v FROM poly_meta WHERE k = 'ranked'").first(); return r ? r.v : 0; };
+// a player's rating after any drain (see DRAIN_DAYS). Returns { rating, drain, idle (days) }
+function drained(r, now, total) {
+  if (!r) return { rating: 1000, drain: 0, idle: 0 };
+  const idle = r.updated ? now - r.updated : 0, out = { rating: r.rating, drain: 0, idle: Math.floor(idle / 864e5) };
+  if (r.rating <= 1000 || !r.updated || idle < DRAIN_DAYS * 864e5 || total - (r.gno || 0) < DRAIN_GAMES) return out;
+  const weeks = Math.floor((idle - DRAIN_DAYS * 864e5) / (7 * 864e5)) + 1;
+  out.rating = Math.round(1000 + (r.rating - 1000) * Math.pow(1 - DRAIN_WEEKLY, weeks)); out.drain = r.rating - out.rating;
+  return out;
+}
+// what the pages show about your own online record
+async function myStats(env, uid) {
+  const st = await env.DB.prepare("SELECT games, wins, rating, best, rent, updated, gno FROM poly_stats WHERE user_id = ?").bind(uid).first();
+  if (!st) return { games: 0, wins: 0, rating: 1000, best: 0, rent: 0, need: RATED_MIN, drain: 0 };
+  const d = drained(st, Date.now(), await rankedCount(env));
+  return { games: st.games, wins: st.wins, rating: d.rating, best: st.best, rent: st.rent, need: RATED_MIN, drain: d.drain, idle: d.idle, drainDays: DRAIN_DAYS };
+}
 
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -122,16 +149,17 @@ function pushChat(meta, seat, e) { meta.chat = (meta.chat || []).concat([{ s: se
 async function finishStats(env, g, s, seats) {
   const humans = seats.map((x, i) => (x.u ? i : -1)).filter(i => i >= 0);
   if (humans.length < 2 || s.round < RANKED_ROUNDS || s.win < 0) return;
-  const ids = humans.map(i => seats[i].u), rows = {};
+  const ids = humans.map(i => seats[i].u), rows = {}, now = Date.now(), total = await rankedCount(env);
   for (const r of (await env.DB.prepare(`SELECT * FROM poly_stats WHERE user_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results) rows[r.user_id] = r;
-  const R = i => (rows[seats[i].u] ? rows[seats[i].u].rating : 1000), place = i => (seats[i].left ? 99 : s.pl[i].place || 99), K = 32 / (humans.length - 1);
+  const R = i => drained(rows[seats[i].u], now, total).rating, place = i => (seats[i].left ? 99 : s.pl[i].place || 99), K = 32 / (humans.length - 1);
   const stmts = humans.map(i => {
     let d = 0;
     humans.forEach(j => { if (j === i) return; const e = 1 / (1 + Math.pow(10, (R(j) - R(i)) / 400)), sc = place(i) < place(j) ? 1 : place(i) > place(j) ? 0 : 0.5; d += K * (sc - e); });
     const win = s.win === i && !seats[i].left ? 1 : 0, nw = s.pl[i].out ? 0 : POLY.worth(s, i), big = s.pl[i].st.big || 0;
-    return env.DB.prepare("INSERT INTO poly_stats (user_id, games, wins, rating, best, rent, updated) VALUES (?, 1, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET games = games + 1, wins = wins + excluded.wins, rating = MAX(100, rating + ?), best = MAX(best, excluded.best), rent = MAX(rent, excluded.rent), updated = excluded.updated")
-      .bind(seats[i].u, win, Math.max(100, Math.round(1000 + d)), nw, big, Date.now(), Math.round(d));
+    return env.DB.prepare("INSERT INTO poly_stats (user_id, games, wins, rating, best, rent, updated, gno) VALUES (?, 1, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET games = games + 1, wins = wins + excluded.wins, rating = excluded.rating, best = MAX(best, excluded.best), rent = MAX(rent, excluded.rent), updated = excluded.updated, gno = excluded.gno")
+      .bind(seats[i].u, win, Math.max(100, Math.round(R(i) + d)), nw, big, now, total + 1);   // a drained rating stays drained: the new rating starts from it
   });
+  stmts.push(env.DB.prepare("INSERT INTO poly_meta (k, v) VALUES ('ranked', 1) ON CONFLICT(k) DO UPDATE SET v = v + 1"));
   await env.DB.batch(stmts);
 }
 export async function polyBoard(req, env, url, H) {
@@ -141,9 +169,13 @@ export async function polyBoard(req, env, url, H) {
   try { const hit = await cache.match(key); if (hit) payload = await hit.text(); } catch (e) {}
   if (!payload) {
     const order = { wins: "p.wins DESC, p.games ASC", rating: "p.rating DESC", rich: "p.best DESC", rent: "p.rent DESC" }[kind];
-    const where = { wins: "p.wins > 0", rating: "p.games >= 3", rich: "p.best > 0", rent: "p.rent > 0" }[kind];
-    const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name AS d, p.games, p.wins, p.rating, p.best, p.rent FROM poly_stats p JOIN users u ON u.id = p.user_id WHERE ${ELIGIBLE} AND ${where} ORDER BY ${order} LIMIT 50`).all()).results;
-    payload = JSON.stringify({ kind, rows: rows.map(r => ({ ...r, avatar: H.avUrl(url.origin, r.id, r.avatar) })) });
+    const where = { wins: "p.wins > 0", rating: "p.games >= " + RATED_MIN, rich: "p.best > 0", rent: "p.rent > 0" }[kind];
+    let rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, u.discord_name AS d, p.games, p.wins, p.rating, p.best, p.rent, p.updated, p.gno FROM poly_stats p JOIN users u ON u.id = p.user_id WHERE ${ELIGIBLE} AND ${where} ORDER BY ${order} LIMIT ${kind === "rating" ? 200 : 50}`).all()).results;
+    if (kind === "rating") {   // ratings after any drain from a long break, re-sorted
+      const now = Date.now(), total = await rankedCount(env);
+      rows = rows.map(r => { const d = drained(r, now, total); return { ...r, rating: d.rating, drain: d.drain }; }).sort((a, b) => b.rating - a.rating).slice(0, 50);
+    }
+    payload = JSON.stringify({ kind, need: RATED_MIN, rows: rows.map(({ updated, gno, ...r }) => ({ ...r, avatar: H.avUrl(url.origin, r.id, r.avatar) })) });
     try { await cache.put(key, new Response(payload, { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=60" } })); } catch (e) {}
   }
   return new Response(payload, { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
@@ -170,8 +202,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
         turn: s && s.ph !== "over" ? POLY.needs(s).includes(you) : false, round: s ? s.round : 0, rounds: s ? s.set.rounds : 0, win: s && s.ph === "over" ? s.win : -1 };
     });
     const inv = (await env.DB.prepare("SELECT i.game_id, i.from_id, g.code, g.seats, u.name FROM poly_invites i JOIN poly_games g ON g.id = i.game_id LEFT JOIN users u ON u.id = i.from_id WHERE i.user_id = ? AND g.status = 'lobby' ORDER BY i.created DESC LIMIT 10").bind(user.id).all()).results;
-    const st = await env.DB.prepare("SELECT games, wins, rating, best, rent FROM poly_stats WHERE user_id = ?").bind(user.id).first();
-    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: st || { games: 0, wins: 0, rating: 1000, best: 0, rent: 0 } });
+    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: await myStats(env, user.id) });
   }
 
   if (path === "/poly/friends" && m === "GET") {
@@ -353,8 +384,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   }
 
   if (path === "/poly/stats" && m === "GET") {
-    const st = await env.DB.prepare("SELECT games, wins, rating, best, rent FROM poly_stats WHERE user_id = ?").bind(user.id).first();
-    return json(req, env, { stats: st || { games: 0, wins: 0, rating: 1000, best: 0, rent: 0 } });
+    return json(req, env, { stats: await myStats(env, user.id) });
   }
   return null;
 }

@@ -8,7 +8,7 @@
 
 import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
-import { POLY_SCHEMA, polyRoute, polyBoard } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
+import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -121,6 +121,7 @@ function ensureSchema(env) {
       env.DB.prepare("INSERT OR IGNORE INTO identities (user_id, provider, sub, created) SELECT id, 'discord', id, created FROM users"),
     ]);
     await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users (discord_id)").run();
+    await polyUpgrade(env);
     const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
     if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
     await seedNotices(env);

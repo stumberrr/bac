@@ -265,7 +265,9 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .tchip{display:inline-flex;align-items:center;gap:5px;background:var(--card2);border-left:4px solid var(--gc,#888);border-radius:8px;padding:3px 8px 3px 4px;margin:2px;font-size:12px;font-weight:800}.tchip.cash{border-left-color:var(--ok)}
 .tside{background:var(--card2);border-radius:12px;padding:6px 8px;margin:6px 0}.tside small{display:block;color:var(--muted);font-weight:800;margin-bottom:2px}
 .timp{margin:8px 0 0;padding-left:18px;font-size:13px;display:grid;gap:3px}.timp.sm{font-size:11px;margin-top:4px}.timp li.good{color:var(--ok)}.timp li.bad{color:var(--bad)}.timp li.warn{color:var(--warn)}
-.verd{margin-top:8px;padding:8px 10px;border-radius:12px;font-weight:800;text-align:center}.verd small{display:block;font-weight:600;font-size:11px;opacity:.8}.verd.good{background:#1f7a5544;color:var(--ok)}.verd.bad{background:#a3324644;color:var(--bad)}.verd.even{background:var(--card2)}
+/* owing money: how much you have raised so far */
+.rmeter{position:relative;height:26px;border-radius:999px;background:var(--card2);overflow:hidden;margin-top:6px}.rmeter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#a33246,#ffb44a);transition:width .35s}.rmeter.ok i{background:linear-gradient(90deg,#1f7a55,var(--ok))}.rmeter span{position:relative;display:block;text-align:center;line-height:26px;font-size:13px;font-weight:800;text-shadow:0 1px 2px #000a}
+.prop.dim{opacity:.6}.prop .col{gap:4px}.prop .col .sm{white-space:nowrap}
 .tsumm{margin-top:8px;background:var(--card2);border-radius:12px;padding:8px 10px;font-size:13px}
 .setdot{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--gc);margin-right:2px;vertical-align:-1px;box-shadow:0 0 0 1px #0008}
 /* presets */
@@ -273,3 +275,4 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .pcust{font-size:12px;color:var(--muted);padding:4px 8px;border-radius:8px;border:1px dashed var(--line);opacity:.5}.pcust.on{opacity:1;color:var(--warn);border-color:var(--warn)}
 .pcard tr.up td:first-child{display:flex;align-items:center;gap:6px}.pcard tr.up .hs{width:62px}.pcard tr.built td{color:var(--ok)}
 @media(prefers-reduced-motion:reduce){.rollb,.tok.cur .fig,.cell.canbuild::after,.cell.dest{animation:none}}
+.unlock{margin-top:8px;background:#0003;border-radius:12px;padding:8px 10px}.unlock .rmeter i{background:linear-gradient(90deg,#3533cd,#60ffec)}.unlock .rmeter{height:22px}.unlock .rmeter span{line-height:22px;font-size:12px}
