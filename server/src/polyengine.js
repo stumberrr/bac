@@ -215,10 +215,12 @@
   const GOO = { rng: CARDS.rng.findIndex(c => c.fx.k === "goo"), gc: CARDS.gc.findIndex(c => c.fx.k === "goo") };   // the BAC Invite card in each deck
 
   /* ---------- 4. SETTINGS ---------- */
-  const LENGTHS = { quick: 15, std: 30, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
+  const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
-  const DEFAULTS = { len: "std", cash: 1500, auction: 1, jackpot: 0, bagels: 1, goDouble: 0, deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 };
-  const RULE_FLAGS = ["auction", "jackpot", "bagels", "goDouble", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3"];
+  const DEFAULTS = { len: "std", cash: 1500, auction: 1, jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 };
+  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3"];
+  // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
+  const GO_PAY = { bac: [100, 200], classic: [200, 200], double: [200, 400] };
   const COLORS = ["#ff5d73", "#4aa3ff", "#3ddc97", "#ffc857", "#b07cff", "#ff8a3c"];
   // quick chat: preset lines only (no free typing), sent as their number
   const EMOTES = ["Hey, look!", "Let’s run that back", "Enjoy the show", "That’s the BAC guarantee", "Never too incredible", "Wabadable approved", "Fiddlesticks", "So funny", "Is everyone stupid?", "Goober", "Welcome in!", "GG", "🥯", "😂", "😭", "🙏", "👀", "🔥", "Timrek the Terrible!", "Read the terms of service"];   // only ever add to the END (games send the number)
@@ -234,6 +236,7 @@
     if (Object.prototype.hasOwnProperty.call(LENGTHS, o.len)) s.len = o.len;
     s.rounds = LENGTHS[s.len];
     if ([1000, 1500, 2000, 2500].includes(+o.cash)) s.cash = +o.cash;
+    s.go = Object.prototype.hasOwnProperty.call(GO_PAY, o.go) ? o.go : o.goDouble ? "double" : DEFAULTS.go;
     RULE_FLAGS.forEach(k => { if (o[k] !== undefined) s[k] = o[k] ? 1 : 0; });
     if ([0, 1, 2, 3].includes(+o.deal)) s.deal = +o.deal;
     return s;
@@ -282,16 +285,17 @@
   }
 
   /* ---------- 7. MOVING AND LANDING ---------- */
-  function salary(s, i) { s.pl[i].cash += 200; s.pl[i].st.laps++; ev(s, { k: "go", p: i, amt: 200 }); }
+  const goMode = s => s.set.go || (s.set.goDouble ? "double" : "classic");   // games started before v1.1 keep their old Welcome In! rule
+  function salary(s, i, landed) { const amt = (GO_PAY[goMode(s)] || GO_PAY.classic)[landed ? 1 : 0]; s.pl[i].cash += amt; s.pl[i].st.laps++; ev(s, { k: "go", p: i, amt, land: landed ? 1 : 0 }); }
   function moveBy(s, i, n, rng, viaDice) {
     const p = s.pl[i], from = p.pos, to = ((from + n) % 40 + 40) % 40;
-    if (n > 0 && to < from) salary(s, i);
-    p.pos = to; ev(s, { k: "move", p: i, from, to, n });
+    if (n > 0 && to < from) salary(s, i, to === 0);
+    p.pos = to; ev(s, { k: "move", p: i, from, to, n, dice: viaDice ? 1 : 0 });
     land(s, i, rng, viaDice, 0);
   }
   function moveTo(s, i, to, rng, mult) {
     const p = s.pl[i], from = p.pos;
-    if (to <= from) salary(s, i);
+    if (to <= from) salary(s, i, to === 0);
     p.pos = to; ev(s, { k: "move", p: i, from, to, n: ((to - from) % 40 + 40) % 40 || 40 });
     land(s, i, rng, false, mult || 0);
   }
@@ -310,7 +314,7 @@
     const p = s.pl[i], sq = p.pos, q = SQ[sq];
     if (s.bagel && s.bagel.sq === sq) grabBagel(s, i);
     if (s.tim && s.tim.sq === sq) { s.ph = "tim"; ev(s, { k: "timmeet", p: i, sq, need: timNeed(s), amt: timReward(s) }); return; }
-    if (q.t === "go") { if (viaDice && s.set.goDouble) { p.cash += 200; ev(s, { k: "go2", p: i, amt: 200 }); } }
+    if (q.t === "go") { /* already paid in salary() */ }
     else if (q.t === "p" || q.t === "rr" || q.t === "ut") {
       const o = s.own[sq];
       if (o < 0) { if (canBuy(s, i)) { s.ph = "buy"; return; } ev(s, { k: "lap1", p: i, sq }); return finish(s); }
@@ -832,7 +836,7 @@
   }
 
   return {
-    VERSION, M, CALLERS, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
+    VERSION, M, CALLERS, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
     init(seats, set, rng) {
       rng = rng || Math.random; set = cleanSet(set);
       const n = Math.max(2, Math.min(6, (seats || []).length));

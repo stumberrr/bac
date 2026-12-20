@@ -3,14 +3,17 @@
    - Music: the SAME files as Keep the Call Alive, from the music/ folder (nothing to copy). Missing songs are skipped.
    - Sound effects: made on the fly by the browser. To use your own instead, drop any of these into poly/sfx/:
        dice.mp3 step.mp3 cash.mp3 pay.mp3 buy.mp3 card.mp3 jail.mp3 build.mp3 bad.mp3 win.mp3 turn.mp3 bagel.mp3 click.mp3
+       rattle.mp3 (shaking the dice) flip.mp3 (a card turning over) whoosh.mp3 (a new call day) levelup.mp3 (an upgrade)
      (each one found is used automatically; the rest stay synthesized).
    - Voice stamps: audio/stumberr-approved.mp3 and audio/stumberr-guarantee.mp3 (already in the game).
    - Voice lines: poly/sfx/vo-*.mp3, one-liners cut from the BAC videos ("Let's run it back", "Well, fiddlesticks"...). See VOX.
    - Clips: short moments from media/BAC1.mp4, BAC2.mp4 and BAC3.mp4 play in the corner on big moments (see CLIPS).
    ========================================================================== */
 const PSet = (() => {
-  const d = { music: 55, sfx: 80, clips: 80, clipsOn: 1, vox: 1, fast: 0 };
+  // pace: how slow your own turns play (bots are always quick). manual: you walk your piece yourself. cam: the board zooms in on your moves.
+  const d = { music: 55, sfx: 80, clips: 80, clipsOn: 1, vox: 1, pace: "relaxed", manual: 1, cam: 1 };
   let o = d; try { o = Object.assign({}, d, JSON.parse(localStorage.getItem("bacopoly-set") || "{}")); } catch (e) {}
+  if (o.fast) { o.pace = "quick"; delete o.fast; }   // the old "Fast mode" setting
   o.save = () => { try { const c = Object.assign({}, o); delete c.save; localStorage.setItem("bacopoly-set", JSON.stringify(c)); } catch (e) {} };
   return o;
 })();
@@ -104,7 +107,7 @@ const Music = (() => {
 
 /* ---------- sound effects ---------- */
 const Sfx = (() => {
-  const NAMES = ["dice", "step", "cash", "pay", "buy", "card", "jail", "build", "bad", "win", "turn", "bagel", "click"], custom = {};
+  const NAMES = ["dice", "step", "cash", "pay", "buy", "card", "jail", "build", "bad", "win", "turn", "bagel", "click", "rattle", "flip", "whoosh", "levelup"], custom = {};
   let ctx = null, probed = false;
   function probe() {
     if (probed) return; probed = true;
@@ -140,6 +143,10 @@ const Sfx = (() => {
     win: () => { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, i * 0.12, 0.22, "square", 0.09)); [523, 659, 784].forEach(f => tone(f, 0.75, 0.9, "triangle", 0.07)); },
     turn: () => { tone(880, 0, 0.18, "sine", 0.14); tone(1320, 0.12, 0.3, "sine", 0.12); },
     bagel: () => { for (let i = 0; i < 5; i++) tone(1500 + Math.random() * 1400, i * 0.06, 0.12, "sine", 0.08); },
+    rattle: () => { noise(0, 0.035, 2400 + Math.random() * 1600, 0.2); noise(0.05, 0.03, 3000 + Math.random() * 1500, 0.14); },
+    flip: () => { noise(0, 0.09, 5200, 0.16); tone(700, 0.05, 0.1, "triangle", 0.06, 1100); },
+    whoosh: () => { for (let i = 0; i < 8; i++) noise(i * 0.05, 0.09, 600 + i * 420, 0.1 + i * 0.02); [392, 523, 659, 784].forEach((f, i) => tone(f, 0.35 + i * 0.09, 0.4, "triangle", 0.07)); },
+    levelup: () => { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, i * 0.06, 0.18, "square", 0.06)); tone(1568, 0.32, 0.35, "triangle", 0.06); },
   };
   return {
     play(n) {

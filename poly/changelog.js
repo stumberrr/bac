@@ -6,6 +6,19 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:2, v:"1.1", date:"Dec 20, 2026", title:"Your turn, your hands", items:[
+  "🎲 Roll for real: hold Roll (or shake your phone), let go, and 3D dice tumble across the board. Then tap the board to walk your piece yourself (you can turn that off in ⚙️).",
+  "🔍 Landing somewhere opens it up big: the full picture, the inside joke behind it, the rent and all five upgrades.",
+  "🏠 Upgrades you can see: houses and a crown on the board, a name for every upgrade, and an 🏗️ Upgrade button as soon as you own a whole set.",
+  "🎨 Every player has a color, and each property is framed in its owner’s color with their face on it. The ones still for sale show their price.",
+  "⛶ A bigger board, a full screen button, and a camera that follows your piece.",
+  "🐢 Your turns are slower and easier to follow (relaxed, normal or quick in ⚙️). Bot turns stay quick.",
+  "⏳ Longer games: 40 rounds by default, or 20, 80, or until one player is left. Pick a way to play: Quick, Standard, Long, Classic or BAC chaos.",
+  "👋 Welcome In! now pays ₵100 for passing it and ₵200 for landing right on it (you can change that in the house rules).",
+  "🤝 Trades show what a deal does to everyone’s sets, offers you get come with a quick verdict, and you’ll see a big DEAL! or NOPE when someone answers. No more peeking at what a bot will say.",
+  "🎬 New moments for new call days, Timrek’s entrance, doubles, completed sets, upgrades and more.",
+  "🛠️ Fixed: Welcome In! and the BACopoly logo were cut off at the bottom, and player colors never showed up."
+ ]},
  {n:1, v:"1.0", date:"Dec 19, 2026", title:"BACopoly is here!", items:[
   "🎲 The BAC board game: buy BAC’s places, moments and inside jokes, upgrade them, and bankrupt your friends.",
   "🤖 Play against up to 5 bots with no login, or 🌐 online with friends using your BAC account: invite them from your friends list or share a 5-letter code.",

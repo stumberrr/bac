@@ -38,8 +38,9 @@ function thumb(q, cls) { return `<span class="thumb ${cls || ""}"><img src="poly
 const TIMF = '<i class="timf" role="img" aria-label="Timrek"></i>';
 const emoHTML = i => (/Timrek/.test(POLY.EMOTES[i] || "") ? TIMF + " " : "") + esc(POLY.EMOTES[i] || "");   // quick-chat lines
 let VIEWER = -1;   // the player looking at the screen: the words say "you" for them
-const pname = (st, i, cap) => (!st.pl[i] ? "?" : `<b style="color:${POLY.COLORS[st.pl[i].col]}">${i === VIEWER ? (cap === false ? "you" : "You") : esc(st.pl[i].n)}</b>`);
-const pposs = (st, i, cap) => (!st.pl[i] ? "?" : i === VIEWER ? `<b style="color:${POLY.COLORS[st.pl[i].col]}">${cap === false ? "your" : "Your"}</b>` : pname(st, i) + "’s");
+const PCOL = i => POLY.COLORS[((i | 0) % POLY.COLORS.length + POLY.COLORS.length) % POLY.COLORS.length];   // each seat has its own color (seat 1 red, 2 blue, ...)
+const pname = (st, i, cap) => (!st.pl[i] ? "?" : `<b style="color:${PCOL(i)}">${i === VIEWER ? (cap === false ? "you" : "You") : esc(st.pl[i].n)}</b>`);
+const pposs = (st, i, cap) => (!st.pl[i] ? "?" : i === VIEWER ? `<b style="color:${PCOL(i)}">${cap === false ? "your" : "Your"}</b>` : pname(st, i) + "’s");
 const isAre = i => (i === VIEWER ? "are" : "is");
 const sqName = i => esc(SQ[i].n);
 const SHORT = { "Donovan’s MineCon Cape": "MineCon Cape", "Brandon’s Pet Alien": "Pet Alien", "The Harpy Express": "Harpy Express", "Baked Zebra Bread": "Zebra Bread", "Peter from the Theatre": "Peter", "Samuel Seabury": "Samuel" };
@@ -64,13 +65,14 @@ const Theme = {
 };
 // the rules of a game as a short list (lobby, in-game menu)
 function rulesList(s, online) {
-  return [{ quick: "Quick (15 rounds)", std: "Standard (30 rounds)", classic: "Classic (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
+  return [{ quick: "Quick (20 rounds)", std: "Standard (40 rounds)", long: "Long (80 rounds)", classic: "Classic (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
     money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", s.deal ? s.deal + " dealt properties each" : "",
-    s.auction ? "auctions" : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.goDouble ? "double Welcome In!" : "",
+    s.auction ? "auctions" : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
     s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : ""].filter(Boolean);
 }
 
-/* ---------- the board ---------- */
+/* ---------- the board ----------
+   .bwrap (the square) > #cam (what the camera zooms) > .board (40 squares + the middle) and #toks (the pieces). */
 const Board = (() => {
   const U = 12.2;   // grid units across: 1.6 + 9 + 1.6
   const at = i => {   // row/column (1-11) and which side of the board a square is on
@@ -82,30 +84,38 @@ const Board = (() => {
   const mid = k => (k === 1 ? 0.8 : k === 11 ? U - 0.8 : 1.6 + (k - 2) + 0.5) / U * 100;   // center of a row/column in %
   const ICON = { go: "👋", gc: "📅", rng: "🎲", tax: "🥄", jail: "⛓️", afk: "📞", gojail: "📵", rr: "📼" };
   function cellHTML(i) {
-    const q = SQ[i], p = at(i);
+    const q = SQ[i], p = at(i), own = POLY.OWN.includes(i);
     let inner;
     if (q.t === "p") inner = `<div class="band" style="--gc:${GROUPS[q.g].col}"></div><div class="in">${pic(q)}<span class="nm">${esc(short(q.n))}</span><span class="pr">₵${q.price}</span></div>`;
     else if (q.t === "ut") inner = `<div class="in">${pic(q)}<span class="nm">${esc(q.n)}</span><span class="pr">₵${q.price}</span></div>`;
     else if (q.t === "rr") inner = `<div class="in">${thumb(q)}<span class="nm">${esc(q.n)}</span><span class="pr">₵${q.price}</span></div>`;
     else if (q.t === "tax") inner = `<div class="in"><span class="ic">${i === 38 ? "✨" : "🥄"}</span><span class="nm">${esc(q.n)}</span><span class="pr">₵${q.amt}</span></div>`;
-    else if (p.s === "corner") inner = `<div class="in">${q.im ? pic(q, "md") : (q.c !== undefined ? av(q.c, "md") : "") + `<span class="ic">${ICON[q.t]}</span>`}<span class="nm">${esc(q.n)}</span></div>`;
+    else if (p.s === "corner") inner = `<div class="in">${q.im ? pic(q, "md") : q.c !== undefined ? av(q.c, "md") : `<span class="ic">${ICON[q.t]}</span>`}<span class="nm">${esc(q.n)}</span></div>`;
     else inner = `<div class="in"><span class="ic">${ICON[q.t] || "?"}</span><span class="nm">${esc(q.n)}</span></div>`;
-    return `<div class="cell ${p.s === "corner" ? "corner" : p.s}" id="c${i}" data-sq="${i}" style="grid-row:${p.r};grid-column:${p.c}" title="${esc(q.n)}">${inner}<div class="own" hidden></div><div class="lv"></div></div>`;
+    return `<div class="cell ${p.s === "corner" ? "corner" : p.s} ${q.t}" id="c${i}" data-sq="${i}" style="grid-row:${p.r};grid-column:${p.c}" title="${esc(q.n)}">${inner}${own ? '<div class="ownb" hidden></div><div class="lv"></div><div class="sale">for sale</div>' : ""}</div>`;
   }
   function build(host) {
-    host.innerHTML = `<div class="board" id="board">${SQ.map((q, i) => cellHTML(i)).join("")}<div class="center" id="center"></div></div><div class="toks" id="toks"></div>`;
+    host.innerHTML = `<div class="cam" id="cam"><div class="board" id="board">${SQ.map((q, i) => cellHTML(i)).join("")}<div class="center" id="center"></div></div><div class="toks" id="toks"></div></div>`;
   }
+  // houses: one per upgrade, and a crown when it's maxed out
+  const houses = l => (l === 5 ? '<i class="crown"></i>' : '<i class="h"></i>'.repeat(l));
   function draw(st, hl) {
     if (!$("board")) return;
     for (let i = 0; i < 40; i++) {
       const el = $("c" + i), q = SQ[i]; if (!el) continue;
       if (POLY.OWN.includes(i)) {
-        const o = st.own[i], own = el.querySelector(".own");
-        if (o >= 0) { own.hidden = false; el.style.setProperty("--oc", POLY.COLORS[st.pl[o].col]); } else own.hidden = true;
-        el.classList.toggle("owned", o >= 0);
+        const o = st.own[i], ob = el.querySelector(".ownb"), pr = el.querySelector(".pr");
+        if (o >= 0) {
+          el.style.setProperty("--oc", PCOL(o));
+          if (ob.dataset.o !== String(o)) { ob.dataset.o = o; ob.innerHTML = `<img src="img/callers/${CAL[st.pl[o].tok][1]}.png" alt="" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/callers/${CAL[st.pl[o].tok][1]}.svg'}">`; }
+          ob.hidden = false; ob.title = st.pl[o].n;
+        } else { ob.hidden = true; ob.dataset.o = ""; }
+        el.classList.toggle("owned", o >= 0); el.classList.toggle("mine", o >= 0 && o === VIEWER);
         el.classList.toggle("mort", !!st.mort[i]);
-        const l = st.lvl[i], lv = el.querySelector(".lv"), want = l === 5 ? '<i class="mx"></i>' : "<i></i>".repeat(l);
-        if (lv.innerHTML !== want) lv.innerHTML = want;
+        if (pr) { const txt = o < 0 ? "₵" + q.price : st.mort[i] ? "mortgaged" : q.t === "ut" ? (POLY.UT.every(x => st.own[x] === o) ? "10×" : "4×") + " dice" : "rent ₵" + POLY.rentOf(st, i, 7); if (pr.textContent !== txt) pr.textContent = txt; }
+        const l = st.lvl[i], lv = el.querySelector(".lv"), want = houses(l);
+        if (lv.innerHTML !== want) { lv.innerHTML = want; lv.dataset.l = l; }
+        el.title = q.n + (o >= 0 ? " · owned by " + st.pl[o].n : " · for sale ₵" + q.price) + (q.u && l ? " · " + q.u[l - 1] : "");
       }
       // bagels use the same pictures as Keep the Call Alive (img/golden-bagel, wrath-bagel = Timrek's counterfeit, winter-bagel)
       const b = st.bagel && st.bagel.sq === i ? st.bagel.k : "";
@@ -121,33 +131,38 @@ const Board = (() => {
       el.classList.toggle("hl", i === hl);
     }
   }
-  // tokens: pos[i] = the square each player's token is drawn on (it lags behind the real state while moves animate)
+  // tokens: pos[i] = the square each player's piece is drawn on (it lags behind the real state while moves animate).
+  // Each piece is a little standee: the player's picture on a coin with a shadow under it, so it looks like it stands on the board.
   function tokens(st, pos, cur) {
     const host = $("toks"); if (!host) return;
-    if (host.children.length !== st.pl.length) host.innerHTML = st.pl.map((p, i) => `<div class="tok" id="t${i}" style="--tc:${POLY.COLORS[p.col]}"><img src="img/callers/${CAL[p.tok][1]}.png" alt="" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/callers/${CAL[p.tok][1]}.svg'}"></div>`).join("");
+    if (host.children.length !== st.pl.length) host.innerHTML = st.pl.map((p, i) => `<div class="tok" id="t${i}" style="--tc:${PCOL(i)}"><i class="sh"></i><div class="fig"><img src="img/callers/${CAL[p.tok][1]}.png" alt="" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/callers/${CAL[p.tok][1]}.svg'}"></div><b class="stp" hidden></b></div>`).join("");
     const groups = {};
     st.pl.forEach((p, i) => { if (p.out) return; const k = pos[i] === 10 ? (p.jail ? "J" : "V") : pos[i]; (groups[k] = groups[k] || []).push(i); });
     const OFF = [[0, 0], [-0.28, -0.25], [0.28, -0.25], [-0.28, 0.25], [0.28, 0.25], [0, -0.42]];
     st.pl.forEach((p, i) => {
       const el = $("t" + i); if (!el) return;
-      el.classList.toggle("out", !!p.out); el.classList.toggle("cur", i === cur);
+      el.classList.toggle("out", !!p.out); el.classList.toggle("cur", i === cur); el.classList.toggle("me", i === VIEWER);
       if (p.out) return;
       const sq = pos[i], a = at(sq); let x = mid(a.c), y = mid(a.r);
       const key = sq === 10 ? (p.jail ? "J" : "V") : sq, g = groups[key] || [i], k = g.indexOf(i), n = g.length;
       const cw = (a.s === "corner" ? 1.6 : 1) / U * 100;
       if (sq === 10) { if (p.jail) { x += cw * 0.18; y -= cw * 0.18; } else { x -= cw * 0.25; y += cw * 0.25; } }
+      else if (a.s === "corner") y -= cw * 0.14;   // leave the corner's name readable under the pieces
       const o = n === 1 ? [0, 0] : OFF[(k + 1) % OFF.length], sc = sq === 10 ? 0.45 : a.s === "corner" ? 0.9 : 1;
       x += o[0] * cw * sc * (a.s === "l" || a.s === "r" ? 1.4 : 1); y += o[1] * cw * sc * (a.s === "b" || a.s === "t" ? 1.4 : 1);
-      el.style.left = x + "%"; el.style.top = y + "%";
+      el.style.left = x + "%"; el.style.top = y + "%"; el.style.zIndex = Math.round(y * 10) + (i === cur ? 2000 : 0);   // lower pieces stand in front
     });
   }
+  function hop(i) { const el = $("t" + i); if (!el) return; el.classList.remove("hop"); void el.offsetWidth; el.classList.add("hop"); }
+  function steps(i, n) { const el = $("t" + i); if (!el) return; const b = el.querySelector(".stp"); if (!b) return; b.hidden = !n; b.textContent = n || ""; }
   function xy(sq) { const a = at(sq); return [mid(a.c), mid(a.r)]; }
   function floatText(sq, text, good) {
     const host = $("toks"); if (!host) return; const [x, y] = xy(sq), f = document.createElement("div");
     f.className = "fl " + (good ? "g" : "r"); f.textContent = text; f.style.left = x + "%"; f.style.top = (y - 3) + "%"; host.appendChild(f); setTimeout(() => f.remove(), 1700);
   }
   function flash(sq, color) { const el = $("c" + sq); if (!el) return; el.style.setProperty("--fc", color || "#fff8"); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
-  return { build, draw, tokens, at, floatText, flash, xy };
+  function mark(sqs, cls) { document.querySelectorAll(".cell." + cls).forEach(c => c.classList.remove(cls)); (sqs || []).forEach(sq => { const c = $("c" + sq); if (c) c.classList.add(cls); }); }
+  return { build, draw, tokens, at, floatText, flash, xy, hop, steps, mark, houses };
 })();
 
 /* ---------- property cards ---------- */
@@ -156,7 +171,7 @@ function rentRows(st, sq) {
   if (q.t === "p") {
     const ups = q.u, l = st ? st.lvl[sq] : -1, full = st && st.own[sq] >= 0 && POLY.groupFull(st.own, q.g, st.own[sq]);
     return `<tr class="${l === 0 && !full ? "on" : ""}"><td>Rent</td><td>${money(q.rent[0])}</td></tr><tr class="${l === 0 && full ? "on" : ""}"><td>Rent with the whole set</td><td>${money(q.rent[0] * 2)}</td></tr>` +
-      ups.map((u, k) => `<tr class="${l === k + 1 ? "on" : ""}"><td>${k === 4 ? "👑 " : "⬆️ ".repeat(1)}${esc(u)}</td><td>${money(q.rent[k + 1])}</td></tr>`).join("");
+      ups.map((u, k) => `<tr class="up ${l === k + 1 ? "on" : ""} ${l > k ? "built" : ""}"><td><span class="hs">${Board.houses(k + 1)}</span><b>${esc(u)}</b></td><td>${money(q.rent[k + 1])}</td></tr>`).join("");
   }
   if (q.t === "rr") { const n = st && st.own[sq] >= 0 ? POLY.RR.filter(x => st.own[x] === st.own[sq]).length : 0; return [1, 2, 3, 4].map(k => `<tr class="${n === k ? "on" : ""}"><td>If the owner has ${k} BAC video${k > 1 ? "s" : ""}</td><td>${money([0, 25, 50, 100, 200][k])}</td></tr>`).join(""); }
   if (q.t === "ut") { const both = st && st.own[sq] >= 0 && POLY.UT.every(x => st.own[x] === st.own[sq]); return `<tr class="${st && st.own[sq] >= 0 && !both ? "on" : ""}"><td>If the owner has 1 SMP</td><td>4 × the dice</td></tr><tr class="${both ? "on" : ""}"><td>If the owner has both SMPs</td><td>10 × the dice</td></tr>`; }
@@ -190,7 +205,7 @@ function evText(e, st) {
     case "roll": return `🎲 ${P(e.p)} rolled ${e.d[0]} + ${e.d[1]}${e.d[0] === e.d[1] ? " (doubles!)" : ""}`;
     case "roll2": return `🎲 ${P(e.p)} rolled ${e.d[0]} + ${e.d[1]} for the bill`;
     case "move": return `➡️ ${P(e.p)} → ${S(e.to)}`;
-    case "go": return `👋 ${P(e.p)} passed Welcome In! <span class="ok-t">+${money(e.amt)}</span>`;
+    case "go": return e.land ? `👋 ${P(e.p)} landed right on Welcome In! <span class="ok-t">+${money(e.amt)}</span>` : `👋 ${P(e.p)} passed Welcome In! <span class="ok-t">+${money(e.amt)}</span>`;
     case "go2": return `👋 Landed right on Welcome In!: <span class="ok-t">+${money(e.amt)}</span> bonus`;
     case "buy": return `🏠 ${P(e.p)} bought ${S(e.sq)} for ${money(e.amt)}`;
     case "pass": return `🙅 ${P(e.p)} passed on ${S(e.sq)}`;

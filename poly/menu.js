@@ -43,14 +43,27 @@ const Screens = (() => {
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online") online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
 
   /* ---------- rules form (solo setup and online games) ---------- */
-  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "quick", cash: 1500, auction: 1, bagels: 1, jackpot: 0, goDouble: 0, deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, timer: 90 } };
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, timer: 90 } };
+  // ready-made ways to play. Picking one sets every rule below it; changing any rule afterwards makes it "Custom".
+  const PRESETS = [
+    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
+    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
+    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
+    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1 } },
+    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1 } },
+  ];
+  const presetOf = set => (PRESETS.find(p => Object.keys(p.set).every(k => String(p.set[k]) === String(set[k]))) || {}).k || "";
   let form = null;
   function rulesHTML(set, online) {
     const seg = (k, opts) => `<span class="seg">${opts.map(([v, n]) => `<button data-f="${k}" data-v="${v}" class="${String(set[k]) === String(v) ? "on" : ""}">${n}</button>`).join("")}</span>`;
     const chk = (k, n, sub) => `<div class="opt"><label for="f-${k}">${n}<small>${sub}</small></label><input type="checkbox" id="f-${k}" data-fc="${k}" ${set[k] ? "checked" : ""}></div>`;
-    const changed = HOUSE.some(k => +!!set[k] !== +!!DEF.set[k]);
-    return `<div class="ghead" style="margin-top:0">The game</div>
-      <div class="opt"><label>Game length<small>${{ quick: "15 rounds, then the richest player wins. About 15 to 25 minutes.", std: "30 rounds, then the richest player wins.", classic: "Until everyone else is bankrupt. Can take a long time." }[set.len]}</small></label>${seg("len", [["quick", "Quick"], ["std", "Standard"], ["classic", "Classic"]])}</div>
+    const changed = HOUSE.some(k => +!!set[k] !== +!!DEF.set[k]) || set.go !== DEF.set.go, pk = presetOf(set), pp = PRESETS.find(p => p.k === pk);
+    return `<div class="ghead" style="margin-top:0">Ways to play</div>
+      <div class="presets">${PRESETS.map(p => `<button data-preset="${p.k}" class="${pk === p.k ? "on" : ""}">${p.n}</button>`).join("")}<span class="pcust ${pk ? "" : "on"}">✏️ Custom</span></div>
+      <p class="small muted" style="margin:4px 0 6px">${pp ? esc(pp.d) : "Your own mix of the rules below."}</p>
+      <div class="ghead">The game</div>
+      <div class="opt"><label>Game length<small>${{ quick: "20 rounds, then the richest player wins. The short one.", std: "40 rounds, then the richest player wins. The usual game.", long: "80 rounds, then the richest player wins. A proper evening.", classic: "Until everyone else is bankrupt, like the real board game. Can take hours." }[set.len]}</small></label>${seg("len", [["quick", "20"], ["std", "40"], ["long", "80"], ["classic", "∞"]])}</div>
+      <div class="opt"><label>Welcome In! pays<small>${{ bac: "₵100 for passing it, ₵200 for landing right on it.", classic: "₵200 every time you pass or land on it, like the board game.", double: "₵200 for passing it, ₵400 for landing right on it." }[set.go] || ""}</small></label>${seg("go", [["bac", "100 / 200"], ["classic", "200"], ["double", "200 / 400"]])}</div>
       <div class="opt"><label>Starting commitment</label>${seg("cash", [[1000, "₵1,000"], [1500, "₵1,500"], [2000, "₵2,000"], [2500, "₵2,500"]])}</div>
       <div class="opt"><label>Quick start<small>Deal everyone some random properties at the start</small></label>${seg("deal", [[0, "Off"], [1, "1"], [2, "2"], [3, "3"]])}</div>
       ${online ? `<div class="opt"><label>Time per move<small>When it runs out, the game makes the move for you</small></label>${seg("timer", [[45, "45 s"], [90, "90 s"], [150, "2½ m"], [300, "5 m"]])}</div>` : ""}
@@ -60,14 +73,13 @@ const Screens = (() => {
       <div class="ghead">House rules</div>
       ${chk("auction", "Sealed-bid auctions", "If someone doesn’t buy a property, everyone bids on it once, in secret. Off: it just stays unsold")}
       ${chk("jackpot", "BAC jar", "Taxes, card fines and WAC bail go into a jar in the middle. Land on Back And Committed to take it all")}
-      ${chk("goDouble", "Double Welcome In!", "Landing exactly on Welcome In! pays ₵400 instead of ₵200")}
       ${chk("jailRent", "Collect rent in WAC", "Players stuck in We Are Committed still collect rent. Off: their properties pay nothing until they’re out")}
       ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
       ${chk("evenBuild", "Upgrade evenly", "Upgrade (and sell upgrades on) a set evenly, like the classic rules. Off: any order you like")}
       ${chk("doubles3", "Three doubles = WAC", "Rolling doubles three times in a row drops your call. Off: keep rolling")}
       ${changed ? '<div class="row end" style="margin-top:6px"><button class="sm ghost" data-m="rulesdef">↩ Back to the normal house rules</button></div>' : ""}`;
   }
-  const HOUSE = ["auction", "jackpot", "goDouble", "jailRent", "firstLap", "evenBuild", "doubles3", "timrek", "bagels"];
+  const HOUSE = ["auction", "jackpot", "jailRent", "firstLap", "evenBuild", "doubles3", "timrek", "bagels"];
   function tokHTML(sel, taken) { return `<div class="tokgrid">${CAL.map((c, i) => `<button data-tok="${i}" class="${i === sel ? "on" : ""}" ${taken && taken.includes(i) ? "disabled" : ""} title="${esc(c[0])}">${av(i, "md")}<span>${esc(short(c[0]))}</span></button>`).join("")}</div>`; }
   function solo() {
     show("solo");
@@ -193,7 +205,9 @@ const Screens = (() => {
     const sets = GROUPS.map((g, i) => `<div class="hset"><div class="hsh" style="--gc:${g.col}"><b>${esc(g.title)}</b> <span class="muted small">${esc(g.name.toLowerCase())} · ₵${SQ[POLY.GSQ[i][0]].price}–${SQ[POLY.GSQ[i][POLY.GSQ[i].length - 1]].price}</span></div>${POLY.GSQ[i].map(x => `<div class="hp">${pic(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>`).join("");
     const html = `<div class="help">
       <h3>The idea</h3><p>Everyone starts with the same commitment (₵). Roll the dice, go around the board, and buy the properties you land on: BAC’s places, moments and inside jokes. When someone lands on yours, they pay you rent. Last one standing wins, or the richest player when the rounds run out.</p>
-      <h3>Properties and sets</h3><p>There are 22 properties in 8 color sets. Own a whole set and its rent doubles, and you can <b>upgrade</b> it: every property has its own 5 upgrades, and the 5th maxes it out 👑. Rent climbs fast with upgrades. Tap any square to see its card.</p>
+      <h3>Your turn</h3><p><b>Hold</b> the 🎲 Roll button to shake the dice and let go to throw them (on a phone you can also shake the phone). Then <b>tap the board</b> to walk your piece, one square per tap, or hold to keep walking (you can turn that off in ⚙️). Wherever you land opens up big: buy it, auction it, or pay up. Upgrade your sets with 🏗️ Upgrade, then press <b>End turn</b>. ⛶ Big board (in ☰) makes the board as large as your screen.</p>
+      <h3>Welcome In!</h3><p>Pass Welcome In! and you collect ₵100. Land right on it and you collect ₵200. (The <b>Classic</b> rules pay ₵200 either way.)</p>
+      <h3>Properties and sets</h3><p>There are 22 properties in 8 color sets, and every one is a piece of BAC history: tap any square to read its story. Own a whole set and its rent doubles, and you can <b>upgrade</b> it with 🏗️ Upgrade. Every property has its own five named upgrades: four houses <i class="hdemo"><i class="h"></i><i class="h"></i><i class="h"></i><i class="h"></i></i> and then a crown <i class="hdemo"><i class="crown"></i></i> when it’s maxed out. Rent climbs fast with each one. On the board, a colored border and a little face show who owns each square; squares without one are still for sale.</p>
       <h3>BAC videos and the SMPs</h3><div class="hthumbs">${POLY.RR.map(x => thumb(SQ[x], "lg")).join("")}</div><p>The four BAC videos work like a set: the more you own, the more each one charges (₵25, 50, 100, 200). <b>BeagleSMP</b> and <b>StumSMP</b> charge 4× the dice roll, or 10× if you own both.</p>
       <h3>Cards</h3><p><b>RNGdle</b> 🎲 is pure luck: jump around the board, collect, pay, skip a turn, even summon Timrek. <b>Call Milestones</b> 📅 are big moments from the call: some pay you, some cost you, some move you. Callers you know show up on the cards. A <b>BAC Invite</b> card gets you out of We Are Committed for free: keep it, or trade it.</p>
       <h3>Call Dropped! and We Are Committed</h3><p>Land on <b>Call Dropped!</b>, draw the wrong card, or roll doubles three times in a row, and you wake up in <b>We Are Committed</b> (WAC, the old group: nobody wants to be there). To get out, roll doubles, pay ₵50, or use a BAC Invite. After 3 tries you pay ₵50 and go. Just visiting? Nothing happens.</p>
@@ -206,13 +220,14 @@ const Screens = (() => {
       <h3>House rules</h3><p>Set them up before a game (they show in the lobby and in the game’s ☰ menu):</p><ul>
         <li><b>Sealed-bid auctions</b> (on): unbought properties are auctioned. Off: they stay unsold.</li>
         <li><b>BAC jar</b> (off): taxes, card fines and bail pile up on Back And Committed.</li>
-        <li><b>Double Welcome In!</b> (off): land exactly on Welcome In! for ₵400.</li>
+        <li><b>Welcome In! pays</b>: ₵100 for passing and ₵200 for landing (BACopoly), ₵200 either way (classic), or ₵200 / ₵400 (house rule).</li>
         <li><b>Collect rent in WAC</b> (on): turn it off and players stuck in WAC collect nothing.</li>
         <li><b>First lap</b> (off): nobody buys until they’ve passed Welcome In! once.</li>
         <li><b>Upgrade evenly</b> (on): the classic rule. Off: upgrade a set in any order.</li>
         <li><b>Three doubles = WAC</b> (on): off, and doubles just keep coming.</li>
         <li><b>Quick start</b>: everyone is dealt 1 to 3 random properties at the start.</li>
-        <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: 15 rounds, 30 rounds, or until one is left.</li></ul>
+        <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: 20, 40 or 80 rounds, or until one is left.</li>
+        <li><b>Ways to play</b>: Quick, Standard, Long, Classic (the real board game rules, no round limit) and BAC chaos set all of these at once.</li>
       <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
       <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8.</p>
       <h3>What’s on the board</h3><div class="hsets">${sets}</div>
@@ -237,10 +252,14 @@ const Screens = (() => {
   /* ---------- settings ---------- */
   function settings() {
     const sl = (k, n) => `<div class="opt"><label>${n}</label><input type="range" min="0" max="100" value="${PSet[k]}" data-sv="${k}"><output>${PSet[k]}%</output></div>`;
-    modal(`<h2>⚙️ Sound and speed</h2>${sl("music", "Music")}${sl("sfx", "Sound effects")}${sl("clips", "Video clips")}
+    const pace = `<span class="seg">${[["relaxed", "Relaxed"], ["normal", "Normal"], ["quick", "Quick"]].map(([v, n]) => `<button data-pace="${v}" class="${PSet.pace === v ? "on" : ""}">${n}</button>`).join("")}</span>`;
+    modal(`<h2>⚙️ Sound, pace and controls</h2>
+      <div class="opt"><label>Pace of your turns<small>How slowly your own dice, moves and cards play. Bot turns are always quick.</small></label>${pace}</div>
+      <div class="opt"><label for="s-man">Move my piece myself<small>After you roll, tap the board to walk your piece (hold to keep going)</small></label><input type="checkbox" id="s-man" data-sc="manual" ${PSet.manual ? "checked" : ""}></div>
+      <div class="opt"><label for="s-cam">Zoom in on my moves<small>The board follows your piece, and opens up the property you land on</small></label><input type="checkbox" id="s-cam" data-sc="cam" ${PSet.cam ? "checked" : ""}></div>
+      <div class="ghead">Sound</div>${sl("music", "Music")}${sl("sfx", "Sound effects")}${sl("clips", "Video clips")}
       <div class="opt"><label for="s-clips">Play clips from the BAC videos<small>Short moments on big plays</small></label><input type="checkbox" id="s-clips" data-sc="clipsOn" ${PSet.clipsOn ? "checked" : ""}></div>
       <div class="opt"><label for="s-vox">Voice lines from the BAC videos<small>“Let’s run it back”, “Well, fiddlesticks”… (uses the sound effects volume)</small></label><input type="checkbox" id="s-vox" data-sc="vox" ${PSet.vox ? "checked" : ""}></div>
-      <div class="opt"><label for="s-fast">Fast mode<small>Quicker animations and bots</small></label><input type="checkbox" id="s-fast" data-sc="fast" ${PSet.fast ? "checked" : ""}></div>
       <p class="small muted">${Music.now() ? "♪ " + esc(Music.now()) : "Music plays from the same files as Keep the Call Alive."}</p>
       ${Net.token() ? '<button class="ghost sm" data-m="logout">Log out on this device (both BAC games)</button>' : ""}`);
   }
@@ -255,12 +274,15 @@ const Screens = (() => {
 
   /* ---------- clicks ---------- */
   document.addEventListener("click", async e => {
+    const pc = e.target.closest("[data-pace]"); if (pc) { PSet.pace = pc.dataset.pace; PSet.save(); Sfx.play("click"); settings(); return; }
     const tk = e.target.closest("[data-tok]");
     if (tk && cur === "solo" && !modalOpen()) { form.tok = +tk.dataset.tok; Sfx.play("click"); drawSolo(); return; }
     if (tk && modalOpen("tok")) { const t = +tk.dataset.tok, i = tok_seat; closeModal(); if (i < 0) await lobbyOp("tok", { tok: t }); else await lobbyOp("bottok", { seat: i, tok: t }); return; }
     const nb = e.target.closest("[data-nb]");
     if (nb && form) { const n = +nb.dataset.nb; while (form.bots.length < n) form.bots.push(2); form.bots.length = n; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else drawSolo(); return; }
     const bl = e.target.closest("[data-bl]"); if (bl && form) { form.bots[+bl.dataset.bl] = +bl.dataset.v; drawSolo(); return; }
+    const pr = e.target.closest("[data-preset]");
+    if (pr && form) { const p = PRESETS.find(x => x.k === pr.dataset.preset); if (p) Object.assign(form.set, p.set); Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
     const f = e.target.closest("[data-f]");
     if (f && form) { const k = f.dataset.f, v = f.dataset.v; form.set[k] = isNaN(+v) ? v : +v; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else drawSolo(); return; }
     const b = e.target.closest("[data-m]"); if (!b) return;
@@ -274,7 +296,7 @@ const Screens = (() => {
     if (m === "lbk") { lbKind = b.dataset.v; board(); return; }
     if (m === "help") { help(false); return; }
     if (m === "news") { news(); return; }
-    if (m === "rulesdef") { HOUSE.forEach(k => { form.set[k] = DEF.set[k]; }); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
+    if (m === "rulesdef") { HOUSE.forEach(k => { form.set[k] = DEF.set[k]; }); form.set.go = DEF.set.go; if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
     if (m === "settings") { settings(); return; }
     if (m === "login") { Net.login(b.dataset.p); return; }
     if (m === "pw") { pwMode = b.dataset.v; online(); return; }

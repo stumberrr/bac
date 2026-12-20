@@ -285,3 +285,12 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 - **Board art:** each square's picture is `poly/sq/<name>.png` (square, drawn in a circle). Swap in a real photo with the same file name whenever you like; if a picture is missing, the square shows an emoji instead.
 - **Update notes, one list per game:** Keep the Call Alive keeps using `js/changelog.js`; BACopoly has `poly/changelog.js` (📰 What’s new in its menu). To add a note, put a new entry at the top of that game’s list with the next number. The hub reads only the newest number from each file and shows an "Updated" tag on that game’s card for players who haven’t read it yet. A future game gets its own `changelog.js` and one more `newsTag(...)` line at the bottom of `index.html`.
 
+## BACopoly 1.1
+
+- **New file `poly/fx.js`** holds the board's animations: the camera that zooms in on your piece (`Cam`), the 3D dice (`Dice3`), the big property cards that open when you land somewhere (`Spot`), and the one-off effects (`FX`: confetti, coins, the "Day 100" sweep, Timrek's entrance, upgrade names, trade results). It loads after `poly/ui.js` in `bacopoly.html`.
+- **Your turn vs bot turns:** your own moves are slow and hands-on (hold Roll to shake, tap the board to walk), and bots play quickly. The speeds live at the top of `poly/game.js` (`PACE` for you, `mul` for everyone) and in `Dice3.roll` in `poly/fx.js`.
+- **Settings players can change** (⚙️ in BACopoly, saved on their device under `bacopoly-set`): pace (relaxed, normal, quick), "Move my piece myself", and "Zoom in on my moves". Old saves that had the fast setting turn into the quick pace.
+- **New rules, all in `poly/engine.js` (and its copy `server/src/polyengine.js`, so deploy the Worker):** Welcome In! pays ₵100 for passing and ₵200 for landing on it by default (`go: "bac"`; the other choices are `classic`, ₵200 either way, and `double`, ₵200 or ₵400). Game lengths are 20, 40 (the new default) or 80 rounds, or `classic`: play until one player is left. Games started before 1.1 keep the rules they started with.
+- **Ways to play:** the presets on the house rules screen (Quick, Standard, Long, Classic and BAC chaos) are just saved groups of those rules, in `PRESETS` in `poly/menu.js`.
+- **Player colors:** each seat has its own color (`PCOL` in `poly/ui.js`): seat 1 red, seat 2 blue, seat 3 green, then yellow, purple and orange. The board frames every owned property in its owner's color.
+
