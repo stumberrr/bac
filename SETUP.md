@@ -325,3 +325,8 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 - **Players who played ranked games before 1.5** get 100 XP per ranked game, plus the achievements their record already earns, the first time their progress is read (`seedProf`).
 - **Leaderboards:** `GET /poly/board?kind=ach` (most achievements) and `kind=lvl` (highest level).
 - **Thank-you coins:** marking a BACopoly suggestion Added gives the player 200 coins (Fixed: 100), once per suggestion, and the pop-up says so.
+
+## BACopoly 1.6: seats for players who stop playing
+
+- **Two timeouts in a row** still put a bot on the seat (`AFK_AUTO`). In a public game the player then gets `GRACE_MS` (60 s, top of `server/src/poly.js`) to tap 👋 I'm back (`POST /poly/back`, which works even when it isn't their turn). After that the seat counts as "away": anyone watching can take it with `/poly/take`, and the player who stopped gets the loss (`meta.gone`). If nobody has taken it yet, they can still come back. Private games never open the seat.
+- The grace clock starts in `schedule()`, which every save goes through. So seats that were already on autopilot when this update went live get their minute at the next move in that game.

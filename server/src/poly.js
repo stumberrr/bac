@@ -14,6 +14,7 @@ const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 864e5, LIVE_IDLE = 7 * 864e5, 
 const TIMERS = [45, 90, 150, 300];             // seconds a player gets for each decision before the game plays it for them
 const BID_MS = 25000;                          // sealed-bid auctions: seconds to bid
 const AFK_AUTO = 2;                            // timeouts in a row before a bot takes over the seat (until the player acts again)
+const GRACE_MS = 60000;                        // public games: once a bot is playing for someone who stopped, they get this long to tap I'm back. After that anyone watching can take the seat (it stays theirs until someone does)
 const WAIT_MAX = 15000, WAIT_STEP = 1100;      // long-poll: hold a request this long, checking the database this often (stays far under 50 queries a request)
 const RANKED_ROUNDS = 8;                       // a game only counts for the leaderboards if it reached this round with at least 2 people
 const RATED_MIN = 3;                           // ranked games before your rating shows on the Rating leaderboard (the page shows a meter until then)
@@ -124,7 +125,9 @@ function cleanSettings(b, timer) {
   set.pub = b && (b.pub === 0 || b.pub === false || b.pub === "0") ? 0 : 1;   // public by default: shows in Browse, anyone can join the lobby or watch
   return set;
 }
-const isPub = g => J(g.settings, {}).pub === 1;   // games made before Browse existed have no flag: they stay private
+const isPub = g => J(g.settings, {}).pub === 1;
+// a person stopped playing, a bot has their seat, and their grace period is over: anyone watching may take the seat
+const isAway = (meta, i, x) => !!(x && x.u && !x.left && meta.auto && meta.auto[i] && meta.grace && meta.grace[i] && Date.now() >= meta.grace[i]);   // games made before Browse existed have no flag: they stay private
 function newCode() { let c = ""; for (let i = 0; i < 5; i++) c += CODE_CH[Math.floor(rng() * CODE_CH.length)]; return c; }
 const freeToken = (seats, pref) => {
   const used = new Set(seats.map(x => x.tok));
@@ -140,9 +143,9 @@ function gameOut(g, uid) {
   const st = g.state ? POLY.view(J(g.state, null), you) : null;
   return {
     id: g.id, code: g.code, status: g.status, host: g.host === uid, hostSeat: seats.findIndex(x => x.u === g.host), you,
-    seats: seats.map((x, i) => ({ n: x.n, tok: x.tok, b: x.b || 0, av: x.av || "", id: x.u || null, me: !!uid && x.u === uid, left: !!x.left, auto: !!(meta.auto && meta.auto[i]), joined: !!x.joined, cos: x.cos || null })),
+    seats: seats.map((x, i) => ({ n: x.n, tok: x.tok, b: x.b || 0, av: x.av || "", id: x.u || null, me: !!uid && x.u === uid, left: !!x.left, auto: !!(meta.auto && meta.auto[i]), joined: !!x.joined, cos: x.cos || null, gr: (meta.auto && meta.auto[i] && meta.grace && meta.grace[i]) || 0, away: isAway(meta, i, x) })),
     set: J(g.settings, {}), rev: g.rev, crev: meta.crev || 0, state: st, dl: meta.dl || 0, now: Date.now(), chat: meta.chat || [],
-    open: g.status === "live" && meta.open && meta.open.until > Date.now() ? meta.open : null, watch: you < 0,
+    open: g.status === "live" && meta.open && meta.open.until > Date.now() && !(meta.open.away && !(meta.auto && meta.auto[meta.open.seat])) ? meta.open : null, watch: you < 0,
   };
 }
 const loadGame = (env, id) => env.DB.prepare("SELECT * FROM poly_games WHERE id = ?").bind(id).first();
@@ -151,6 +154,13 @@ const mySeat = async (env, id, uid) => { const r = await env.DB.prepare("SELECT 
 /* ---------- after any change: who has to act, and by when ---------- */
 function schedule(s, meta, now, newEvents) {
   if (!s || s.ph === "over") { meta.dl = 0; meta.bot = 0; return; }
+  meta.grace = meta.grace || {};
+  (meta.auto || []).forEach((on, i) => {
+    if (!on) { delete meta.grace[i]; return; }
+    if (meta.grace[i] || !(meta.set && meta.set.pub === 1) || !s.pl[i] || s.pl[i].out) return;
+    meta.grace[i] = now + GRACE_MS;   // the clock starts: tap I'm back before it runs out, or the seat goes up for grabs
+    meta.open = { seat: i, at: now + GRACE_MS, until: now + GRACE_MS + OPEN_MS, n: s.pl[i].n, tok: s.pl[i].tok, away: 1 };
+  });
   const need = POLY.needs(s), humans = need.filter(i => !isAuto(s, meta, i)), botsDue = POLY.pending(s).filter(i => isAuto(s, meta, i));
   const set = meta.set || {};
   meta.dl = humans.length ? now + (s.ph === "bid" ? BID_MS : (set.timer || 90) * 1000) : 0;
@@ -429,7 +439,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       const r = POLY.act(s, seat, a, rng);
       if (r.error) return fail(req, env, 400, r.error, { game: gameOut(g, user.id) });
       meta.afk = meta.afk || seats.map(() => 0); meta.auto = meta.auto || seats.map(() => 0); meta.set = meta.set || J(g.settings, {});
-      const wasAuto = meta.auto[seat]; meta.afk[seat] = 0; meta.auto[seat] = 0; if (wasAuto) pushChat(meta, seat, -2);
+      const wasAuto = meta.auto[seat]; meta.afk[seat] = 0; meta.auto[seat] = 0; if (wasAuto) { pushChat(meta, seat, -2); if (meta.open && meta.open.away && meta.open.seat === seat) meta.open = null; }
       schedule(r.state, meta, Date.now(), r.state.evn - n0);
       const ng = await save(env, g, r.state, meta, seats);
       if (ng) return json(req, env, { ok: true, game: gameOut(ng, user.id) });
@@ -461,12 +471,12 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   /* ---------- 🔎 Browse: public lobbies to join, and live games to watch ---------- */
   if (path === "/poly/browse" && m === "GET") {
     const now = Date.now();
-    const rows = (await env.DB.prepare("SELECT g.id, g.code, g.status, g.seats, g.settings, g.updated, json_extract(g.state, '$.round') AS round, json_extract(g.state, '$.set.rounds') AS rounds, json_extract(g.meta, '$.open') AS open, u.name AS host FROM poly_games g LEFT JOIN users u ON u.id = g.host WHERE ((g.status = 'lobby' AND g.updated > ?) OR (g.status = 'live' AND g.updated > ?)) AND json_extract(g.settings, '$.pub') = 1 ORDER BY g.updated DESC LIMIT 40")
+    const rows = (await env.DB.prepare("SELECT g.id, g.code, g.status, g.seats, g.settings, g.updated, json_extract(g.state, '$.round') AS round, json_extract(g.state, '$.set.rounds') AS rounds, json_extract(g.meta, '$.open') AS open, json_extract(g.meta, '$.auto') AS auto, json_extract(g.meta, '$.grace') AS grace, u.name AS host FROM poly_games g LEFT JOIN users u ON u.id = g.host WHERE ((g.status = 'lobby' AND g.updated > ?) OR (g.status = 'live' AND g.updated > ?)) AND json_extract(g.settings, '$.pub') = 1 ORDER BY g.updated DESC LIMIT 40")
       .bind(now - LOBBY_IDLE, now - LIVE_SHOW).all()).results;
     const out = rows.map(r => {
-      const seats = J(r.seats, []), set = J(r.settings, {}), op = J(r.open, null);
+      const seats = J(r.seats, []), set = J(r.settings, {}), op = J(r.open, null), mt = { auto: J(r.auto, []), grace: J(r.grace, {}) };
       return { id: r.id, code: r.code, status: r.status, host: r.host || "?", updated: r.updated, set: { len: set.len, cash: set.cash, timer: set.timer, deal: set.deal }, round: r.round || 0, rounds: r.rounds || 0,
-        seats: seats.map(x => ({ n: x.n, tok: x.tok, b: x.b || 0, left: !!x.left, me: x.u === user.id })), you: seats.some(x => x.u === user.id), open: op && op.until > now ? op : null };
+        seats: seats.map((x, i) => ({ n: x.n, tok: x.tok, b: x.b || 0, left: !!x.left, me: x.u === user.id, away: isAway(mt, i, x) })), you: seats.some(x => x.u === user.id && !x.left), open: op && op.until > now && (op.at || 0) <= now && !(op.away && !(mt.auto && mt.auto[op.seat])) ? op : null };
     });
     return json(req, env, { lobbies: out.filter(x => x.status === "lobby" && x.seats.length < MAX_SEATS).slice(0, 15), live: out.filter(x => x.status === "live").slice(0, 15), now });
   }
@@ -483,21 +493,42 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       if (act >= MAX_ACTIVE) return fail(req, env, 400, "You’re in " + MAX_ACTIVE + " games already. Finish or leave one first.");
       const s = POLY.clone(J(g.state, null)), x = seats[want];
       if (!x || !s || !s.pl[want] || s.pl[want].out || s.ph === "over") return fail(req, env, 409, "That seat isn’t in the game any more.");
-      if (!s.pl[want].bot || (x.u && !x.left)) return fail(req, env, 409, "Too late: a person is playing that seat now.");   // only bots: a player on autopilot (timed out) keeps their seat
+      const away = isAway(meta, want, x);   // they stopped playing and their grace period is over
+      if (!away && (!s.pl[want].bot || (x.u && !x.left))) return fail(req, env, 409, "Too late: a person is playing that seat now.");   // bots only: a player on autopilot keeps their seat during the grace period
       meta.gone = (meta.gone || []).concat(x.u ? [{ u: x.u, n: x.n, seat: want }] : []);
       seats.forEach((y, k) => { if (k !== want && y.u === user.id && y.left) { meta.gone.push({ u: y.u, n: y.n, seat: k }); seats[k] = { ...y, u: null }; } });   // back after leaving: the old seat stays a bot (and still counts as your loss)
       seats[want] = { u: user.id, b: 0, n: me.n, av: me.av, tok: x.tok, joined: 1, was: x.n, from: s.round, cos: await seatCos(env, user.id) };
       s.pl[want].bot = 0; delete s.pl[want].left; s.pl[want].n = String(me.n).slice(0, 24);
       if (meta.open && meta.open.seat === want) meta.open = null;
       meta.auto = meta.auto || seats.map(() => 0); meta.afk = meta.afk || seats.map(() => 0); meta.auto[want] = 0; meta.afk[want] = 0;
+      if (meta.grace) delete meta.grace[want];
       pushChat(meta, want, -3);
       schedule(s, meta, Date.now(), 0);
       const ng = await save(env, g, s, meta, seats);
       if (!ng) continue;   // someone else got there first, or the game moved: look again
-      await env.DB.prepare("INSERT OR REPLACE INTO poly_seats (game_id, user_id, seat) VALUES (?, ?, ?)").bind(id, user.id, want).run();
+      await env.DB.batch([   // whoever stopped playing is out of the game now (it counts as their loss: meta.gone)
+        ...(away ? [env.DB.prepare("DELETE FROM poly_seats WHERE game_id = ? AND user_id = ?").bind(id, x.u)] : []),
+        env.DB.prepare("INSERT OR REPLACE INTO poly_seats (game_id, user_id, seat) VALUES (?, ?, ?)").bind(id, user.id, want)]);
       return json(req, env, { ok: true, game: gameOut(ng, user.id) });
     }
     return fail(req, env, 409, "Someone else took it first.");
+  }
+
+  if (path === "/poly/back" && m === "POST") {
+    const b = await body(), id = int(b.id);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const g = await loadGame(env, id); if (!g) return fail(req, env, 404, "That game is gone.");
+      const seats = J(g.seats, []), seat = seats.findIndex(x => x.u === user.id && !x.left);
+      if (seat < 0) return fail(req, env, 403, "You’re not in that game any more. Someone took over your seat while you were away.");
+      const meta = J(g.meta, {}), s = J(g.state, null);
+      if (g.status !== "live" || !meta.auto || !meta.auto[seat]) return json(req, env, { ok: true, game: gameOut(g, user.id) });   // already back
+      meta.auto[seat] = 0; meta.afk[seat] = 0; if (meta.open && meta.open.away && meta.open.seat === seat) meta.open = null;
+      pushChat(meta, seat, -2);
+      schedule(s, meta, Date.now(), 0);   // if it's your turn, your timer starts again
+      const ng = await save(env, g, s, meta, seats);
+      if (ng) return json(req, env, { ok: true, game: gameOut(ng, user.id) });
+    }
+    return fail(req, env, 409, "The game is busy. Try again.");
   }
 
   if (path === "/poly/chat" && m === "POST") {

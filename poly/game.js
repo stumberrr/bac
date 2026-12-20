@@ -305,6 +305,7 @@ const Game = (() => {
     $("cmsg").innerHTML = msg;
     const pk = $("timpeek"); if (pk) pk.hidden = !st.tim || over || st.ph === "tim";   // Timrek watches from the corner while he holds a chair (during a fight he's in the message instead)
     if (watching && !over) a = `<div class="small muted" style="width:100%;text-align:center">👀 You’re watching${takeable().length ? ". Tap a 🤖 bot to take over its seat." : "."}</div>`;
+    if (myAuto()) a = `<div class="small warn-t" style="width:100%;text-align:center">💤 You stopped playing your turns, so a bot is playing for you. <span id="gracetx">${graceTxt()}</span></div><button class="pri" data-g="back">👋 I’m back</button>` + a;
     if (gaveUp() && !over && !acting) a = '<div class="small muted" style="width:100%;text-align:center">🤖 A bot is playing your seat now.</div><button class="pri" data-g="skipend">⏩ Skip to the end</button><button class="sm" data-g="menu">🏠 Menu</button>';
     const html = a || (acting ? '<span class="spin"></span>' : "");
     if ($("cacts").innerHTML !== html) $("cacts").innerHTML = html;
@@ -314,6 +315,7 @@ const Game = (() => {
   function tickTimer() {
     const el = $("ctm"); if (!el) return;
     if (mode !== "online" || !G || !G.dl || over) { el.textContent = ""; return; }
+    const gt = $("gracetx"); if (gt && myAuto()) { const h = graceTxt(); if (gt.innerHTML !== h) gt.innerHTML = h; }
     const left = Math.max(0, Math.round((G.dl - G.now - (Date.now() - gotAt)) / 1000)), need = POLY.needs(st);
     el.textContent = need.length ? `⏱ ${need.includes(me) ? "Your" : esc(st.pl[need[0]].n) + "’s"} time: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}${need.includes(me) && left < 15 ? " · hurry, the game will play for you!" : ""}` : "";
   }
@@ -369,7 +371,7 @@ const Game = (() => {
     return h;
   }
   function chatHTML() {
-    const lines = (G ? G.chat : []).slice(-12).map(c => `<div>${c.s >= 0 && st.pl[c.s] ? pname(st, c.s) : ""} ${c.e === -1 ? "timed out twice, so a bot is playing for them until they’re back" : c.e === -2 ? "is back" : c.e === -3 ? "took over this seat 🪑" : emoHTML(c.e)}</div>`).join("");
+    const lines = (G ? G.chat : []).slice(-12).map(c => `<div>${c.s >= 0 && st.pl[c.s] ? pname(st, c.s) : ""} ${c.e === -1 ? "timed out twice, so a bot is playing for them until they’re back" + (G.set && G.set.pub === 1 ? " (after a minute, anyone watching can take their seat)" : "") : c.e === -2 ? "is back" : c.e === -3 ? "took over this seat 🪑" : emoHTML(c.e)}</div>`).join("");
     return `${watching ? '<p class="small muted" style="margin:0">Only players can send quick chat.</p>' : `<div class="emo">${POLY.EMOTES.map((e, i) => `<button data-emo="${i}">${emoHTML(i)}</button>`).join("")}</div>`}<div class="log" style="margin-top:8px;max-height:180px">${lines || '<div class="muted">Quick chat only: tap a line to send it.</div>'}</div>`;
   }
   function menuHTML() {
@@ -652,6 +654,14 @@ const Game = (() => {
     else if (mode === "online" && G && !watching && st.pl[me]) PolyProg.onlineEnd(G.id, $("rwd"));
   }
 
+  const srvNow = () => (G ? G.now + (Date.now() - gotAt) : Date.now());
+  const myAuto = () => mode === "online" && G && !watching && !over && G.seats[me] && G.seats[me].auto;   // you stopped playing and a bot has your seat
+  function graceTxt() {   // the countdown on your "I'm back" banner (public games only)
+    const gr = G.seats[me] && G.seats[me].gr; if (!gr) return "";
+    const left = Math.max(0, Math.ceil((gr - srvNow()) / 1000));
+    return left ? `Tap I’m back within <b id="gracecd">0:${String(left).padStart(2, "0")}</b>, or anyone watching can take your seat.` : '<b class="bad-t">Your seat is up for grabs:</b> anyone watching can take it. Tap I’m back to keep it!';
+  }
+
   /* ---------- cosmetics (🎖️ shop): online seats carry what their player wears; in solo games only you wear anything ---------- */
   const cosOf = i => (mode === "online" ? (G && G.seats[i] && G.seats[i].cos) || {} : i === me && !gaveUp() ? PolyProg.eq() || {} : {});
   function applyRings() { st.pl.forEach((p, i) => { const t = $("t" + i); if (!t) return; [...t.classList].filter(c => c.startsWith("r-")).forEach(c => t.classList.remove(c)); const r = cosOf(i).ring; if (r && r !== "none") t.classList.add("r-" + r); }); }
@@ -659,14 +669,18 @@ const Game = (() => {
   /* ---------- watching a public game: take over a seat a bot is playing (a seat someone just left pops up as an offer) ---------- */
   function takeable() {
     if (!watching || over || !st || !G || !G.set || G.set.pub !== 1) return [];
-    return st.pl.map((p, i) => i).filter(i => st.pl[i].bot && !st.pl[i].out && G.seats[i] && (!G.seats[i].id || G.seats[i].left));
+    const now = srvNow(), away = i => G.seats[i].id && !G.seats[i].left && G.seats[i].auto && G.seats[i].gr && now >= G.seats[i].gr;
+    return st.pl.map((p, i) => i).filter(i => !st.pl[i].out && G.seats[i] && ((st.pl[i].bot && (!G.seats[i].id || G.seats[i].left)) || away(i)));
   }
+  let offerT = 0;
   function seatOffer() {
     if (!watching || !G || !G.open || openShown === G.open.until || modalOpen() || over) return;
-    const o = G.open, left = Math.max(1, Math.round((o.until - G.now - (Date.now() - gotAt)) / 1000)); if (!takeable().includes(o.seat)) return;
+    const o = G.open, now = srvNow();
+    if (o.at && now < o.at) { clearTimeout(offerT); offerT = setTimeout(() => { renderPlayers(); renderCenter(); seatOffer(); }, o.at - now + 250); return; }   // their grace period isn't over yet
+    const left = Math.max(1, Math.round((o.until - now) / 1000)); if (now >= o.until || !takeable().includes(o.seat)) return;
     openShown = o.until;
-    modal(`<div style="text-align:center"><div style="font-size:40px">🪑</div><h2>${esc(o.n)} left the game</h2><p>Want their seat? You’d take over everything they have: ${money(st.pl[o.seat].cash)}, ${POLY.OWN.filter(x => st.own[x] === o.seat).length} properties, playing as ${esc(CAL[o.tok] ? CAL[o.tok][0] : "their caller")}.</p>
-      <p class="small muted">First to say yes gets it. Games you join part-way don’t count for the leaderboards.</p><div class="row" style="justify-content:center"><button data-x="1">No thanks</button><button class="pri big" data-g="take" data-seat="${o.seat}">🪑 Take it <small id="takecd">${left}s</small></button></div></div>`, { kind: "take" });
+    modal(`<div style="text-align:center"><div style="font-size:40px">🪑</div><h2>${esc(o.n)} ${o.away ? "stopped playing" : "left the game"}</h2><p>Want their seat? You’d take over everything they have: ${money(st.pl[o.seat].cash)}, ${POLY.OWN.filter(x => st.own[x] === o.seat).length} properties, playing as ${esc(CAL[o.tok] ? CAL[o.tok][0] : "their caller")}.</p>
+      <p class="small muted">First to say yes gets it${o.away ? " (unless they come back first)" : ""}. Games you join part-way don’t count for the leaderboards.</p><div class="row" style="justify-content:center"><button data-x="1">No thanks</button><button class="pri big" data-g="take" data-seat="${o.seat}">🪑 Take it <small id="takecd">${left}s</small></button></div></div>`, { kind: "take" });
     const t = setInterval(() => { const el = $("takecd"); if (!el || !modalOpen("take")) { clearInterval(t); return; } const n = Math.round((o.until - G.now - (Date.now() - gotAt)) / 1000); if (n <= 0) { clearInterval(t); closeModal("take"); } else el.textContent = n + "s"; }, 500);
   }
   async function takeSeat(i) {
@@ -684,7 +698,7 @@ const Game = (() => {
     newChat();
     const wasWatching = watching; watching = g.you < 0;
     if (g.state && (g.rev !== prevRev || !st || wasWatching !== watching)) { st = g.state; me = g.you; VIEWER = me; enqueue(); }
-    if (wasWatching !== watching) { tab = "log"; renderTabs(); renderPane(); }
+    if (wasWatching !== watching) { tab = "log"; renderTabs(); renderPane(); if (watching && !over) { closeModal(); toast("🪑 You were away too long, so someone took over your seat. You’re watching now.", 5000); } }
     if (watching) setTimeout(seatOffer, 50);
     if (g.status === "done" && st && st.ph !== "over") { over = true; }
     if (!busy) { renderCenter(); renderTabs(); if (tab === "chat" || tab === "trades" || tab === "mine") renderPane(); }
@@ -759,6 +773,7 @@ const Game = (() => {
     if (k === "card-info") { cardModal(+g.dataset.sq); return; }
     if (k === "prof") { closeModal(); if (window.BACSocial) BACSocial.profile(g.dataset.id); return; }
     if (k === "take") { g.disabled = true; await takeSeat(+g.dataset.seat); return; }
+    if (k === "back") { g.disabled = true; const r = await Net.api("/poly/back", { id: G.id }); if (r.ok && r.j.game) { got(r.j.game); toast("👋 Welcome back! Your seat is yours again."); } else { toast(esc(r.j.error || "That didn’t work.")); if (r.j.game) got(r.j.game); } return; }
     if (k === "settings") { Screens.settings(); return; }
     if (k === "help") { Screens.help(true); return; }
     if (k === "resignask") { modal(`<h2>Resign?</h2><p>This ends your game and counts as a loss.</p><div class="row end"><button data-x="1">Keep playing</button><button class="bad" data-g="resign">Resign</button></div>`); return; }

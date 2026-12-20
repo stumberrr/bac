@@ -6,6 +6,10 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:7, v:"1.6", date:"Dec 20, 2026", title:"Use it or lose it", items:[
+  "💤 Stop playing your turns in an online game and a bot takes over for you, like before. Now there’s a 👋 I’m back button that works any time, even when it isn’t your turn.",
+  "⏱️ In public games you get one minute to tap it. After that your seat is up for grabs: anyone watching can take it over, and if someone does, it counts as a loss for you. Come back before anyone takes it and it’s still yours."
+ ]},
  {n:6, v:"1.5", date:"Dec 20, 2026", title:"Levels, coins and the shop", items:[
   "🎖️ Levels: every game you finish earns XP, and your level bar sits at the top of the menu. Longer games, wins and playing against other people earn more. Solo games against bots count too (60%, up to 8 a day). Log in to start earning.",
   "🪙 Coins come from XP, from every new level and from achievements. Spend them in the 🛍️ Shop on dice skins, a ring around your piece and a title under your name. Everyone sees them in online games, and some only unlock at a level or with an achievement.",
