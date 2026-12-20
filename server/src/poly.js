@@ -31,6 +31,13 @@ export const POLY_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_poly_inv_user ON poly_invites (user_id)",
   "CREATE TABLE IF NOT EXISTS poly_stats (user_id TEXT PRIMARY KEY, games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, rating INTEGER NOT NULL DEFAULT 1000, best INTEGER NOT NULL DEFAULT 0, rent INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS poly_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0)",   // 'ranked' = how many ranked games have ever finished (for the rating drain)
+  // ranked games, kept for rivalries: who played, where they finished (id = the game's id). poly_h2h: every pair's record (a < b; aw = games a finished ahead of b)
+  "CREATE TABLE IF NOT EXISTS poly_hist (id INTEGER PRIMARY KEY, ended INTEGER NOT NULL, rounds INTEGER NOT NULL, len TEXT, players TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS poly_hist_u (user_id TEXT NOT NULL, hist_id INTEGER NOT NULL, PRIMARY KEY (user_id, hist_id))",
+  "CREATE TABLE IF NOT EXISTS poly_h2h (a TEXT NOT NULL, b TEXT NOT NULL, games INTEGER NOT NULL DEFAULT 0, aw INTEGER NOT NULL DEFAULT 0, bw INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b))",
+  "CREATE INDEX IF NOT EXISTS idx_poly_h2h_b ON poly_h2h (b)",
+  // when each player last opened BACopoly while logged in, and which version (for the admin's player list)
+  "CREATE TABLE IF NOT EXISTS poly_seen (user_id TEXT PRIMARY KEY, at INTEGER NOT NULL, v INTEGER NOT NULL DEFAULT 0)",
 ];
 // columns added after the first release (run once from ensureSchema in index.js)
 export async function polyUpgrade(env) {
@@ -160,7 +167,32 @@ async function finishStats(env, g, s, seats) {
       .bind(seats[i].u, win, Math.max(100, Math.round(R(i) + d)), nw, big, now, total + 1);   // a drained rating stays drained: the new rating starts from it
   });
   stmts.push(env.DB.prepare("INSERT INTO poly_meta (k, v) VALUES ('ranked', 1) ON CONFLICT(k) DO UPDATE SET v = v + 1"));
+  // the game's result for rivalries: everyone at the table (bots too), and a head-to-head record for every pair of people
+  const res = seats.map((x, i) => ({ u: x.u || null, n: x.n, tok: x.tok, b: x.b || 0, place: place(i) === 99 ? 0 : place(i), nw: s.pl[i].out ? 0 : POLY.worth(s, i), win: s.win === i && !x.left ? 1 : 0, left: x.left ? 1 : 0 }));
+  stmts.push(env.DB.prepare("INSERT OR IGNORE INTO poly_hist (id, ended, rounds, len, players) VALUES (?, ?, ?, ?, ?)").bind(g.id, now, Math.min(s.round, s.set.rounds || s.round), s.set.len || "", JSON.stringify(res)));
+  humans.forEach(i => stmts.push(env.DB.prepare("INSERT OR IGNORE INTO poly_hist_u (user_id, hist_id) VALUES (?, ?)").bind(seats[i].u, g.id)));
+  humans.forEach((i, k) => humans.slice(k + 1).forEach(j => {
+    if (seats[i].u === seats[j].u) return;
+    const [x, y] = seats[i].u < seats[j].u ? [i, j] : [j, i], xa = place(x) < place(y) ? 1 : 0, ya = place(y) < place(x) ? 1 : 0;
+    stmts.push(env.DB.prepare("INSERT INTO poly_h2h (a, b, games, aw, bw) VALUES (?, ?, 1, ?, ?) ON CONFLICT(a, b) DO UPDATE SET games = games + 1, aw = aw + excluded.aw, bw = bw + excluded.bw").bind(seats[x].u, seats[y].u, xa, ya));
+  }));
   await env.DB.batch(stmts);
+}
+/* ---------- profiles, rivalries and comparing (used by /people/:id in index.js) ---------- */
+export const polyCard = (env, uid) => myStats(env, uid);
+export async function polyVs(env, me, them) {
+  const [a, b] = me < them ? [me, them] : [them, me], r = await env.DB.prepare("SELECT games, aw, bw FROM poly_h2h WHERE a = ? AND b = ?").bind(a, b).first();
+  if (!r) return { games: 0, me: 0, them: 0, myWins: 0, theirWins: 0, recent: [] };
+  const rows = (await env.DB.prepare("SELECT h.id, h.ended, h.rounds, h.len, h.players FROM poly_hist h JOIN poly_hist_u x ON x.hist_id = h.id AND x.user_id = ? JOIN poly_hist_u y ON y.hist_id = h.id AND y.user_id = ? ORDER BY h.ended DESC LIMIT 300").bind(me, them).all()).results;
+  let myWins = 0, theirWins = 0;
+  const games = rows.map(h => ({ h, pl: J(h.players, []) }));
+  games.forEach(({ pl }) => pl.forEach(x => { if (x.win && x.u === me) myWins++; if (x.win && x.u === them) theirWins++; }));
+  const recent = games.slice(0, 8).map(({ h, pl }) => ({ ended: h.ended, rounds: h.rounds, len: h.len, pl: pl.map(x => ({ n: x.n, tok: x.tok, b: x.b, place: x.place, nw: x.nw, win: x.win, left: x.left, me: x.u === me, them: x.u === them })) }));
+  return { games: r.games, me: me === a ? r.aw : r.bw, them: me === a ? r.bw : r.aw, myWins, theirWins, recent };
+}
+export async function polyRivals(env, uid) {   // the people you've played the most ranked games with
+  const rs = (await env.DB.prepare("SELECT a, b, games, aw, bw FROM poly_h2h WHERE a = ? OR b = ? ORDER BY games DESC LIMIT 12").bind(uid, uid).all()).results;
+  return rs.map(r => ({ id: r.a === uid ? r.b : r.a, games: r.games, me: r.a === uid ? r.aw : r.bw, them: r.a === uid ? r.bw : r.aw }));
 }
 export async function polyBoard(req, env, url, H) {
   const kind = ["wins", "rating", "rich", "rent"].includes(url.searchParams.get("kind")) ? url.searchParams.get("kind") : "wins";
@@ -187,7 +219,8 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   const me = { u: user.id, n: user.name, av: H.avUrl(url.origin, user.id, user.avatar) };
 
   if (path === "/poly/home" && m === "GET") {
-    const now = Date.now();
+    const now = Date.now(), ver = Math.max(0, Math.min(9999, int(url.searchParams.get("v")) || 0));
+    if (ver) { try { await env.DB.prepare("INSERT INTO poly_seen (user_id, at, v) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET at = excluded.at, v = MAX(v, excluded.v)").bind(user.id, now, ver).run(); } catch (e) {} }
     if (Math.random() < 0.1) await env.DB.batch([   // tidy up: idle lobbies and abandoned games
       env.DB.prepare("UPDATE poly_games SET status = 'gone' WHERE status = 'lobby' AND updated < ?").bind(now - LOBBY_IDLE),
       env.DB.prepare("UPDATE poly_games SET status = 'done' WHERE status = 'live' AND updated < ?").bind(now - LIVE_IDLE),
@@ -202,7 +235,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
         turn: s && s.ph !== "over" ? POLY.needs(s).includes(you) : false, round: s ? s.round : 0, rounds: s ? s.set.rounds : 0, win: s && s.ph === "over" ? s.win : -1 };
     });
     const inv = (await env.DB.prepare("SELECT i.game_id, i.from_id, g.code, g.seats, u.name FROM poly_invites i JOIN poly_games g ON g.id = i.game_id LEFT JOIN users u ON u.id = i.from_id WHERE i.user_id = ? AND g.status = 'lobby' ORDER BY i.created DESC LIMIT 10").bind(user.id).all()).results;
-    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: await myStats(env, user.id) });
+    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: await myStats(env, user.id), freq: (await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE b = ? AND status = 'pending'").bind(user.id).first()).n, admin: !!(H.isAdmin && H.isAdmin(user.id)) });
   }
 
   if (path === "/poly/friends" && m === "GET") {

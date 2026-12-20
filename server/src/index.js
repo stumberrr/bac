@@ -8,7 +8,7 @@
 
 import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
-import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
+import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -124,6 +124,7 @@ function ensureSchema(env) {
     await polyUpgrade(env);
     const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
     if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
+    if (!scols.includes("game")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN game TEXT").run(); } catch { /* another request added it first */ } }   // 'poly' = BACopoly; empty = Keep the Call Alive
     await seedNotices(env);
   })().catch(e => { schemaReady = null; throw e; });
   return schemaReady;
@@ -150,7 +151,8 @@ async function seedNotices(env) {
 }
 async function noticesGet(req, env, url, user) {
   const lvl = Math.max(0, parseInt(url.searchParams.get("v"), 10) || 0);
-  const { results } = await env.DB.prepare("SELECT id, sug_id, kind, quote, msg, created FROM notices WHERE user_id = ? AND seen = 0 AND need <= ? ORDER BY id LIMIT 10").bind(user.id, lvl).all();
+  const game = url.searchParams.get("game") === "poly" ? "poly" : "ktca";
+  const { results } = await env.DB.prepare("SELECT id, sug_id, kind, quote, msg, created FROM notices WHERE user_id = ? AND seen = 0 AND need <= ? AND COALESCE((SELECT s.game FROM suggestions s WHERE s.id = notices.sug_id), 'ktca') = ? ORDER BY id LIMIT 10").bind(user.id, lvl, game).all();
   return json(req, env, { notices: results.map(n => ({ id: n.id, sug: n.sug_id, kind: n.kind, label: NOTICE_KINDS[n.kind] || "Reply", quote: n.quote || "", msg: n.msg, created: n.created })) });
 }
 async function noticesSeen(req, env, user) {
@@ -161,32 +163,17 @@ async function noticesSeen(req, env, user) {
 async function adminSuggestions(req, env, user, url) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const all = url.searchParams.get("hidden") === "1";
-  const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, s.hidden, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s " + (all ? "" : "WHERE s.hidden = 0 ") + "ORDER BY s.id DESC LIMIT 60").all();
-  return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, sent: r.sent ? r.sent.split(",") : [] })) });
+  const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, s.hidden, s.game, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s " + (all ? "" : "WHERE s.hidden = 0 ") + "ORDER BY s.id DESC LIMIT 60").all();
+  return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, game: r.game || "ktca", sent: r.sent ? r.sent.split(",") : [] })) });
 }
-async function adminPlayers(req, env, user) {      // when each player last synced their game (the closest thing we have to "last played")
+async function adminPlayers(req, env, user, url) {      // when each player last synced their game (the closest thing we have to "last played")
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  if (url && url.searchParams.get("game") === "poly") {   // BACopoly: when they last opened it logged in (and which version), and their online record
+    const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.banned, ps.at, ps.v, p.games, p.wins, p.rating FROM users u LEFT JOIN poly_seen ps ON ps.user_id = u.id LEFT JOIN poly_stats p ON p.user_id = u.id WHERE ps.user_id IS NOT NULL OR p.user_id IS NOT NULL ORDER BY COALESCE(ps.at, p.updated, 0) DESC LIMIT 400").all();
+    return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, last: r.at || 0, cv: r.v || 0, games: r.games || 0, wins: r.wins || 0, rating: r.rating || 0, banned: !!r.banned })) });
+  }
   const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot, json_extract(s.data, '$.cv') AS cv FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
   return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, cv: Number(r.cv) || 0, banned: !!r.banned })) });
-}
-async function adminTrimPlay(req, env, user) {   // one-time: remove idle play time from saves of players who have not synced in a day (anyone who comes back trims their own save the same way). apply:false just lists what would change.
-  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
-  const b = await req.json().catch(() => ({})), apply = b.apply === true, now = Date.now();
-  const rows = (await env.DB.prepare("SELECT s.user_id, s.data, s.rev, s.play AS col, u.name FROM saves s JOIN users u ON u.id = s.user_id WHERE s.updated < ? LIMIT 500").bind(now - DAY).all()).results;
-  const out = [];
-  for (const r of rows) {
-    let d; try { d = JSON.parse(r.data); } catch { continue; }
-    if (!d || d.ptfix === 1 || !Array.isArray(d.ach)) continue;
-    const ex = (Number(d.runPlay) || 0) - (Number(d.secs) || 0) / 480 - 120;   // the same rule the game uses (480 = CALL_SPEED)
-    if (!(ex > 0)) continue;
-    const before = Number(d.play) || 0;
-    d.runPlay -= ex; d.play = Math.max(d.runPlay, before - ex);
-    const gone = [3600, 36000, 86400, 360000].filter(n => d.play < n && d.ach.includes("pl" + n));
-    d.ach = d.ach.filter(a => !gone.some(n => a === "pl" + n)); d.ptfix = 1;
-    if (apply) await env.DB.prepare("UPDATE saves SET data = ?, play = ?, ach = ? WHERE user_id = ? AND rev = ?").bind(JSON.stringify(d), d.play, d.ach.length, r.user_id, r.rev).run();
-    out.push({ name: r.name, before, after: d.play, lostAch: gone.length });
-  }
-  return json(req, env, { applied: apply, checked: rows.length, changes: out });
 }
 async function adminHide(req, env, user) {      // hide (or unhide) a suggestion from the admin list. The player is told nothing.
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
@@ -396,7 +383,7 @@ async function rateHit(env, k, windowMs) {
    (everything is still saved in the table). The hit limit answers with a cooldown the page counts down. */
 const SUG_MAX = 5, SUG_WINDOW = 3600e3, SUG_GAP = 20e3, SUG_DAILY_EMAILS = 80;
 async function suggest(req, env, ctx) {
-  const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea";
+  const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea", game = b.game === "poly" ? "poly" : null;
   if (b.website) return json(req, env, { ok: true });                     // honeypot: bots fill every field
   const user = await authUser(req, env);
   if (!user) return fail(req, env, 401, "Log in first, so I know who the suggestion is from.");
@@ -411,7 +398,7 @@ async function suggest(req, env, ctx) {
   if (dup) return json(req, env, { ok: true, dup: true });
   await rateHit(env, who, SUG_WINDOW); if (uk) await rateHit(env, uk, SUG_WINDOW);
   await env.DB.prepare("INSERT OR REPLACE INTO rate (k, n, until) VALUES (?, 1, ?)").bind(who + ":g", Date.now() + SUG_GAP).run();
-  const name = user.name, res = await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text) VALUES (?, ?, ?, ?, NULL, ?)").bind(Date.now(), user.id, name, kind, text).run();
+  const name = user.name, res = await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text, game) VALUES (?, ?, ?, ?, NULL, ?, ?)").bind(Date.now(), user.id, name, kind, text, game).run();
   let emailed = 0;
   if (env.RESEND_API_KEY && env.SUGGEST_TO) {
     const dk = "sgd:" + new Date().toISOString().slice(0, 10), d = await rateGet(env, dk);
@@ -420,8 +407,8 @@ async function suggest(req, env, ctx) {
       const label = { idea: "Idea", bug: "Bug", other: "Other" }[kind], dc = user.discord_name ? " · Discord @" + user.discord_name : "";
       try {
         const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], subject: `[BAC ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
-            text: `${text}\n\n---\nType: ${label}\nFrom: ${name}${dc} (account ${user.id})\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
+          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], subject: `[${game === "poly" ? "BACopoly" : "BAC"} ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
+            text: `${text}\n\n---\nGame: ${game === "poly" ? "BACopoly" : "Keep the Call Alive"}\nType: ${label}\nFrom: ${name}${dc} (account ${user.id})\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
         emailed = r.ok ? 1 : 0;
       } catch (e) {}
       if (emailed && res.meta && res.meta.last_row_id) await env.DB.prepare("UPDATE suggestions SET emailed = 1 WHERE id = ?").bind(res.meta.last_row_id).run();
@@ -1197,6 +1184,38 @@ async function profile(req, env, id) {
     200, { "Cache-Control": "public, max-age=30" });
 }
 
+/* ---------- A player's page in every BAC game (the hub, BACopoly and the ⚖️ compare window): their stats from both games, and their record against you ---------- */
+async function relOf(env, me, them) {
+  const r = await env.DB.prepare("SELECT a, status FROM friendships WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)").bind(me, them, them, me).first();
+  return !r ? null : r.status === "accepted" ? "friend" : r.a === me ? "sent" : "incoming";
+}
+async function ktcaCard(env, id) {
+  const r = await env.DB.prepare("SELECT all_tot, best, leg, ach, boss_w, ev_w, play, ends, winters, updated FROM saves WHERE user_id = ?").bind(id).first();
+  if (!r) return null;
+  const c = await env.DB.prepare("SELECT COUNT(DISTINCT card) AS n FROM cards WHERE user_id = ? AND n > 0").bind(id).first().catch(() => null);
+  return { allTot: r.all_tot || 0, best: r.best || 0, leg: r.leg || 0, ach: r.ach || 0, bossW: r.boss_w || 0, evW: r.ev_w || 0, play: r.play || 0, ends: r.ends || 0, winters: r.winters || 0, cards: c ? c.n : 0, last: r.updated || 0 };
+}
+async function people(req, env, url, user, id) {
+  const self = id === user.id;
+  const u = await env.DB.prepare("SELECT id, name, avatar, discord_name, created, public, banned, name_custom, discord_id FROM users WHERE id = ?").bind(id).first();
+  if (!u || u.banned) return fail(req, env, 404, "That player isn’t available.");
+  const rel = self ? "me" : await relOf(env, user.id, id);
+  if (!self && rel !== "friend" && !(u.public && (u.name_custom || u.discord_id))) return fail(req, env, 404, "That profile is private.");
+  const out = { p: { ...fInfo(url.origin, u), joined: u.created, rel }, ktca: await ktcaCard(env, id), poly: await polyCard(env, id) };
+  if (!self) {
+    const [a, b] = pairKey(user.id, id), fg = (await env.DB.prepare("SELECT game, aw, bw, dr FROM frecord WHERE a = ? AND b = ?").bind(a, b).all()).results;
+    out.vs = { poly: await polyVs(env, user.id, id), fg: fg.map(r => ({ game: r.game, name: (BACFG.GAMES[r.game] || {}).name || r.game, icon: (BACFG.GAMES[r.game] || {}).icon || "🎮", me: user.id === a ? r.aw : r.bw, them: user.id === a ? r.bw : r.aw, dr: r.dr })) };
+    out.mine = { ktca: await ktcaCard(env, user.id), poly: await polyCard(env, user.id) };
+  }
+  return json(req, env, out);
+}
+async function rivals(req, env, url, user) {   // BACopoly: the people you've played the most ranked games with, and your record against each
+  const list = await polyRivals(env, user.id);
+  if (!list.length) return json(req, env, { rivals: [] });
+  const info = {}; for (const r of (await env.DB.prepare(`SELECT id, name, avatar, discord_name FROM users WHERE banned = 0 AND id IN (${list.map(() => "?").join(",")})`).bind(...list.map(x => x.id)).all()).results) info[r.id] = fInfo(url.origin, r);
+  return json(req, env, { rivals: list.filter(x => info[x.id]).map(x => ({ ...info[x.id], games: x.games, me: x.me, them: x.them })) });
+}
+
 /* ---------- Friends: requests, friends-only leaderboards, and turn-based games (no prizes, no messaging) ---------- */
 const ELIGIBLE = "u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)";   // same people the leaderboards show
 const MAX_FRIENDS = 60, MAX_PENDING_OUT = 30, MAX_ACTIVE_GAMES = 12, GAME_EXPIRE_MS = 14 * DAY, FR_DONE_KEEP_MS = 2 * DAY;
@@ -1476,7 +1495,7 @@ async function gameMove(req, env, url, user, action) {
 }
 
 /* ---------- BACopoly (server/src/poly.js) borrows these helpers ---------- */
-const polyHelpers = () => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit });
+const polyHelpers = env => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit, isAdmin: id => isAdmin(env, id) });
 
 /* ---------- router ---------- */
 export default {
@@ -1505,10 +1524,12 @@ export default {
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
-      if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers());
+      if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers(env));
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
-      if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers()); if (r) return r; }
+      if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }
+      { const pp = /^\/people\/(\d+)$/.exec(path); if (pp && m === "GET") return people(req, env, url, user, pp[1]); }
+      if (path === "/people/rivals" && m === "GET") return rivals(req, env, url, user);
 
       if (path === "/notices" && m === "GET") return noticesGet(req, env, url, user);
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);
@@ -1527,9 +1548,8 @@ export default {
       if (path === "/daily" && m === "POST") return dailyClaim(req, env, user);
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
-      if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user);
+      if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user, url);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
-      if (path === "/admin/trim-play" && m === "POST") return adminTrimPlay(req, env, user);
       if (path === "/challenges/new" && m === "POST") return chNew(req, env, user);
       if (path === "/challenges/respond" && m === "POST") return chRespond(req, env, user);
       if (path === "/challenges/report" && m === "POST") return chReport(req, env, user);

@@ -6,6 +6,12 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:4, v:"1.3", date:"Dec 20, 2026", title:"Friends and rivals", items:[
+  "👥 Friends, right in the BACopoly menu: see your friends, answer requests and add people. It’s the same list as Keep the Call Alive’s, and the BAC home page has a 👥 Friends button next to your account too.",
+  "⚔️ Rivalries: tap any player on the leaderboards, in a lobby or in a game to see their page. It shows their stats from both games, who finished ahead each time you two played a ranked game together, and your last few games against them. Records start counting with this update.",
+  "⚖️ Compare: put your stats next to anyone’s, row by row, for BACopoly and Keep the Call Alive.",
+  "💡 Suggest something: send ideas and bug reports from the menu. You’ll get a pop-up here when they’re answered."
+ ]},
  {n:3, v:"1.2", date:"Dec 20, 2026", title:"Pay your way", items:[
   "💸 Owe more than you have? A window opens where you pick which upgrades to sell and which properties to mortgage, with a meter showing how close you are. 🏦 Raise it for me is only on the quick pace now.",
   "🏳️ No more going bankrupt while you could still pay: Go bankrupt only shows up when even selling everything wouldn’t cover it. Had enough? 🏳️ Give up, and a bot plays your seat for the rest of the game.",

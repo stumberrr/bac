@@ -294,3 +294,18 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 - **Ways to play:** the presets on the house rules screen (Quick, Standard, Long, Classic and BAC chaos) are just saved groups of those rules, in `PRESETS` in `poly/menu.js`.
 - **Player colors:** each seat has its own color (`PCOL` in `poly/ui.js`): seat 1 red, seat 2 blue, seat 3 green, then yellow, purple and orange. The board frames every owned property in its owner's color.
 
+
+## BACopoly 1.2
+
+- **Owing money:** a window (`openRaise` in `poly/game.js`) lets players choose what to sell or mortgage. 🏦 Raise it for me only appears on the quick pace. The rules engine refuses `bankrupt` while the player could still cover the debt (`raisable` and `canBankrupt` in `poly/engine.js`), so bots and timed-out players always sell first, exactly as before.
+- **Give up:** a bot takes the seat (the engine's `leave` action). Online this is the same as 🚪 Leave. In solo, ⏩ Skip to the end plays every bot move at once.
+- **House rule `toBank`** (off by default): a bankrupt player's properties go back on the market; whoever they owed still gets their cash.
+- **Rating:** shows on the leaderboard after `RATED_MIN` (3) ranked games, with a meter until then. The drain (`DRAIN_DAYS`, `DRAIN_GAMES`, `DRAIN_WEEKLY` at the top of `server/src/poly.js`) only starts after 30 days without a ranked game while at least 50 ranked games were played by others. It pulls the part above 1000 down 10% a week and is worked out when the rating is read, so nothing runs on a timer. New column `poly_stats.gno` and table `poly_meta` are added automatically.
+
+## BACopoly 1.3: friends, rivalries, compare, suggestions
+
+- **`shared/social.js` + `shared/social.css`:** the friends window, player pages and ⚖️ Compare, used by the hub (👥 Friends next to your account), BACopoly (👥 Friends, tapping players) and Keep the Call Alive (⚖️ Compare on a profile). It draws its own window (classes `.sx-*`), so it works on any page. Keep the Call Alive keeps its own fuller friends window in `js/friends.js`.
+- **Server:** `GET /people/<id>` returns a player's stats from both games plus, for someone else, your BACopoly rivalry and friend game record and your own stats for comparing. `GET /people/rivals` lists who you've played the most ranked games with. Private players only show to their friends.
+- **Rivalries** come from new tables `poly_hist` / `poly_hist_u` (every ranked game's result) and `poly_h2h` (each pair's "who finished ahead" record). They start empty: only games played after this update count.
+- **Suggestions from BACopoly** (`poly/social.js`) go to the same `suggestions` table with `game = 'poly'` (new column), and the email subject says BACopoly. Replies (notices) show in the game the suggestion came from (`/notices?game=poly`).
+- **Admin:** BACopoly has the same 🛠 Admin panel. 👥 Players sits above the suggestions in both games, and lists BACopoly players from `poly_seen` (when they last opened BACopoly logged in, and which version). The one-time 🧹 Fix play time tool and its `/admin/trim-play` route are gone.

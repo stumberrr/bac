@@ -35,7 +35,10 @@ const Screens = (() => {
         <button data-m="online"><i>🌐</i><span>Play online${turns || inv ? ` <span class="badge" style="position:static;display:inline-block">${turns + inv}</span>` : ""}<small>${logged ? (turns ? `It’s your turn in ${turns} game${turns > 1 ? "s" : ""}. ` : "") + (inv ? inv + " invite" + (inv > 1 ? "s" : "") + " waiting." : "With friends, with bots, or both.") : "With friends, with bots, or both. Uses your BAC account."}</small></span></button>
         <button data-m="board"><i>🏆</i><span>Leaderboards<small>Wins, rating and the richest finishes from online games</small></span></button>
         <button data-m="help"><i>❓</i><span>How to play<small>The rules, the house rules and what’s on the board</small></span></button>
+        <button data-m="friends"><i>👥</i><span>Friends${home && home.freq ? ` <span class="badge" style="position:static;display:inline-block">${home.freq}</span>` : ""}<small>${logged ? "Your friends and rivals, compare stats, add people. One list for every BAC game." : "Log in to add friends. One list for every BAC game."}</small></span></button>
         <button data-m="news"><i>📰</i><span>What’s new${newsUnread() ? ' <span class="badge" style="position:static;display:inline-block">NEW</span>' : ""}<small>BACopoly’s update notes</small></span></button>
+        <button data-m="suggest"><i>💡</i><span>Suggest something<small>Ideas and bug reports. You’ll get an answer here.</small></span></button>
+        ${home && home.admin ? `<button data-m="admin"><i>🛠</i><span>Admin${PolySocial.newCount ? ` <span class="badge" style="position:static;display:inline-block">${PolySocial.newCount} new</span>` : ""}<small>Suggestions from both games, and the player list</small></span></button>` : ""}
         <a href="index.html" style="text-decoration:none"><button style="width:100%"><i>🏠</i><span>All BAC games<small>Keep the Call Alive is here too</small></span></button></a>
       </div>
       <div class="stats"><div class="stat"><b>${loc.games || 0}</b><span>games vs bots</span></div><div class="stat"><b>${loc.wins || 0}</b><span>wins vs bots</span></div>${home ? `<div class="stat"><b>${home.stats.wins}</b><span>online wins</span></div><div class="stat"><b>${ratingTxt(home.stats)}</b><span>online rating</span></div>` : ""}</div>
@@ -44,8 +47,8 @@ const Screens = (() => {
   }
   async function loadHome() {
     if (!Net.token()) { home = null; return null; }
-    const r = await Net.api("/poly/home"); homeAt = Date.now();
-    if (r.ok) home = r.j; else if (r.status === 401) home = null;
+    const r = await Net.api("/poly/home?v=" + newsTop()); homeAt = Date.now();
+    if (r.ok) { home = r.j; PolySocial.setAdmin(!!home.admin); } else if (r.status === 401) home = null;
     return home;
   }
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online") online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
@@ -162,7 +165,7 @@ const Screens = (() => {
     $("scr-lobby").innerHTML = `<div class="wrap">${head("Lobby", "Waiting for players", "")}<div class="grid2">
       <div class="col"><div class="card" style="text-align:center"><div class="small muted">Game code</div><div class="code">${esc(g.code)}</div><div class="row" style="justify-content:center;margin-top:8px"><button class="sm" data-m="copy" data-v="${esc(url)}">📋 Copy invite link</button><button class="sm" data-m="invite">👥 Invite friends</button></div><p class="small muted" style="margin-bottom:0">Friends can type the code in Play online, or open the link.</p></div>
         <div class="card"><div class="row"><h2 style="font-size:18px;flex:1">Rules</h2>${host ? '<button class="sm" data-m="rules">Change</button>' : ""}</div><p class="small muted" style="margin:6px 0 0">${esc(rules)}</p></div></div>
-      <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Players (${g.seats.length}/6)</h2><div class="list">${g.seats.map((x, i) => `<div class="li">${av(x.tok, "md")}<div class="grow"><b>${esc(x.n)}${x.me ? " (you)" : ""}${i === g.hostSeat ? " 👑" : ""}</b><small>${x.b ? "🤖 " + BOTLV[x.b] : "playing as " + esc(CAL[x.tok][0])}</small></div>
+      <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Players (${g.seats.length}/6)</h2><div class="list">${g.seats.map((x, i) => `<div class="li${x.id && !x.me ? " tap" : ""}" ${x.id && !x.me ? `data-m="who" data-id="${esc(x.id)}"` : ""}>${av(x.tok, "md")}<div class="grow"><b>${esc(x.n)}${x.me ? " (you)" : ""}${i === g.hostSeat ? " 👑" : ""}</b><small>${x.b ? "🤖 " + BOTLV[x.b] : "playing as " + esc(CAL[x.tok][0])}</small></div>
         ${x.me ? '<button class="sm" data-m="mytok">Change caller</button>' : ""}${host && x.b ? `<select data-lvl="${i}">${[1, 2, 3].map(v => `<option value="${v}" ${x.b === v ? "selected" : ""}>${BOTLV[v]}</option>`).join("")}</select><button class="sm" data-m="bottok" data-i="${i}">🎭</button>` : ""}${host && !x.me ? `<button class="sm ghost" data-m="unseat" data-i="${i}" title="Remove">✕</button>` : ""}</div>`).join("")}</div>
         <div class="row" style="margin-top:10px">${host && g.seats.length < 6 ? '<button data-m="addbot">🤖 Add a bot</button>' : ""}<span class="sp" style="flex:1"></span><button class="bad sm" data-m="lobbyleave">${host ? "Cancel the game" : "Leave"}</button></div>
         ${host ? `<button class="pri big" data-m="start" style="width:100%;margin-top:12px" ${g.seats.length < 2 ? "disabled" : ""}>🎲 Start the game</button>` : '<p class="muted small" style="text-align:center;margin-top:12px"><span class="spin"></span> Waiting for the host to start…</p>'}</div></div></div>`;
@@ -201,7 +204,7 @@ const Screens = (() => {
     show("board");
     const el = $("scr-board");
     const K = { wins: ["Wins", r => r.wins + " win" + (r.wins === 1 ? "" : "s"), r => r.games + " games"], rating: ["Rating", r => r.rating, r => r.games + " games · " + r.wins + " wins"], rich: ["Richest finish", r => money(r.best), r => r.wins + " wins"], rent: ["Biggest rent", r => money(r.rent), r => "in one go"] };
-    el.innerHTML = `<div class="wrap">${head("Leaderboards", "Online games only (at least 2 people, round 8 or later)", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
+    el.innerHTML = `<div class="wrap">${head("Leaderboards", "Online games only (at least 2 people, round 8 or later). Tap a player to see their page.", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
     if (lbKind === "rating" && Net.token() && !home) await loadHome();
     const r = await Net.api("/poly/board?kind=" + lbKind);
     if (cur !== "board") return;
@@ -209,7 +212,7 @@ const Screens = (() => {
     const need = (r.ok && r.j.need) || 3, mine = home && home.stats;
     const note = lbKind !== "rating" ? "" : `<p class="small muted" style="margin:0 0 8px">Everyone starts at 1000. Ratings show here after ${need} ranked games (online, at least 2 people, round 8 or later). After a long break (a month without a ranked game while lots of others are played) a rating slowly drains back toward 1000.</p>${mine ? ratingHTML(mine, true) : ""}`;
     $("lbl").innerHTML = note + (!rows ? '<p class="muted">Can’t load the leaderboard right now.</p>' : !rows.length ? '<p class="muted">Nobody yet! Play an online game with a friend to be first.</p>' :
-      `<div class="list">${rows.map((x, i) => `<div class="li"><b style="width:26px">${i + 1}</b><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc((x.name || "?")[0])}</span><div class="grow"><b>${esc(x.name)}</b><small>${esc(k[2](x))}${x.drain ? " · 💤 −" + x.drain + " from a long break" : ""}</small></div><b>${esc(k[1](x))}</b></div>`).join("")}</div>`);
+      `<div class="list">${rows.map((x, i) => `<div class="li tap" data-m="who" data-id="${esc(x.id)}"><b style="width:26px">${i + 1}</b><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc((x.name || "?")[0])}</span><div class="grow"><b>${esc(x.name)}</b><small>${esc(k[2](x))}${x.drain ? " · 💤 −" + x.drain + " from a long break" : ""}</small></div><b>${esc(k[1](x))}</b></div>`).join("")}</div>`);
   }
 
   /* ---------- help ---------- */
@@ -299,7 +302,12 @@ const Screens = (() => {
     const f = e.target.closest("[data-f]");
     if (f && form) { const k = f.dataset.f, v = f.dataset.v; form.set[k] = isNaN(+v) ? v : +v; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else drawSolo(); return; }
     const b = e.target.closest("[data-m]"); if (!b) return;
+    if (b.dataset.m === "who" && e.target.closest("button, select") && e.target.closest("button, select") !== b) return;   // a button inside a player's row does its own thing
     const m = b.dataset.m; Sfx.play("click");
+    if (m === "who") { if (window.BACSocial) BACSocial.profile(b.dataset.id); return; }
+    if (m === "friends") { if (window.BACSocial) BACSocial.open(home && home.freq ? "req" : "friends"); return; }
+    if (m === "suggest") { PolySocial.suggest(); return; }
+    if (m === "admin") { PolySocial.admin(); return; }
     if (m === "menu") { menu(); return; }
     if (m === "solo") { solo(); return; }
     if (m === "solostart") { soloStart(); return; }
@@ -343,9 +351,10 @@ const Screens = (() => {
     if (m === "rulesGo") { closeModal(); await lobbyOp("set", { set: form.set, timer: form.set.timer }); return; }
     if (m === "invite") {
       const r = await Net.api("/poly/friends"), fr = r.ok ? r.j.friends : [];
-      modal(`<h2>👥 Invite friends</h2>${fr.length ? `<div class="list">${fr.map(x => `<div class="li"><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc(x.name[0])}</span><div class="grow"><b>${esc(x.name)}</b>${x.d ? `<small>@${esc(x.d)}</small>` : ""}</div><button class="sm ok" data-m="inv1" data-id="${esc(x.id)}">Invite</button></div>`).join("")}</div>` : '<p class="muted">Your BAC friends list is empty. Add friends in Keep the Call Alive (👥 Friends), or share the game code instead.</p>'}<p class="small muted">They’ll see the invite in BACopoly → Play online.</p>`, { kind: "invite" });
+      modal(`<h2>👥 Invite friends</h2>${fr.length ? `<div class="list">${fr.map(x => `<div class="li"><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc(x.name[0])}</span><div class="grow"><b>${esc(x.name)}</b>${x.d ? `<small>@${esc(x.d)}</small>` : ""}</div><button class="sm ok" data-m="inv1" data-id="${esc(x.id)}">Invite</button></div>`).join("")}</div>` : '<p class="muted">Your BAC friends list is empty. Add some with 👥 Friends, or share the game code instead.</p>'}<div class="row" style="justify-content:space-between;margin-top:8px"><p class="small muted" style="margin:0">They’ll see the invite in BACopoly → Play online.</p><button class="sm" data-m="frfind">➕ Find friends</button></div>`, { kind: "invite" });
       return;
     }
+    if (m === "frfind") { closeModal(); if (window.BACSocial) BACSocial.open("add"); return; }
     if (m === "inv1") { const r = await Net.api("/poly/invite", { id: lobby.id, friend: b.dataset.id }); if (r.ok) { b.textContent = "Invited ✔"; b.disabled = true; } else toast(esc(r.j.error || "Couldn’t invite.")); return; }
   });
 
@@ -393,6 +402,7 @@ const Screens = (() => {
     if (join) { online(); toast("Log in to join that game."); return; }
     menu();
   }
-  return { show, menu, solo, soloStart, online, settings, help, boot };
+  if (window.BACSocial) BACSocial.init({ game: "poly", playHint: "Invite friends to a game from its lobby.", onChange: n => { if (home) { home.freq = n; if (cur === "menu" && !modalOpen()) menu(); } } });
+  return { show, menu, solo, soloStart, online, settings, help, boot, refreshMenu: () => { if (cur === "menu" && !modalOpen()) menu(); } };
 })();
 Screens.boot();

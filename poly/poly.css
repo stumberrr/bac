@@ -276,3 +276,6 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .pcard tr.up td:first-child{display:flex;align-items:center;gap:6px}.pcard tr.up .hs{width:62px}.pcard tr.built td{color:var(--ok)}
 @media(prefers-reduced-motion:reduce){.rollb,.tok.cur .fig,.cell.canbuild::after,.cell.dest{animation:none}}
 .unlock{margin-top:8px;background:#0003;border-radius:12px;padding:8px 10px}.unlock .rmeter i{background:linear-gradient(90deg,#3533cd,#60ffec)}.unlock .rmeter{height:22px}.unlock .rmeter span{line-height:22px;font-size:12px}
+.ntcq{margin:8px 0;padding:8px 12px;border-left:4px solid #3533cd;background:#0003;border-radius:8px;font-style:italic;text-align:left}
+.li.tap{cursor:pointer}.li.tap:hover{filter:brightness(1.12)}
+.adr{background:var(--card2);border-radius:12px;padding:8px 10px;margin-bottom:6px}.adr .row{flex-wrap:wrap;gap:4px}

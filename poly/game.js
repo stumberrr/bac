@@ -720,6 +720,7 @@ const Game = (() => {
     if (k === "tradeopen") { tradeOpen(+g.dataset.to); return; }
     if (k === "tradesend") { const ok = await act({ a: "offer", to: tr.to, give: tr.give, get: tr.get }); if (ok) { closeModal(); FX.chip(`🤝 Offer sent to <b>${esc(st.pl[tr.to].n)}</b>. Waiting for an answer…`, 2600); tab = "trades"; renderTabs(); renderPane(); } return; }
     if (k === "card-info") { cardModal(+g.dataset.sq); return; }
+    if (k === "prof") { closeModal(); if (window.BACSocial) BACSocial.profile(g.dataset.id); return; }
     if (k === "settings") { Screens.settings(); return; }
     if (k === "help") { Screens.help(true); return; }
     if (k === "resignask") { modal(`<h2>Resign?</h2><p>This ends your game and counts as a loss.</p><div class="row end"><button data-x="1">Keep playing</button><button class="bad" data-g="resign">Resign</button></div>`); return; }
@@ -746,7 +747,7 @@ const Game = (() => {
     modal(`<div class="row">${av(p.tok, "lg")}<div><h2 style="margin:0">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}</h2><div class="small muted">${p.bot ? (seat && seat.left ? "Left · a bot plays this seat" : "Bot · " + BOTLV[p.bot]) : seat && seat.auto ? "On autopilot (timed out)" : "Player"} · playing as ${esc(CAL[p.tok][0])}</div></div></div>
       <div class="row small" style="margin:10px 0">Cash <b>${money(p.cash)}</b> · worth <b>${money(POLY.worth(st, i))}</b>${p.goo[0] + p.goo[1] ? " · 🎟️ " + (p.goo[0] + p.goo[1]) : ""}${p.jail ? " · ⛓️ stuck in WAC" : ""}</div>
       <div class="list">${list.length ? list.map(x => `<div class="prop${st.mort[x] ? " m" : ""}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}" data-g="card-info" data-sq="${x}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${st.mort[x] ? "mortgaged" : st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> ${esc(SQ[x].u[st.lvl[x] - 1])}` : ""}</small></div></div>`).join("") : '<span class="muted small">No properties yet.</span>'}</div>
-      ${i !== me && !p.out && !st.pl[me].out && !over ? `<div class="row end" style="margin-top:10px"><button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button></div>` : ""}`, { kind: "player" });
+      <div class="row end" style="margin-top:10px">${seat && seat.id && !seat.me && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
   }
   return { start, stop, got, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; } };
 })();

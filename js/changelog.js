@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:63, v:"1.60", date:"Dec 20, 2026", title:"Compare, and friends everywhere", items:[
+  "⚖️ Compare: open anyone’s profile and tap ⚖️ Compare to see your stats side by side, including BACopoly and your friend game record against them.",
+  "👥 Your friends list works everywhere now: the BAC home page has a 👥 Friends button next to your account, and BACopoly has one in its menu."
+ ]},
  {n:62, v:"1.59", date:"Dec 20, 2026", title:"Out of beta (version fix)", items:[
   "🛠️ Fixed: the version number still looked like a beta (0.61). Keep the Call Alive left beta with the Legacy rework on Dec 9, so that update is now v1.0 and every update since counts up from there. This one is v1.59.",
   "That’s all: your save, Legacy and cards are untouched."
