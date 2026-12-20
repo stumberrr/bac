@@ -10,6 +10,7 @@ const Game = (() => {
   let mode = "", st = null, me = 0, G = null, lastN = 0, q = [], busy = false, pos = [], over = false, tab = "log", hl = -1, acting = false;
   let stage = -1, lastMsg = "", seenOffer = {}, chimed = "", botT = 0, pollOn = false, pollCtl = null, chatT = 0, gotAt = 0, logs = [], shownCash = [], doneShown = false, soloCfg = null, statsSaved = false;
   let pendingGo = null, spotKey = "", walking = null, setHint = {}, buyOpen = false, raiseKey = "";
+  let watching = false, openShown = 0;   // online: watching a public game (no seat), and the last "a seat just opened" offer shown
   const PACE = { relaxed: 1.35, normal: 1, quick: 0.55 };
   const paceF = () => PACE[PSet.pace] || 1;
   const gaveUp = () => !!(st && st.pl[me] && st.pl[me].left);   // solo: you gave up and a bot plays your seat
@@ -24,6 +25,7 @@ const Game = (() => {
   function start(o) {
     stop();
     mode = o.mode; st = o.state; me = o.me; VIEWER = me; G = o.game || null; soloCfg = o.cfg || soloCfg; over = st.ph === "over"; statsSaved = !!o.statsSaved;
+    watching = mode === "online" && me < 0; openShown = 0; if (G) gotAt = Date.now();   // watching = no seat in a public game; the move timer counts from when this copy of the game arrived
     q = []; busy = false; acting = false; seenOffer = {}; chimed = ""; tab = "log"; logs = []; doneShown = false; hl = -1; lastMsg = ""; pendingGo = null; spotKey = ""; setHint = {}; raiseKey = "";
     chatT = G && G.chat.length ? G.chat[G.chat.length - 1].t : 0;
     Screens.show("game");
@@ -265,9 +267,9 @@ const Game = (() => {
     const host = $("pls"); if (!host) return;
     host.innerHTML = st.pl.map((p, i) => {
       const seat = G && G.seats[i], icons = [p.jail ? "⛓️" : "", p.frz ? (p.frz === 2 ? "💤" : "❄️") : "", p.goo[0] + p.goo[1] ? "🎟️".repeat(p.goo[0] + p.goo[1]) : "", p.bot ? "🤖" : "", seat && seat.auto ? "💤" : "", p.out ? "💀" : "", st.win === i ? "🏆" : ""].join("");
-      const props = POLY.OWN.filter(x => st.own[x] === i), up = p.cash > (shownCash[i] ?? p.cash) ? " up" : p.cash < (shownCash[i] ?? p.cash) ? " dn" : "";
+      const props = POLY.OWN.filter(x => st.own[x] === i), up = p.cash > (shownCash[i] ?? p.cash) ? " up" : p.cash < (shownCash[i] ?? p.cash) ? " dn" : "", free = watching && takeable().includes(i);
       const sets = GROUPS.map((g, gi) => POLY.groupFull(st.own, gi, i) ? `<i class="setdot" style="--gc:${g.col}" title="${esc(g.title)}"></i>` : "").join("");
-      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span></div>`;
+      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}${seat && seat.joined ? " · took over" : ""}${free ? ' · <b class="ok-t">🪑 take this seat</b>' : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span></div>`;
     }).join("");
     shownCash = st.pl.map(p => p.cash);
   }
@@ -301,6 +303,7 @@ const Game = (() => {
     }
     $("cmsg").innerHTML = msg;
     const pk = $("timpeek"); if (pk) pk.hidden = !st.tim || over || st.ph === "tim";   // Timrek watches from the corner while he holds a chair (during a fight he's in the message instead)
+    if (watching && !over) a = `<div class="small muted" style="width:100%;text-align:center">👀 You’re watching${takeable().length ? ". Tap a 🤖 bot to take over its seat." : "."}</div>`;
     if (gaveUp() && !over && !acting) a = '<div class="small muted" style="width:100%;text-align:center">🤖 A bot is playing your seat now.</div><button class="pri" data-g="skipend">⏩ Skip to the end</button><button class="sm" data-g="menu">🏠 Menu</button>';
     const html = a || (acting ? '<span class="spin"></span>' : "");
     if ($("cacts").innerHTML !== html) $("cacts").innerHTML = html;
@@ -316,7 +319,7 @@ const Game = (() => {
   setInterval(() => { if (mode) tickTimer(); }, 1000);
   function renderTabs() {
     const inc = st.trades.filter(t => t.to === me).length;
-    const T = [["log", "📜 Log"], ["mine", "🏠 My stuff"], ["trades", "🤝 Trades" + (inc ? ` <i class="badge">${inc}</i>` : "")]];
+    const T = watching ? [["log", "📜 Log"]] : [["log", "📜 Log"], ["mine", "🏠 My stuff"], ["trades", "🤝 Trades" + (inc ? ` <i class="badge">${inc}</i>` : "")]];
     if (mode === "online") T.push(["chat", "💬 Chat"]);
     T.push(["menu", "☰"]);
     const h = T.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${n}</button>`).join("");
@@ -357,6 +360,7 @@ const Game = (() => {
   function tradesHTML() {
     let h = "";
     const inc = st.trades.filter(t => t.to === me), out = st.trades.filter(t => t.from === me);
+    if (!st.pl[me]) return h;
     if (!st.pl[me].out && !over) h += '<button class="pri" data-g="tradeopen" style="width:100%;margin-bottom:8px">🤝 New trade</button>';
     if (!inc.length && !out.length) h += '<p class="muted small">No offers right now. Trades can happen any time: swap properties to finish your sets, add commitment to sweeten the deal.</p>';
     inc.forEach(t => { const im = impactLines(t, me).filter(x => /good|bad|warn/.test(x)).slice(0, 2).join(""); h += `<div class="li tli" style="flex-wrap:wrap"><div class="grow"><b>${esc(st.pl[t.from].n)} offers</b><small>They give: ${sideText(st, t.give)}<br>You give: ${sideText(st, t.get)}</small>${im ? `<ul class="timp sm">${im}</ul>` : ""}</div><button class="sm" data-ta="view" data-id="${t.id}">👀 Look</button><button class="sm ok" data-ta="accept" data-id="${t.id}">Accept</button><button class="sm bad" data-ta="reject" data-id="${t.id}">Decline</button></div>`; });
@@ -364,15 +368,16 @@ const Game = (() => {
     return h;
   }
   function chatHTML() {
-    const lines = (G ? G.chat : []).slice(-12).map(c => `<div>${c.s >= 0 && st.pl[c.s] ? pname(st, c.s) : ""} ${c.e === -1 ? "timed out twice, so a bot is playing for them until they’re back" : c.e === -2 ? "is back" : emoHTML(c.e)}</div>`).join("");
-    return `<div class="emo">${POLY.EMOTES.map((e, i) => `<button data-emo="${i}">${emoHTML(i)}</button>`).join("")}</div><div class="log" style="margin-top:8px;max-height:180px">${lines || '<div class="muted">Quick chat only: tap a line to send it.</div>'}</div>`;
+    const lines = (G ? G.chat : []).slice(-12).map(c => `<div>${c.s >= 0 && st.pl[c.s] ? pname(st, c.s) : ""} ${c.e === -1 ? "timed out twice, so a bot is playing for them until they’re back" : c.e === -2 ? "is back" : c.e === -3 ? "took over this seat 🪑" : emoHTML(c.e)}</div>`).join("");
+    return `${watching ? '<p class="small muted" style="margin:0">Only players can send quick chat.</p>' : `<div class="emo">${POLY.EMOTES.map((e, i) => `<button data-emo="${i}">${emoHTML(i)}</button>`).join("")}</div>`}<div class="log" style="margin-top:8px;max-height:180px">${lines || '<div class="muted">Quick chat only: tap a line to send it.</div>'}</div>`;
   }
   function menuHTML() {
     const rules = rulesList(st.set).join(" · ");
     return `<div class="col"><div class="small muted">${esc(rules)}${mode === "online" && G ? " · " + G.set.timer + " s per move · code " + esc(G.code) : ""}</div>
       <button data-g="full">⛶ Big board${document.body.classList.contains("big") ? " (on)" : ""}</button><button data-g="settings">⚙️ Sound, pace and controls</button><button data-g="help">❓ How to play</button>
-      ${over ? "" : mode === "online" ? '<button class="bad" data-g="leaveask">🚪 Leave the game (a bot takes your seat)</button>' : gaveUp() ? "" : '<button class="bad" data-g="giveupask">🏳️ Give up (a bot plays your seat)</button>'}
-      <button data-g="menu">🏠 Back to the BACopoly menu${mode === "solo" && !over ? " (your game is saved)" : ""}</button></div>`;
+      ${over || watching ? "" : mode === "online" ? '<button class="bad" data-g="leaveask">🚪 Leave the game (a bot takes your seat)</button>' : gaveUp() ? "" : '<button class="bad" data-g="giveupask">🏳️ Give up (a bot plays your seat)</button>'}
+      ${watching && !over ? `<p class="small muted" style="margin:0">👀 You’re watching. ${takeable().length ? "Tap a 🤖 bot in the player list to take over its seat." : "If a seat opens up, you can take it."}</p>` : ""}
+      <button data-g="menu">${watching ? "👋 Stop watching" : "🏠 Back to the BACopoly menu" + (mode === "solo" && !over ? " (your game is saved)" : "")}</button></div>`;
   }
 
   /* ---------- after each batch of events: bots, prompts, music ---------- */
@@ -644,11 +649,36 @@ const Game = (() => {
     renderCenter(); renderPane();
   }
 
+  /* ---------- watching a public game: take over a seat a bot is playing (a seat someone just left pops up as an offer) ---------- */
+  function takeable() {
+    if (!watching || over || !st || !G || !G.set || G.set.pub !== 1) return [];
+    return st.pl.map((p, i) => i).filter(i => st.pl[i].bot && !st.pl[i].out && G.seats[i] && (!G.seats[i].id || G.seats[i].left));
+  }
+  function seatOffer() {
+    if (!watching || !G || !G.open || openShown === G.open.until || modalOpen() || over) return;
+    const o = G.open, left = Math.max(1, Math.round((o.until - G.now - (Date.now() - gotAt)) / 1000)); if (!takeable().includes(o.seat)) return;
+    openShown = o.until;
+    modal(`<div style="text-align:center"><div style="font-size:40px">🪑</div><h2>${esc(o.n)} left the game</h2><p>Want their seat? You’d take over everything they have: ${money(st.pl[o.seat].cash)}, ${POLY.OWN.filter(x => st.own[x] === o.seat).length} properties, playing as ${esc(CAL[o.tok] ? CAL[o.tok][0] : "their caller")}.</p>
+      <p class="small muted">First to say yes gets it. Games you join part-way don’t count for the leaderboards.</p><div class="row" style="justify-content:center"><button data-x="1">No thanks</button><button class="pri big" data-g="take" data-seat="${o.seat}">🪑 Take it <small id="takecd">${left}s</small></button></div></div>`, { kind: "take" });
+    const t = setInterval(() => { const el = $("takecd"); if (!el || !modalOpen("take")) { clearInterval(t); return; } const n = Math.round((o.until - G.now - (Date.now() - gotAt)) / 1000); if (n <= 0) { clearInterval(t); closeModal("take"); } else el.textContent = n + "s"; }, 500);
+  }
+  async function takeSeat(i) {
+    const p = st.pl[i], tok = p ? p.tok : 0, was = p ? p.n : "";
+    const r = await Net.api("/poly/take", { id: G.id, seat: i });
+    if (!r.ok) { toast(esc(r.j.error || "Couldn’t take that seat.")); closeModal(); return; }
+    closeModal(); Sfx.play("turn");
+    got(r.j.game);
+    FX.pop(`🪑 <b>You’re in!</b><small>You took over ${esc(was)}’s seat, playing as ${esc(CAL[tok][0])}.</small>`, "turn", 2200);
+  }
+
   /* ---------- online: long-poll ---------- */
   function got(g) {
     const prevRev = G ? G.rev : -1; G = g; gotAt = Date.now();
     newChat();
-    if (g.state && (g.rev !== prevRev || !st)) { st = g.state; me = g.you; VIEWER = me; enqueue(); }
+    const wasWatching = watching; watching = g.you < 0;
+    if (g.state && (g.rev !== prevRev || !st || wasWatching !== watching)) { st = g.state; me = g.you; VIEWER = me; enqueue(); }
+    if (wasWatching !== watching) { tab = "log"; renderTabs(); renderPane(); }
+    if (watching) setTimeout(seatOffer, 50);
     if (g.status === "done" && st && st.ph !== "over") { over = true; }
     if (!busy) { renderCenter(); renderTabs(); if (tab === "chat" || tab === "trades" || tab === "mine") renderPane(); }
     bidWho();
@@ -658,7 +688,7 @@ const Game = (() => {
     const fresh = G.chat.filter(c => c.t > chatT); if (!fresh.length) return;
     chatT = fresh[fresh.length - 1].t;
     fresh.forEach(c => {
-      const row = document.querySelector(`.pl[data-pl="${c.s}"]`), text = c.e === -1 ? "💤 autopilot" : c.e === -2 ? "👋 back" : POLY.EMOTES[c.e] ? emoHTML(c.e) : "";
+      const row = document.querySelector(`.pl[data-pl="${c.s}"]`), text = c.e === -1 ? "💤 autopilot" : c.e === -2 ? "👋 back" : c.e === -3 ? "🪑 joined!" : POLY.EMOTES[c.e] ? emoHTML(c.e) : "";
       if (row && text) { const b = document.createElement("div"); b.className = "bub"; b.innerHTML = text; row.appendChild(b); setTimeout(() => b.remove(), 3300); }
       if (c.e >= 0) Sfx.play("click");
     });
@@ -721,6 +751,7 @@ const Game = (() => {
     if (k === "tradesend") { const ok = await act({ a: "offer", to: tr.to, give: tr.give, get: tr.get }); if (ok) { closeModal(); FX.chip(`🤝 Offer sent to <b>${esc(st.pl[tr.to].n)}</b>. Waiting for an answer…`, 2600); tab = "trades"; renderTabs(); renderPane(); } return; }
     if (k === "card-info") { cardModal(+g.dataset.sq); return; }
     if (k === "prof") { closeModal(); if (window.BACSocial) BACSocial.profile(g.dataset.id); return; }
+    if (k === "take") { g.disabled = true; await takeSeat(+g.dataset.seat); return; }
     if (k === "settings") { Screens.settings(); return; }
     if (k === "help") { Screens.help(true); return; }
     if (k === "resignask") { modal(`<h2>Resign?</h2><p>This ends your game and counts as a loss.</p><div class="row end"><button data-x="1">Keep playing</button><button class="bad" data-g="resign">Resign</button></div>`); return; }
@@ -747,7 +778,7 @@ const Game = (() => {
     modal(`<div class="row">${av(p.tok, "lg")}<div><h2 style="margin:0">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}</h2><div class="small muted">${p.bot ? (seat && seat.left ? "Left · a bot plays this seat" : "Bot · " + BOTLV[p.bot]) : seat && seat.auto ? "On autopilot (timed out)" : "Player"} · playing as ${esc(CAL[p.tok][0])}</div></div></div>
       <div class="row small" style="margin:10px 0">Cash <b>${money(p.cash)}</b> · worth <b>${money(POLY.worth(st, i))}</b>${p.goo[0] + p.goo[1] ? " · 🎟️ " + (p.goo[0] + p.goo[1]) : ""}${p.jail ? " · ⛓️ stuck in WAC" : ""}</div>
       <div class="list">${list.length ? list.map(x => `<div class="prop${st.mort[x] ? " m" : ""}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}" data-g="card-info" data-sq="${x}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${st.mort[x] ? "mortgaged" : st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> ${esc(SQ[x].u[st.lvl[x] - 1])}` : ""}</small></div></div>`).join("") : '<span class="muted small">No properties yet.</span>'}</div>
-      <div class="row end" style="margin-top:10px">${seat && seat.id && !seat.me && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
+      <div class="row end" style="margin-top:10px">${takeable().includes(i) ? `<p class="small muted" style="flex-basis:100%;margin:0 0 6px">You’d take over everything this seat has and play the rest of the game. Games you join part-way don’t count for the leaderboards.</p><button class="pri" data-g="take" data-seat="${i}">🪑 Take over this seat</button>` : ""}${seat && seat.id && !seat.me && !seat.left && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
   }
   return { start, stop, got, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; } };
 })();

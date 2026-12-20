@@ -6,6 +6,11 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:5, v:"1.4", date:"Dec 20, 2026", title:"Public games", items:[
+  "🔎 Browse games: online games are public now (unless you switch off 🌐 Public game in the rules). 🌐 Play online lists open lobbies you can join and games you can watch.",
+  "👀 Watch any public game live. While you watch, you can take over any seat a bot is playing, and if someone leaves you get first dibs on their seat (whoever says yes first gets it).",
+  "Taking over a seat part-way is just for fun: those games don’t count for your spot on the leaderboards. Leaving still counts as a loss for whoever left."
+ ]},
  {n:4, v:"1.3", date:"Dec 20, 2026", title:"Friends and rivals", items:[
   "👥 Friends, right in the BACopoly menu: see your friends, answer requests and add people. It’s the same list as Keep the Call Alive’s, and the BAC home page has a 👥 Friends button next to your account too.",
   "⚔️ Rivalries: tap any player on the leaderboards, in a lobby or in a game to see their page. It shows their stats from both games, who finished ahead each time you two played a ranked game together, and your last few games against them. Records start counting with this update.",

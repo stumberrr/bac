@@ -51,10 +51,10 @@ const Screens = (() => {
     if (r.ok) { home = r.j; PolySocial.setAdmin(!!home.admin); } else if (r.status === 401) home = null;
     return home;
   }
-  setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online") online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
+  setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online" && !modalOpen()) online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
 
   /* ---------- rules form (solo setup and online games) ---------- */
-  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, timer: 90 } };
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, timer: 90, pub: 1 } };
   // ready-made ways to play. Picking one sets every rule below it; changing any rule afterwards makes it "Custom".
   const PRESETS = [
     { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
@@ -78,6 +78,7 @@ const Screens = (() => {
       <div class="opt"><label>Starting commitment</label>${seg("cash", [[1000, "₵1,000"], [1500, "₵1,500"], [2000, "₵2,000"], [2500, "₵2,500"]])}</div>
       <div class="opt"><label>Quick start<small>Deal everyone some random properties at the start</small></label>${seg("deal", [[0, "Off"], [1, "1"], [2, "2"], [3, "3"]])}</div>
       ${online ? `<div class="opt"><label>Time per move<small>When it runs out, the game makes the move for you</small></label>${seg("timer", [[45, "45 s"], [90, "90 s"], [150, "2½ m"], [300, "5 m"]])}</div>` : ""}
+      ${online ? chk("pub", "🌐 Public game", "Anyone can find it in 🔎 Browse: join the lobby, watch the game, and take over a seat a bot is playing. Off: only people with the code or an invite") : ""}
       <div class="ghead">BAC extras</div>
       ${chk("timrek", "Timrek the Terrible " + TIMF, "He takes the host chair on someone’s property. Land on him to fight him off")}
       ${chk("bagels", "Bagels 🥯", "Golden bagels turn up on the board. So do Timrek’s counterfeit ones, and the odd winter bagel…")}
@@ -118,6 +119,17 @@ const Screens = (() => {
     Game.start({ mode: "solo", state, me: 0, cfg, replay: true });
   }
 
+  /* ---------- 🔎 Browse public games ---------- */
+  let browse = null, browseAt = 0;
+  async function loadBrowse() { const r = await Net.api("/poly/browse"); browseAt = Date.now(); browse = r.ok ? r.j : browse; return browse; }
+  function browseHTML() {
+    if (!browse) return '<p class="muted small"><span class="spin"></span> Looking for games…</p>';
+    const names = g => g.seats.map(x => esc(x.n) + (x.b ? " 🤖" : "")).join(", "), bots = g => g.seats.filter(x => x.b || x.left).length;
+    const lob = browse.lobbies.map(g => `<div class="li"><div class="grow"><b>🛋️ ${esc(g.host)}’s lobby · ${esc(g.code)}</b><small>${g.seats.length}/6 · ${names(g)}${g.set && g.set.len ? " · " + ({ quick: "20 rounds", std: "40 rounds", long: "80 rounds", classic: "until one is left" }[g.set.len] || "") : ""}</small></div><button class="sm ${g.you ? "" : "ok"}" data-m="${g.you ? "open" : "bjoin"}" data-id="${g.id}">${g.you ? "Open" : "Join"}</button></div>`).join("");
+    const live = browse.live.map(g => `<div class="li"><div class="grow"><b>🎲 ${names(g)}</b><small>round ${Math.min(g.round, g.rounds || 999)}${g.rounds ? " of " + g.rounds : ""}${g.open ? ' · <b class="ok-t">🪑 a seat just opened</b>' : bots(g) && !g.you ? ` · 🪑 ${bots(g)} bot seat${bots(g) > 1 ? "s" : ""} you could take` : ""}</small></div><button class="sm ${g.you ? "pri" : ""}" data-m="${g.you ? "open" : "watch"}" data-id="${g.id}">${g.you ? "Open" : "👀 Watch"}</button></div>`).join("");
+    return `<div class="ghead">Open lobbies</div>${lob || '<p class="muted small" style="margin:4px 0">None right now. Make one!</p>'}<div class="ghead">Playing now</div>${live || '<p class="muted small" style="margin:4px 0">No public games going.</p>'}`;
+  }
+
   /* ---------- online ---------- */
   async function online() {
     show("online");
@@ -134,11 +146,13 @@ const Screens = (() => {
     }
     if (!home) await loadHome();
     if (!home) { el.innerHTML = `<div class="wrap">${head("Play online", "", "menu")}<div class="card"><p>Can’t reach the BAC server right now. Try again in a minute.</p><button data-m="online">Try again</button></div></div>`; return; }
+    if (Date.now() - browseAt > 15000) loadBrowse().then(() => { const b = $("brw"); if (b && cur === "online") b.innerHTML = browseHTML(); });
     const s = home.stats, act = home.games.filter(g => g.status !== "done"), done = home.games.filter(g => g.status === "done");
     const gRow = g => `<div class="li"><div class="grow"><b>${g.status === "lobby" ? "🛋️ Lobby" : g.status === "live" ? (g.turn ? "🎲 Your turn!" : "⏳ Playing") : g.win === g.you ? "🏆 You won" : "Finished"} · ${esc(g.code)}</b><small>${g.seats.map(x => esc(x.n) + (x.b ? " 🤖" : "")).join(", ")}${g.status === "live" ? " · round " + Math.min(g.round, g.rounds || 999) + (g.rounds ? "/" + g.rounds : "") : ""}</small></div><button class="sm ${g.turn ? "pri" : ""}" data-m="open" data-id="${g.id}">${g.status === "done" ? "View" : "Open"}</button>${g.status === "done" ? `<button class="sm ghost" data-m="hide" data-id="${g.id}">✕</button>` : ""}</div>`;
     el.innerHTML = `<div class="wrap">${head("Play online", "Logged in as " + esc(home.me.name), "menu")}<div class="grid2">
       <div class="col"><div class="card"><h2 style="font-size:18px;margin-bottom:8px">New game</h2><p class="small muted" style="margin-top:0">Make a lobby, add bots if you like, and share the code (or invite friends from your BAC friends list).</p><button class="pri big" data-m="create" style="width:100%">➕ Create a game</button>
         <div class="row" style="margin-top:10px"><input id="jcode" placeholder="CODE" maxlength="5" style="text-transform:uppercase;letter-spacing:3px;width:120px;font-family:var(--cs);font-size:18px"><button data-m="join">Join with a code</button></div></div>
+        <div class="card"><div class="row"><h2 style="font-size:18px;flex:1">🔎 Browse games</h2><button class="sm ghost" data-m="browse" title="Refresh">↻</button></div><p class="small muted" style="margin:2px 0 4px">Public games anyone can join or watch. Watching, you can take over any seat a bot is playing.</p><div id="brw">${browseHTML()}</div></div>
         ${home.invites.length ? `<div class="card"><h2 style="font-size:18px;margin-bottom:8px">Invites</h2><div class="list">${home.invites.map(v => `<div class="li"><div class="grow"><b>${esc(v.from)} invited you</b><small>Lobby ${esc(v.code)} · ${v.seats} seated</small></div><button class="sm ok" data-m="accinv" data-id="${v.id}">Join</button><button class="sm ghost" data-m="decinv" data-id="${v.id}">✕</button></div>`).join("")}</div></div>` : ""}
         <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your online stats</h2><div class="stats" style="justify-content:flex-start;margin:0"><div class="stat"><b>${s.games}</b><span>games</span></div><div class="stat"><b>${s.wins}</b><span>wins</span></div><div class="stat"><b>${ratingTxt(s)}</b><span>rating</span></div><div class="stat"><b>${money(s.best)}</b><span>richest finish</span></div></div>${ratingHTML(s)}<p class="small muted" style="margin-bottom:0">Games count when at least 2 people play and the game reaches round 8. Leaving a game counts as a loss.</p></div></div>
       <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your games</h2><div class="list">${act.length ? act.map(gRow).join("") : '<p class="muted small">No games going. Create one or join with a code.</p>'}${done.length ? '<div class="ghead">Finished recently</div>' + done.map(gRow).join("") : ""}</div>
@@ -164,7 +178,8 @@ const Screens = (() => {
     const set = g.set, rules = rulesList(set, true).join(" · ");
     $("scr-lobby").innerHTML = `<div class="wrap">${head("Lobby", "Waiting for players", "")}<div class="grid2">
       <div class="col"><div class="card" style="text-align:center"><div class="small muted">Game code</div><div class="code">${esc(g.code)}</div><div class="row" style="justify-content:center;margin-top:8px"><button class="sm" data-m="copy" data-v="${esc(url)}">📋 Copy invite link</button><button class="sm" data-m="invite">👥 Invite friends</button></div><p class="small muted" style="margin-bottom:0">Friends can type the code in Play online, or open the link.</p></div>
-        <div class="card"><div class="row"><h2 style="font-size:18px;flex:1">Rules</h2>${host ? '<button class="sm" data-m="rules">Change</button>' : ""}</div><p class="small muted" style="margin:6px 0 0">${esc(rules)}</p></div></div>
+        <div class="card"><div class="row"><h2 style="font-size:18px;flex:1">Rules</h2>${host ? '<button class="sm" data-m="rules">Change</button>' : ""}</div><p class="small muted" style="margin:6px 0 0">${esc(rules)}</p>
+          <p class="small" style="margin:8px 0 0">${set.pub === 1 ? "🌐 <b>Public:</b> anyone can find this game in 🔎 Browse, join, and watch it once it starts." : "🔒 <b>Private:</b> only people with the code or an invite can join."}${host ? " Change it in Rules." : ""}</p></div></div>
       <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Players (${g.seats.length}/6)</h2><div class="list">${g.seats.map((x, i) => `<div class="li${x.id && !x.me ? " tap" : ""}" ${x.id && !x.me ? `data-m="who" data-id="${esc(x.id)}"` : ""}>${av(x.tok, "md")}<div class="grow"><b>${esc(x.n)}${x.me ? " (you)" : ""}${i === g.hostSeat ? " 👑" : ""}</b><small>${x.b ? "🤖 " + BOTLV[x.b] : "playing as " + esc(CAL[x.tok][0])}</small></div>
         ${x.me ? '<button class="sm" data-m="mytok">Change caller</button>' : ""}${host && x.b ? `<select data-lvl="${i}">${[1, 2, 3].map(v => `<option value="${v}" ${x.b === v ? "selected" : ""}>${BOTLV[v]}</option>`).join("")}</select><button class="sm" data-m="bottok" data-i="${i}">🎭</button>` : ""}${host && !x.me ? `<button class="sm ghost" data-m="unseat" data-i="${i}" title="Remove">✕</button>` : ""}</div>`).join("")}</div>
         <div class="row" style="margin-top:10px">${host && g.seats.length < 6 ? '<button data-m="addbot">🤖 Add a bot</button>' : ""}<span class="sp" style="flex:1"></span><button class="bad sm" data-m="lobbyleave">${host ? "Cancel the game" : "Leave"}</button></div>
@@ -246,6 +261,7 @@ const Screens = (() => {
         <li><b>Ways to play</b>: Quick, Standard, Long, Classic (the real board game rules, no round limit) and BAC chaos set all of these at once.</li>
       <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
       <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8. Everyone’s rating starts at 1000 and shows on the leaderboard after 3 ranked games. A rating only drains after a long break: a month without a ranked game while lots of other games are played.</p>
+      <h3>Public games</h3><p>Online games are public unless you turn off <b>🌐 Public game</b> in the rules. Public games show up in <b>🔎 Browse</b> (in Play online): anyone can join the lobby, or watch once it starts. While you watch, tap a 🤖 bot to take over its seat, and if someone leaves you get offered their seat (first to say yes gets it). Games you join part-way don’t count for the leaderboards.</p>
       <h3>What’s on the board</h3><div class="hsets">${sets}</div>
       <div class="hset"><div class="hsh" style="--gc:#d9ffff"><b>The BAC videos</b> <span class="muted small">railroads · ₵200</span></div>${POLY.RR.map(x => `<div class="hp">${thumb(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>
       <div class="hset"><div class="hsh" style="--gc:#ffe9a8"><b>The SMPs</b> <span class="muted small">utilities · ₵150</span></div>${POLY.UT.map(x => `<div class="hp">${pic(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div></div>`;
@@ -337,6 +353,9 @@ const Screens = (() => {
       if (!r.ok) { toast(esc(r.j.error || "Couldn’t join.")); return; }
       home = null; openGame(r.j.game); return;
     }
+    if (m === "browse") { b.disabled = true; await loadBrowse(); const el = $("brw"); if (el) el.innerHTML = browseHTML(); return; }
+    if (m === "bjoin") { const r = await Net.api("/poly/join", { id: +b.dataset.id, tok: J(LS.get("bacopoly-solo-cfg"), {}).tok }); if (!r.ok) { toast(esc(r.j.error || "Couldn’t join.")); loadBrowse().then(() => { const el = $("brw"); if (el) el.innerHTML = browseHTML(); }); return; } home = null; openGame(r.j.game); return; }
+    if (m === "watch") { const r = await Net.api("/poly/game?id=" + b.dataset.id); if (!r.ok) { toast(esc(r.j.error || "That game is gone.")); return; } openGame(r.j.game); return; }
     if (m === "decinv") { await Net.api("/poly/decline", { id: +b.dataset.id }); await loadHome(); online(); return; }
     if (m === "open") { const r = await Net.api("/poly/game?id=" + b.dataset.id); if (!r.ok) { toast(esc(r.j.error || "That game is gone.")); await loadHome(); online(); return; } openGame(r.j.game); return; }
     if (m === "hide") { await Net.api("/poly/leave", { id: +b.dataset.id }); await loadHome(); online(); return; }

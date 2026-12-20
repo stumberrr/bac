@@ -309,3 +309,10 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 - **Rivalries** come from new tables `poly_hist` / `poly_hist_u` (every ranked game's result) and `poly_h2h` (each pair's "who finished ahead" record). They start empty: only games played after this update count.
 - **Suggestions from BACopoly** (`poly/social.js`) go to the same `suggestions` table with `game = 'poly'` (new column), and the email subject says BACopoly. Replies (notices) show in the game the suggestion came from (`/notices?game=poly`).
 - **Admin:** BACopoly has the same 🛠 Admin panel. 👥 Players sits above the suggestions in both games, and lists BACopoly players from `poly_seen` (when they last opened BACopoly logged in, and which version). The one-time 🧹 Fix play time tool and its `/admin/trim-play` route are gone.
+
+## BACopoly 1.4: public games
+
+- **Public by default:** new online games get `pub: 1` in their settings (the host can switch it off in the rules). Games made before this update have no flag and stay private.
+- **`GET /poly/browse`** lists public lobbies (joinable by id without an invite) and live games that moved in the last 30 minutes. It reads the round with `json_extract` in the database, so the Worker doesn't parse whole game states.
+- **Watching:** anyone logged in can open (`/poly/game`) and long-poll (`/poly/wait`) a public game without a seat. Watchers can't act or chat.
+- **`POST /poly/take`** puts a watcher into any seat a bot is playing (a seat someone left, or an original bot). Never a seat a player is on autopilot in: that player can still come back. When someone leaves a public game, watchers get an offer for `OPEN_MS` (25 s). The seat keeps its cash, properties and caller. The person who took it isn't ranked for that game, and whoever left still gets their loss (`meta.gone`).

@@ -66,7 +66,7 @@ const Theme = {
 // the rules of a game as a short list (lobby, in-game menu)
 function rulesList(s, online) {
   return [{ quick: "Quick (20 rounds)", std: "Standard (40 rounds)", long: "Long (80 rounds)", classic: "Classic (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
-    money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", s.deal ? s.deal + " dealt properties each" : "",
+    money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", online && s.pub !== undefined ? (s.pub ? "public" : "private") : "", s.deal ? s.deal + " dealt properties each" : "",
     s.auction ? "auctions" : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
     s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : ""].filter(Boolean);
 }
