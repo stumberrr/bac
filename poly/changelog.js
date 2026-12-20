@@ -6,6 +6,12 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:8, v:"1.7", date:"Dec 20, 2026", title:"Going once, going twice", items:[
+  "🔨 Auctions are out loud now: starting with whoever passed on the property, the bidding goes around the table. On your turn, raise by at least ₵10 or drop out. The last bidder standing buys it.",
+  "Liked the old way? Pick Sealed bids under Auctions in the house rules. (Games already going keep the auctions they started with.)",
+  "🛠️ Fixed: “Go back 3 spaces” walked your piece almost all the way around the board instead of 3 squares back.",
+  "🛠️ Fixed: the +10 and −10 buttons in an auction could add up more than 10 after a few auctions."
+ ]},
  {n:7, v:"1.6", date:"Dec 20, 2026", title:"Use it or lose it", items:[
   "💤 Stop playing your turns in an online game and a bot takes over for you, like before. Now there’s a 👋 I’m back button that works any time, even when it isn’t your turn.",
   "⏱️ In public games you get one minute to tap it. After that your seat is up for grabs: anyone watching can take it over, and if someone does, it counts as a loss for you. Come back before anyone takes it and it’s still yours."

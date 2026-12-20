@@ -56,21 +56,21 @@ const Screens = (() => {
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online" && !modalOpen()) online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
 
   /* ---------- rules form (solo setup and online games) ---------- */
-  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, timer: 90, pub: 1 } };
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", timer: 90, pub: 1 } };
   // ready-made ways to play. Picking one sets every rule below it; changing any rule afterwards makes it "Custom".
   const PRESETS = [
-    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
-    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
-    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
-    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 } },
-    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1, toBank: 0 } },
+    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
+    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
+    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
+    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
+    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1, toBank: 0, bidMode: "open" } },
   ];
   const presetOf = set => (PRESETS.find(p => Object.keys(p.set).every(k => String(p.set[k]) === String(set[k]))) || {}).k || "";
   let form = null;
   function rulesHTML(set, online) {
     const seg = (k, opts) => `<span class="seg">${opts.map(([v, n]) => `<button data-f="${k}" data-v="${v}" class="${String(set[k]) === String(v) ? "on" : ""}">${n}</button>`).join("")}</span>`;
     const chk = (k, n, sub) => `<div class="opt"><label for="f-${k}">${n}<small>${sub}</small></label><input type="checkbox" id="f-${k}" data-fc="${k}" ${set[k] ? "checked" : ""}></div>`;
-    const changed = HOUSE.some(k => +!!set[k] !== +!!DEF.set[k]) || set.go !== DEF.set.go, pk = presetOf(set), pp = PRESETS.find(p => p.k === pk);
+    const changed = HOUSE.some(k => +!!set[k] !== +!!DEF.set[k]) || set.go !== DEF.set.go || (set.bidMode || "open") !== DEF.set.bidMode, pk = presetOf(set), pp = PRESETS.find(p => p.k === pk);
     return `<div class="ghead" style="margin-top:0">Ways to play</div>
       <div class="presets">${PRESETS.map(p => `<button data-preset="${p.k}" class="${pk === p.k ? "on" : ""}">${p.n}</button>`).join("")}<span class="pcust ${pk ? "" : "on"}">✏️ Custom</span></div>
       <p class="small muted" style="margin:4px 0 6px">${pp ? esc(pp.d) : "Your own mix of the rules below."}</p>
@@ -85,7 +85,7 @@ const Screens = (() => {
       ${chk("timrek", "Timrek the Terrible " + TIMF, "He takes the host chair on someone’s property. Land on him to fight him off")}
       ${chk("bagels", "Bagels 🥯", "Golden bagels turn up on the board. So do Timrek’s counterfeit ones, and the odd winter bagel…")}
       <div class="ghead">House rules</div>
-      ${chk("auction", "Sealed-bid auctions", "If someone doesn’t buy a property, everyone bids on it once, in secret. Off: it just stays unsold")}
+      <div class="opt"><label>Auctions<small>${!set.auction ? "If someone doesn’t buy a property, it just stays unsold." : set.bidMode === "sealed" ? "If someone doesn’t buy a property, everyone bids on it once, in secret. The highest bid wins." : "If someone doesn’t buy a property, the bidding goes around the table: raise or drop out. The last bidder standing wins."}</small></label><span class="seg">${[["open", "Open"], ["sealed", "Sealed bids"], ["off", "Off"]].map(([v, n]) => `<button data-f="aucmode" data-v="${v}" class="${(!set.auction ? "off" : set.bidMode === "sealed" ? "sealed" : "open") === v ? "on" : ""}">${n}</button>`).join("")}</span></div>
       ${chk("jackpot", "BAC jar", "Taxes, card fines and WAC bail go into a jar in the middle. Land on Back And Committed to take it all")}
       ${chk("jailRent", "Collect rent in WAC", "Players stuck in We Are Committed still collect rent. Off: their properties pay nothing until they’re out")}
       ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
@@ -246,13 +246,13 @@ const Screens = (() => {
       <h3>Cards</h3><p><b>RNGdle</b> 🎲 is pure luck: jump around the board, collect, pay, skip a turn, even summon Timrek. <b>Call Milestones</b> 📅 are big moments from the call: some pay you, some cost you, some move you. Callers you know show up on the cards. A <b>BAC Invite</b> card gets you out of We Are Committed for free: keep it, or trade it.</p>
       <h3>Call Dropped! and We Are Committed</h3><p>Land on <b>Call Dropped!</b>, draw the wrong card, or roll doubles three times in a row, and you wake up in <b>We Are Committed</b> (WAC, the old group: nobody wants to be there). To get out, roll doubles, pay ₵50, or use a BAC Invite. After 3 tries you pay ₵50 and go. Just visiting? Nothing happens.</p>
       <h3>Back And Committed</h3><p>The corner where the call lives. Nothing happens here… unless the <b>BAC jar</b> house rule is on: then every tax, card fine and WAC bail goes into a jar, and whoever lands here takes it all.</p>
-      <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to a <b>sealed-bid auction</b>: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
+      <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to <b>auction</b>. Starting with you, the bidding goes around the table: on your turn, raise the highest bid (by at least ₵10) or drop out. When everyone else has dropped out, the last bidder buys it for their bid. Prefer it the old way? Pick <b>Sealed bids</b> in the house rules: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
       <h3>Money trouble</h3><p>Can’t pay? A window opens where you choose what to give up: sell upgrades (half price back) or mortgage properties (half their price; mortgaged properties don’t charge rent). Paying off a mortgage costs 10% extra. (On the quick pace there’s also a 🏦 Raise it for me button.) You only go bankrupt if even selling everything wouldn’t cover it: then you’re out, and whoever you owed gets everything (unless the <b>Bankruptcy goes to the bank</b> house rule is on). Had enough? 🏳️ Give up, and a bot plays your seat for the rest of the game.</p>
       <h3>Trades</h3><p>Trade properties, commitment and BAC Invite cards with anyone, any time. Swapping to finish your sets is how games are won. (A set with upgrades on it can’t be traded until you sell them.)</p>
       <h3>Timrek the Terrible ${TIMF}</h3><p><img class="helptim" src="img/timrek.png" alt="Timrek the Terrible">Every so often Timrek takes the host chair on someone’s property. While he sits there, it earns its owner nothing. Land on him and you choose: <b>fight</b> (roll one die; beat his number and you win a reward and he leaves) or <b>agree to his terms</b> (pay ₵50 and move on). Lose the fight and you pay ₵100. He gets tougher every time he’s beaten, and if nobody beats him he gets bored and leaves after a few rounds. Tip: if he’s sitting on a rival’s best property, maybe leave him there.</p>
       <h3>Bagels 🥯</h3><p>Golden bagels turn up on the board now and then: land on one for ₵100. Red ones are usually Timrek’s counterfeits (−₵75)… but a few are blessed (+₵250). Watch out for the winter bagel ❄️: it freezes you for a turn.</p>
       <h3>House rules</h3><p>Set them up before a game (they show in the lobby and in the game’s ☰ menu):</p><ul>
-        <li><b>Sealed-bid auctions</b> (on): unbought properties are auctioned. Off: they stay unsold.</li>
+        <li><b>Auctions</b> (open): unbought properties are auctioned, with the bidding going around the table. <b>Sealed bids</b>: everyone bids once, in secret. Off: they stay unsold.</li>
         <li><b>BAC jar</b> (off): taxes, card fines and bail pile up on Back And Committed.</li>
         <li><b>Welcome In! pays</b>: ₵100 for passing and ₵200 for landing (BACopoly), ₵200 either way (classic), or ₵200 / ₵400 (house rule).</li>
         <li><b>Collect rent in WAC</b> (on): turn it off and players stuck in WAC collect nothing.</li>
@@ -321,7 +321,7 @@ const Screens = (() => {
     const pr = e.target.closest("[data-preset]");
     if (pr && form) { const p = PRESETS.find(x => x.k === pr.dataset.preset); if (p) Object.assign(form.set, p.set); Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
     const f = e.target.closest("[data-f]");
-    if (f && form) { const k = f.dataset.f, v = f.dataset.v; form.set[k] = isNaN(+v) ? v : +v; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else drawSolo(); return; }
+    if (f && form) { const k = f.dataset.f, v = f.dataset.v; if (k === "aucmode") { form.set.auction = v === "off" ? 0 : 1; if (v !== "off") form.set.bidMode = v; } else form.set[k] = isNaN(+v) ? v : +v; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else drawSolo(); return; }
     const b = e.target.closest("[data-m]"); if (!b) return;
     if (b.dataset.m === "who" && e.target.closest("button, select") && e.target.closest("button, select") !== b) return;   // a button inside a player's row does its own thing
     const m = b.dataset.m; Sfx.play("click");
@@ -338,7 +338,7 @@ const Screens = (() => {
     if (m === "lbk") { lbKind = b.dataset.v; board(); return; }
     if (m === "help") { help(false); return; }
     if (m === "news") { news(); return; }
-    if (m === "rulesdef") { HOUSE.forEach(k => { form.set[k] = DEF.set[k]; }); form.set.go = DEF.set.go; if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
+    if (m === "rulesdef") { HOUSE.forEach(k => { form.set[k] = DEF.set[k]; }); form.set.go = DEF.set.go; form.set.bidMode = DEF.set.bidMode; if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
     if (m === "settings") { settings(); return; }
     if (m === "login") { Net.login(b.dataset.p); return; }
     if (m === "pw") { pwMode = b.dataset.v; online(); return; }

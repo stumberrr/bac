@@ -217,7 +217,10 @@
   /* ---------- 4. SETTINGS ---------- */
   const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
-  const DEFAULTS = { len: "std", cash: 1500, auction: 1, jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 };
+  const DEFAULTS = { len: "std", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 };
+  // bidMode: "open" = the bidding goes around the table and anyone can raise until everyone else drops out; "sealed" = everyone bids once, in secret.
+  // A game started before open auctions existed has no bidMode, and keeps its sealed bids.
+  const AUC_STEP = 10;   // open auctions: the smallest bid, and the smallest raise
   // toBank (house rule, off by default): a bankrupt player's properties go back on the market instead of to whoever they owed
   const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank"];
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
@@ -240,6 +243,7 @@
     s.go = Object.prototype.hasOwnProperty.call(GO_PAY, o.go) ? o.go : o.goDouble ? "double" : DEFAULTS.go;
     RULE_FLAGS.forEach(k => { if (o[k] !== undefined) s[k] = o[k] ? 1 : 0; });
     if ([0, 1, 2, 3].includes(+o.deal)) s.deal = +o.deal;
+    s.bidMode = o.bidMode === "sealed" ? "sealed" : "open";
     return s;
   }
 
@@ -307,13 +311,13 @@
   function moveBy(s, i, n, rng, viaDice) {
     const p = s.pl[i], from = p.pos, to = ((from + n) % 40 + 40) % 40;
     if (n > 0 && to < from) salary(s, i, to === 0);
-    p.pos = to; ev(s, { k: "move", p: i, from, to, n, dice: viaDice ? 1 : 0 });
+    p.pos = to; ev(s, { k: "move", p: i, from, to, d: n, dice: viaDice ? 1 : 0 });   // d = steps (negative = backwards). Not "n": every event's n is its number
     land(s, i, rng, viaDice, 0);
   }
   function moveTo(s, i, to, rng, mult) {
     const p = s.pl[i], from = p.pos;
     if (to <= from) salary(s, i, to === 0);
-    p.pos = to; ev(s, { k: "move", p: i, from, to, n: ((to - from) % 40 + 40) % 40 || 40 });
+    p.pos = to; ev(s, { k: "move", p: i, from, to, d: ((to - from) % 40 + 40) % 40 || 40 });
     land(s, i, rng, false, mult || 0);
   }
   // house rule "first lap": nobody buys until they have been around the board once
@@ -463,15 +467,41 @@
     ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt", bank: bank ? 1 : 0, by: why === "resign" ? -1 : cred });
     const al = alive(s);
     if (al.length === 1) { s.win = al[0]; s.pl[al[0]].place = 1; s.ph = "over"; s.auc = null; s.debt = null; s.trades = []; s.bagel = null; s.tim = null; ev(s, { k: "win", p: al[0], why: "last", nw: [[al[0], worth(s, al[0])]] }); return; }
-    if (s.auc) {
+    if (s.auc && s.auc.open) {   // an open auction goes on without them
+      const u = s.auc, wasTurn = u.turn === i;
+      if (i === s.cur) { s.auc = null; }
+      else {
+        u.hist = u.hist.filter(h => h.p !== i); const last = u.hist[u.hist.length - 1]; u.lead = last ? last.p : -1; u.hi = last ? last.v : 0; delete u.bids[i];
+        const k = u.in.indexOf(i); if (k >= 0) { u.in.splice(k, 1); if (wasTurn) u.turn = u.in.length ? u.in[k % u.in.length] : -1; }
+        if (aucNext(s)) return;
+      }
+    } else if (s.auc) {
       s.auc.need = s.auc.need.filter(j => j !== i); delete s.auc.bids[i]; s.auc.ord = s.auc.ord.filter(j => j !== i);
       if (i === s.cur) { s.auc = null; } else if (s.auc.need.every(j => s.auc.bids[j] !== undefined)) { closeAuction(s); return; }
     }
     if (i === s.cur) nextTurn(s, rng);
     else if (s.ph === "owe" && !s.debt) finish(s);
   }
+  // open auctions: after every bid or pass, close it if nobody else can still outbid the leader; otherwise skip whoever can't afford a raise. Returns true when it closed.
+  function aucNext(s) {
+    const u = s.auc; if (!u || !u.open) return false;
+    for (let guard = 0; guard < 12; guard++) {
+      if (!u.in.length || u.turn < 0 || u.turn === u.lead) { closeAuction(s); return true; }
+      if (s.pl[u.turn].cash >= u.hi + AUC_STEP && !s.pl[u.turn].out) return false;
+      const k = u.in.indexOf(u.turn); ev(s, { k: "apass", p: u.turn, auto: 1 }); u.in.splice(k, 1); u.turn = u.in.length ? u.in[k % u.in.length] : -1;   // can't afford to raise: out
+    }
+    closeAuction(s); return true;
+  }
   function closeAuction(s) {
-    const u = s.auc; s.auc = null;
+    const u = s.auc;
+    if (u && u.open) {
+      s.auc = null;
+      const win = u.lead;
+      if (win >= 0 && !s.pl[win].out && s.pl[win].cash >= u.hi) { s.pl[win].cash -= u.hi; s.own[u.sq] = win; ev(s, { k: "won", p: win, sq: u.sq, amt: u.hi, bids: u.bids, open: 1 }); setCheck(s, win, u.sq); }
+      else ev(s, { k: "nobid", sq: u.sq, bids: u.bids, open: 1 });
+      return finish(s);
+    }
+    s.auc = null;
     const order = u.ord.slice().sort((a, b) => u.bids[b] - u.bids[a] || u.ord.indexOf(a) - u.ord.indexOf(b));   // highest bid wins; a tie goes to whoever bid first
     const win = order.find(j => u.bids[j] > 0 && s.pl[j].cash >= u.bids[j] && !s.pl[j].out);
     if (win !== undefined) { s.pl[win].cash -= u.bids[win]; s.own[u.sq] = win; ev(s, { k: "won", p: win, sq: u.sq, amt: u.bids[win], bids: u.bids }); setCheck(s, win, u.sq); }
@@ -584,13 +614,31 @@
       if (!isCur(s, who) || s.ph !== "buy") return "There’s nothing to decide right now.";
       const sq = s.pl[who].pos;
       if (!s.set.auction) { ev(s, { k: "pass", p: who, sq }); return finish(s); }
+      if (s.set.bidMode === "open") {   // open auction: starting with whoever passed on it, the bidding goes around the table
+        const al = alive(s), k = al.indexOf(who), order = al.slice(k).concat(al.slice(0, k)).filter(j => s.pl[j].cash >= AUC_STEP);
+        ev(s, { k: "auction", p: who, sq, open: 1 });
+        if (!order.length) { ev(s, { k: "nobid", sq, bids: {}, open: 1 }); return finish(s); }
+        s.auc = { sq, open: 1, in: order, turn: order[0], lead: -1, hi: 0, hist: [], bids: {} }; s.ph = "bid";
+        return;
+      }
       const need = alive(s).filter(j => s.pl[j].cash > 0);
       ev(s, { k: "auction", p: who, sq });
       if (!need.length) { ev(s, { k: "nobid", sq, bids: {} }); return finish(s); }
       s.auc = { sq, bids: {}, need, ord: [] }; s.ph = "bid";
     },
     bid(s, who, a) {
-      const u = s.auc; if (s.ph !== "bid" || !u || !u.need.includes(who)) return "You’re not in this auction.";
+      const u = s.auc;
+      if (u && u.open && s.ph === "bid") {   // open auction: raise (v = the new highest bid) or drop out (v = 0)
+        if (u.turn !== who) return u.in.includes(who) ? "Wait for your turn to bid." : "You’re out of this auction.";
+        const v = Math.floor(Number(a.v)) || 0, k = u.in.indexOf(who);
+        if (v <= 0) { ev(s, { k: "apass", p: who }); u.in.splice(k, 1); u.turn = u.in.length ? u.in[k % u.in.length] : -1; aucNext(s); return; }
+        if (v < u.hi + AUC_STEP) return "Bid at least " + M + (u.hi + AUC_STEP) + ".";
+        if (v > s.pl[who].cash) return "You only have " + M + s.pl[who].cash + ".";
+        u.hi = v; u.lead = who; u.bids[who] = v; u.hist.push({ p: who, v }); if (u.hist.length > 60) u.hist.shift();
+        ev(s, { k: "raise", p: who, amt: v, sq: u.sq });
+        u.turn = u.in[(k + 1) % u.in.length]; aucNext(s); return;
+      }
+      if (s.ph !== "bid" || !u || !u.need.includes(who)) return "You’re not in this auction.";
       if (u.bids[who] !== undefined) return "You already bid.";
       const v = Math.floor(Number(a.v)); if (!(v >= 0) || v > s.pl[who].cash) return "Bid between 0 and what you have.";
       u.bids[who] = v; u.ord.push(who); ev(s, { k: "bid", p: who });
@@ -690,14 +738,14 @@
   }
   function needs(s) {
     if (!s || s.ph === "over") return [];
-    if (s.ph === "bid" && s.auc) return s.auc.need.filter(j => s.auc.bids[j] === undefined);
+    if (s.ph === "bid" && s.auc) return s.auc.open ? (s.auc.turn >= 0 ? [s.auc.turn] : []) : s.auc.need.filter(j => s.auc.bids[j] === undefined);
     if (s.ph === "owe" && s.debt) return [s.debt.p];
     return [s.cur];
   }
   function pending(s) { const n = needs(s); if (!s || s.ph === "over") return n; s.trades.forEach(t => { if (!n.includes(t.to)) n.push(t.to); }); return n; }
   function view(s, who) {
     const v = clone(s);
-    if (v.auc) Object.keys(v.auc.bids).forEach(k => { if (+k !== who) v.auc.bids[k] = -1; });
+    if (v.auc && !v.auc.open) Object.keys(v.auc.bids).forEach(k => { if (+k !== who) v.auc.bids[k] = -1; });   // open auctions are out loud
     if (v.bagel) delete v.bagel.b;
     delete v.rej;
     return v;
@@ -707,7 +755,8 @@
     const p = s.pl[i], my = i === s.cur, r = { build: [], sell: [], mort: [], unmort: [] };
     if (!p || s.ph === "over" || p.out) return r;
     r.roll = my && s.ph === "roll"; r.buy = my && s.ph === "buy" && p.cash >= SQ[p.pos].price; r.decline = my && s.ph === "buy";
-    r.bid = s.ph === "bid" && !!s.auc && s.auc.need.includes(i) && s.auc.bids[i] === undefined;
+    r.bid = s.ph === "bid" && !!s.auc && (s.auc.open ? s.auc.turn === i : s.auc.need.includes(i) && s.auc.bids[i] === undefined);
+    if (s.ph === "bid" && s.auc && s.auc.open) { r.aucIn = s.auc.in.includes(i); r.aucMin = s.auc.hi + AUC_STEP; }
     r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe && canBankrupt(s, i);
     r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s);
     r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= 50; r.card = r.jail && p.goo[0] + p.goo[1] > 0;
@@ -834,6 +883,12 @@
     const L = o.afk ? 2 : (p.bot || 2), t = s.trades.find(x => x.to === i);
     if (t && !o.afk) return { a: botAnswer(s, i, t, L), id: t.id };
     if (t && o.reject) return { a: "reject", id: t.id };   // autopilot for someone who walked away: say no to offers
+    if (s.ph === "bid" && s.auc && s.auc.open) {   // open auction: raise in steps toward what the property is worth to this bot, then drop out
+      if (s.auc.turn !== i) return null;
+      const u = s.auc, min = u.hi + AUC_STEP; if (o.afk) return { a: "bid", v: 0 };
+      const cap = botBid(s, i, rng, L); if (cap < min) return { a: "bid", v: 0 };
+      return { a: "bid", v: Math.min(cap, Math.max(min, Math.round((u.hi + (cap - u.hi) * (u.hist.length ? 0.35 : 0.5)) / AUC_STEP) * AUC_STEP)) };
+    }
     if (s.ph === "bid" && s.auc && s.auc.need.includes(i) && s.auc.bids[i] === undefined) return { a: "bid", v: o.afk ? 0 : botBid(s, i, rng, L) };
     if (s.ph === "owe" && s.debt && s.debt.p === i) return p.cash >= s.debt.amt ? { a: "pay" } : botRaise(s, i) || { a: "bankrupt" };
     if (i !== s.cur) return null;
@@ -931,7 +986,7 @@
   const PROG = { XP_NEED, levelOf, summary, gameXP, ACH, COS, cosOf, cosUnlocked, award };
 
   return {
-    VERSION, M, CALLERS, PROG, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
+    VERSION, M, CALLERS, PROG, AUC_STEP, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
     init(seats, set, rng) {
       rng = rng || Math.random; set = cleanSet(set);
       const n = Math.max(2, Math.min(6, (seats || []).length));

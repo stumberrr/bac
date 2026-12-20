@@ -67,7 +67,7 @@ const Theme = {
 function rulesList(s, online) {
   return [{ quick: "Quick (20 rounds)", std: "Standard (40 rounds)", long: "Long (80 rounds)", classic: "Classic (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
     money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", online && s.pub !== undefined ? (s.pub ? "public" : "private") : "", s.deal ? s.deal + " dealt properties each" : "",
-    s.auction ? "auctions" : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
+    s.auction ? (s.bidMode === "open" ? "open auctions" : "sealed-bid auctions") : "no auctions", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
     s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : ""].filter(Boolean);
 }
 
@@ -209,10 +209,12 @@ function evText(e, st) {
     case "go2": return `👋 Landed right on Welcome In!: <span class="ok-t">+${money(e.amt)}</span> bonus`;
     case "buy": return `🏠 ${P(e.p)} bought ${S(e.sq)} for ${money(e.amt)}`;
     case "pass": return `🙅 ${P(e.p)} passed on ${S(e.sq)}`;
-    case "auction": return `🔨 ${S(e.sq)} goes to a sealed-bid auction`;
+    case "auction": return e.open ? `🔨 ${S(e.sq)} goes to auction: the bidding goes around the table` : `🔨 ${S(e.sq)} goes to a sealed-bid auction`;
     case "bid": return null;
-    case "won": return `🔨 ${P(e.p)} won ${S(e.sq)} for ${money(e.amt)}` + bidList(e.bids, st);
-    case "nobid": return `🔨 Nobody bid on ${S(e.sq)}` + bidList(e.bids, st);
+    case "raise": return `🔨 ${P(e.p)} bid${e.p === VIEWER ? "" : "s"} ${money(e.amt)}`;
+    case "apass": return e.auto ? null : `🔨 ${P(e.p)} dropped out`;
+    case "won": return `🔨 ${P(e.p)} won ${S(e.sq)} for ${money(e.amt)}` + (e.open ? "" : bidList(e.bids, st));
+    case "nobid": return `🔨 Nobody bid on ${S(e.sq)}` + (e.open ? "" : bidList(e.bids, st));
     case "pay": {
       if (e.why === "rent") return `💸 ${P(e.p)} paid ${p2(e.to)} <span class="bad-t">${money(e.amt)}</span> rent`;
       if (e.why === "gift") return `🎂 ${P(e.p)} gave ${p2(e.to)} ${money(e.amt)}`;

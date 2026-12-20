@@ -316,3 +316,8 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .tok.r-crown .fig{outline:3px solid #ffd84a;outline-offset:1px}.tok.r-crown::after{content:"👑";position:absolute;left:50%;top:-14px;transform:translateX(-50%);font-size:13px;pointer-events:none}.pl.r-crown .av,.rprev.r-crown .av{box-shadow:0 0 0 3px #ffd84a}
 .rprev{display:inline-flex;padding:4px}
 @media (prefers-reduced-motion:reduce){.tok.r-rainbow .fig,.tok.r-fire .fig,.pl.r-rainbow .av,.pl.r-fire .av,.rprev .av{animation:none}}
+/* open auctions (the bidding goes around the table) */
+.auchi{text-align:center;margin:8px 0 4px;font-size:15px}.achips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
+.achip{display:inline-flex;align-items:center;gap:5px;background:var(--card2);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;font-weight:800;opacity:.8}.achip .av{width:22px;height:22px}
+.achip.turn{opacity:1;box-shadow:0 0 0 2px #ffd84a;animation:aturn 1.2s ease-in-out infinite}.achip.lead{opacity:1;background:#ffd84a22}@keyframes aturn{50%{box-shadow:0 0 0 2px #ffd84a,0 0 12px #ffd84a}}
+@media (prefers-reduced-motion:reduce){.achip.turn{animation:none}}

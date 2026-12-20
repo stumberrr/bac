@@ -12,7 +12,8 @@ import POLY from "./polyengine.js";
 
 const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 864e5, LIVE_IDLE = 7 * 864e5, DONE_KEEP = 2 * 864e5;
 const TIMERS = [45, 90, 150, 300];             // seconds a player gets for each decision before the game plays it for them
-const BID_MS = 25000;                          // sealed-bid auctions: seconds to bid
+const BID_MS = 25000;                          // sealed-bid auctions: time to bid
+const OPEN_BID_MS = 20000;                     // open auctions: time for each turn to raise or drop out
 const AFK_AUTO = 2;                            // timeouts in a row before a bot takes over the seat (until the player acts again)
 const GRACE_MS = 60000;                        // public games: once a bot is playing for someone who stopped, they get this long to tap I'm back. After that anyone watching can take the seat (it stays theirs until someone does)
 const WAIT_MAX = 15000, WAIT_STEP = 1100;      // long-poll: hold a request this long, checking the database this often (stays far under 50 queries a request)
@@ -163,7 +164,7 @@ function schedule(s, meta, now, newEvents) {
   });
   const need = POLY.needs(s), humans = need.filter(i => !isAuto(s, meta, i)), botsDue = POLY.pending(s).filter(i => isAuto(s, meta, i));
   const set = meta.set || {};
-  meta.dl = humans.length ? now + (s.ph === "bid" ? BID_MS : (set.timer || 90) * 1000) : 0;
+  meta.dl = humans.length ? now + (s.ph === "bid" ? (s.auc && s.auc.open ? OPEN_BID_MS : BID_MS) : (set.timer || 90) * 1000) : 0;
   // give everyone's screen time to animate what just happened before the next bot move
   meta.bot = botsDue.length ? now + Math.max(1200, Math.min(6500, 650 + 420 * (newEvents || 0))) : 0;
 }

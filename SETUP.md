@@ -330,3 +330,8 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 
 - **Two timeouts in a row** still put a bot on the seat (`AFK_AUTO`). In a public game the player then gets `GRACE_MS` (60 s, top of `server/src/poly.js`) to tap 👋 I'm back (`POST /poly/back`, which works even when it isn't their turn). After that the seat counts as "away": anyone watching can take it with `/poly/take`, and the player who stopped gets the loss (`meta.gone`). If nobody has taken it yet, they can still come back. Private games never open the seat.
 - The grace clock starts in `schedule()`, which every save goes through. So seats that were already on autopilot when this update went live get their minute at the next move in that game.
+
+## BACopoly 1.7: open auctions
+
+- **`bidMode`** in the rules: `"open"` (the default) or `"sealed"`. Open auctions keep `s.auc = { open: 1, in, turn, lead, hi, hist }`. Bidding starts with whoever passed on the property and goes around the table. A bid is the `bid` action with the new highest amount (at least `AUC_STEP`, ₵10, more), and `v: 0` drops out. Anyone who can't afford a raise is skipped. It ends when the turn comes back to the leader. Games that started before this have no `bidMode` and keep sealed bids. Online, each auction turn gets `OPEN_BID_MS` (20 s), and timing out drops you out.
+- **Move events** now say how far the piece walks in `d`. It used to be `n`, which every event already uses for its number, so a "go back 3" card walked forward the long way.
