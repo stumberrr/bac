@@ -518,3 +518,9 @@ html.grey{filter:grayscale(1)}
 
 #gwarn{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translate(-50%,-140%);z-index:300;max-width:min(92vw,460px);padding:10px 16px;border-radius:12px;background:#b45309;color:#fff;font-weight:700;font-size:14px;text-align:center;box-shadow:0 6px 24px #0006;pointer-events:none;transition:transform .25s}
 #gwarn.show{transform:translate(-50%,0)}#gwarn.hot{background:#c81e3a;animation:gwp 1s ease-in-out infinite}@keyframes gwp{50%{box-shadow:0 0 0 6px #c81e3a55,0 6px 24px #0006}}
+/* Timrek: his face on a sunny badge (his song is Sunshine, Lollipops and Rainbows) with a red ring, anywhere an emoji used to go.
+   The full body (img/timrek.png, no background) shows in the boss fight banner. BACopoly uses the same pictures. */
+.timf{display:inline-block;vertical-align:-.32em;width:1.45em;height:1.45em;border-radius:50%;flex:none;font-style:normal;background:url(../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19);box-shadow:0 0 0 2px #ff2b4a}
+.nar .e .timf{width:44px;height:44px;vertical-align:middle;margin-top:2px}.apic .timf{width:24px;height:24px}.pfi .timf{width:20px;height:20px}
+.pw.timp{background:url(../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19)!important;box-shadow:inset 0 0 0 2px #ff2b4a}
+.evart{flex:none;display:block;width:46px;height:70px;background:center/contain no-repeat}.evart.tim{background-image:url(../img/timrek.png);filter:drop-shadow(0 3px 4px #0008)}

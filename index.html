@@ -1,103 +1,97 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BAC: Keep the Call Alive</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BAC: Back And Committed</title>
+<meta name="description" content="The BAC games: Keep the Call Alive (the idle clicker) and BACopoly (the board game).">
 <meta name="theme-color" content="#14151d">
 <meta name="application-name" content="Back And Committed"><meta name="apple-mobile-web-app-title" content="Back And Committed">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="img/icons/favicon-16.png">
 <link rel="apple-touch-icon" href="img/icons/apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="fonts/Nunito-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css"></head><body>
-<div class="wrap">
-<header class="top">
- <div class="brand"><div class="logo" id="logo">BAC</div><div><h1>Keep the Call Alive</h1><div class="sub" id="rt"></div></div></div>
- <div class="tools">
-  <div class="vwrap"><div class="vol"><button id="mute" aria-label="Mute music">🔊</button><button id="vmb" aria-label="Settings">⚙️</button><button id="pause-btn" aria-label="Pause the game">⏸</button></div><div class="mst" id="mst"></div></div>
-  <button id="acct-open" aria-label="Account"><span class="ic">👤</span><span class="lb"> Account</span></button><button id="lb-open" aria-label="Leaderboards"><span class="ic">🏆</span><span class="lb"> Leaderboards</span></button><button id="stats-open" aria-label="Stats"><span class="ic">📊</span><span class="lb"> Stats</span></button><button id="fr-open" aria-label="Friends"><span class="ic">👥</span><span class="lb"> Friends</span><i class="frbadge" id="frbadge" hidden></i></button>
-  <div class="more" id="more"><button id="more-btn" aria-label="More" aria-expanded="false" aria-haspopup="true">⋯</button><div class="morelist" id="morelist"><button id="theme" aria-label="Toggle dark or light mode">🌙</button><button id="trb">Trailer</button><button id="crd">Credits</button><button id="sug-open">💡 Suggestions</button></div></div>
- </div>
-</header>
-<div class="modal" id="setm"><div class="box setb"><div class="vmh"><h2>⚙️ Settings</h2><button id="vmx" aria-label="Close">✕</button></div>
- <div class="setsec"><b>🔊 Sound</b><div id="vmenu">
-  <label>Master <input id="vm" type="range" min="0" max="100"><output id="vmo"></output></label>
-  <label>Background music <input id="vol" type="range" min="0" max="100"><output id="volo"></output></label>
-  <label>Reels and videos <input id="vr" type="range" min="0" max="100"><output id="vro"></output></label>
-  <label>Random clips <input id="vs" type="range" min="0" max="100"><output id="vso"></output></label>
-  <div class="vmn" id="vmn">♪ nothing playing</div><button id="vmm">Mute music</button></div></div>
- <div class="setsec"><b>🎮 Game</b>
-  <label class="chk"><input type="checkbox" id="set-pause"> Pause the game when I switch tabs or windows</label>
-  <label class="chk"><input type="checkbox" id="set-cc"> Show subtitles on the reels</label></div>
- <div class="setsec"><b>🌙 Lurk Mode</b>
-  <p class="small">Puts the call on hold: your connection stability stays where it is, the call clock stands still, and no events, bosses, bagels or minigames show up.</p>
-  <p class="small"><b>You earn a quarter of your normal income</b>, from your callers and your clicks, as long as you are around: it pauses after 10 minutes with no tap, click or key press, so it can’t be left on overnight. You can still spend it on upgrades, but the time doesn’t count as play time or toward “Hands Off”.</p>
-  <p class="small">You can’t turn it on during an event, a boss, a minigame or a winter freeze.</p>
-  <button class="big" id="set-lurk">Turn on Lurk Mode</button></div>
-</div></div>
-<div class="modal" id="pzm"><div class="box"><div style="font-size:42px">⏸</div><h2>Paused</h2><p>The call is on hold. Nothing is draining and nothing is happening.</p><button class="big" id="pz-go">▶ Resume</button></div></div>
-<div class="ev" id="ev" hidden></div>
-<main class="grid">
- <aside class="callcol"><div class="card cmain" id="cmain">
-  <div class="av" id="av">0</div>
-  <div class="clock" id="clock">0d 0h 0m 0s</div>
-  <div class="small" id="sub2"></div>
-  <div id="stabbar"><div class="bar"><i id="stab"></i></div></div><div class="small"><span data-tip="stab">Connection stability ⓘ</span></div><div class="afk" id="afk"></div><div id="buffs" hidden></div>
-  <button class="hey" id="hey">Hey, look!</button>
-  <div class="botb" id="botb" hidden>🤖 Autoclicker detected: clicks now cost commitment</div>
-  </div>
-  <div class="card cx"><div class="tiles" id="tiles"></div>
-  <div class="nar"><div class="e" id="ne">🐢</div><p id="nt">Welcome in, everyone, for the first time ever. Let’s have a chat.</p></div></div>
- </aside>
- <section class="right">
-  <div class="card"><div class="ug" id="upg"></div><div class="small" id="upi" data-tip="upgrades">Hover or tap an upgrade to see what it does.</div></div>
-  <div class="card">
-   <nav class="tabs" id="tabs">
-    <button class="on" data-t="shop" data-tip="callers">Callers</button><button data-t="leg" data-tip="legacy">Legacy <small id="legp"></small></button><button data-t="val" data-tip="val">Val’s RNGdle</button><button data-t="ach" data-tip="ach">Achievements <span id="achc"></span></button><button data-t="reels" data-tip="reels">Reels</button><button data-t="arc" data-tip="arc">🕹️ Arcade</button>
-   </nav>
-   <div class="pane" id="p-shop"><div class="bq" id="bq"><span>Buy</span><button data-q="1">×1</button><button data-q="10">×10</button><button data-q="100">×100</button></div><div id="shop"></div></div>
-   <div class="pane" id="p-leg" hidden><p class="small" id="legt"></p><button class="big" id="tree-open" data-tip="tree">Open the Legacy web</button> <button id="pre">New call at midnight</button></div>
-   <div class="pane" id="p-val" hidden><div id="rngp"></div></div>
-   <div class="pane" id="p-ach" hidden><div class="small" id="achn"></div><div class="achbar"><label class="achsort small">Order: <select id="achs"><option value="cat">By category</option><option value="common">Most common first</option><option value="rare">Rarest first</option></select></label><label class="achsort small" style="margin-left:12px"><input type="checkbox" id="achh"> Hide the ones I have</label></div><button class="big" id="achp-open" style="margin-top:10px;display:block;width:100%;max-width:340px">📈 Open progress</button><div class="ach" id="ach"></div></div>
-   <div class="pane" id="p-arc" hidden><div id="arcb"></div></div>
-   <div class="pane" id="p-reels" hidden><div id="stl" class="small"></div></div>
-  </div>
- </section>
-</main>
-<footer>Disclaimer: misinformation may be spread in this game.</footer>
+<script>
+/* Runs before anything is drawn.
+   1) Logging in with Discord or Google always comes back to this page (the server's SITE_URL). Send the result on to the game that asked for it.
+   2) Keep the Call Alive used to live at this address. A tab that was already open reloads itself when an update comes out:
+      send it straight back to the clicker instead of surprising the player with the hub. */
+(function fwd() {
+  addEventListener("hashchange", function () { if (/[#&](token|error|linked)=/.test(location.hash)) location.reload(); });
+  var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var h = location.hash;
+  if (/[#&](token|error|linked)=/.test(h)) {
+    var ret = null; try { ret = JSON.parse(get("bac-ret") || "null"); } catch (e) {}
+    var page = ret && ret.p && Date.now() - ret.t < 15 * 60 * 1000 && /^[a-z]+\.html$/.test(ret.p) ? ret.p : "call.html";
+    try { localStorage.removeItem("bac-ret"); } catch (e) {}
+    if (page !== "hub.html" && page !== "index.html") { location.replace(page + h); return; }
+  }
+  var nav = null; try { nav = performance.getEntriesByType("navigation")[0]; } catch (e) {}
+  var hasSave = false; try { for (var i = 0; i < localStorage.length; i++) if (/^bac-save-v/.test(localStorage.key(i))) hasSave = true; } catch (e) {}
+  if (nav && nav.type === "reload" && !get("bac-hub-seen") && hasSave) { try { sessionStorage.setItem("bac-skip-intro", "1"); } catch (e) {} location.replace("call.html"); return; }
+  try { localStorage.setItem("bac-hub-seen", "1"); } catch (e) {}
+})();
+</script>
+<style>
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/comicbd.ttf) format("truetype"),url(fonts/ComicRelief-Bold.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/Nunito-800.woff2) format("woff2")}
+:root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--g1:#000;--g2:#3533CD;--gt:#D9FFFF;--cs:"Comic Sans MS","Comic Relief",cursive}
+*{box-sizing:border-box}html,body{margin:0}body{background:radial-gradient(circle at 50% -10%,#2a2f5a,var(--bg) 55%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;font-weight:600;min-height:100vh}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px calc(30px + env(safe-area-inset-bottom,0px))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);font-family:var(--cs);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 18px #0008}
+h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}header .sub{color:var(--muted);font-size:14px}.sp{flex:1}
+.acct{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:4px 12px 4px 4px;font-size:13px}.acct img{width:28px;height:28px;border-radius:50%;object-fit:cover;background:#444}[hidden]{display:none!important}
+.games{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:22px}@media(min-width:760px){.games{grid-template-columns:1fr 1fr}}
+.game{position:relative;background:var(--card);border-radius:22px;padding:18px;box-shadow:0 10px 30px #0007;display:flex;flex-direction:column;gap:10px;overflow:hidden;text-decoration:none;color:inherit;transition:transform .15s}
+.game:hover{transform:translateY(-3px)}.game:active{transform:scale(.98)}
+.art{height:150px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:10px;position:relative;overflow:hidden}
+.a1{background:linear-gradient(90deg,#000,#3533CD)}.a2{background:radial-gradient(circle at 50% 40%,#2f3560,#171925)}
+.art .big{font-family:var(--cs);font-size:clamp(30px,5vw,44px);line-height:1.02;color:var(--gt);text-shadow:0 4px 0 #0008;text-align:center}.art .pt{width:54px;height:54px;border-radius:50%;overflow:hidden;border:3px solid #fff3;background:#444;flex:none}.art .pt img{width:100%;height:100%;object-fit:cover}
+/* BACopoly's title runs through all four of the call-day gradients (Day 0, 100, 200, 300) */
+.a2 .big{background:linear-gradient(90deg,#8f8dff,#d9ffff,#b56fdc,#ff5a3c,#ffbd59,#e077ff,#fae46c,#60ffec,#8f8dff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:allday 14s linear infinite}
+@keyframes allday{from{background-position:0% 50%}to{background-position:150% 50%}}@media(prefers-reduced-motion:reduce){.a2 .big{animation:none}}
+.dice{font-size:34px;filter:drop-shadow(0 4px 0 #0008)}
+.game h2{font-family:var(--cs);margin:0;font-size:24px}.game p{margin:0;color:var(--muted);line-height:1.4}
+.play{align-self:flex-start;font:inherit;font-weight:800;font-size:17px;border:0;border-radius:14px;padding:12px 20px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);cursor:pointer;margin-top:auto}
+.tag{position:absolute;top:14px;right:14px;background:#ff5d73;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;z-index:2}.tag.new{background:#ffc857;color:#222}.tag.upd{background:#3ddc97;color:#06281a}
+.note{color:var(--muted);font-size:12px;text-align:center;margin-top:22px;line-height:1.5}.note a{color:#9ec3ff}
+</style></head><body><div class="wrap">
+<header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span></header>
+<div class="games">
+ <a class="game" href="call.html" id="g1"><span class="tag upd" id="t1" hidden>Updated</span><div class="art a1"><span class="pt"><img src="img/callers/mortimer.png" alt=""></span><span class="big">Keep the Call Alive</span></div>
+  <h2>📞 Keep the Call Alive</h2><p>The idle clicker. Keep the Discord call going as long as you can: hire callers, buy upgrades, beat minigames, vote for a mayor and collect BAC cards.</p><span class="play" id="p1">Play</span></a>
+ <a class="game" href="bacopoly.html" id="g2"><span class="tag new" id="t2">NEW</span><div class="art a2"><span class="pt"><img src="img/callers/brandon.png" alt=""></span><span class="big">BACopoly</span><span class="dice">🎲</span></div>
+  <h2>🎲 BACopoly</h2><p>The BAC board game. Buy BAC’s best moments and inside jokes, upgrade them and bankrupt your friends. Play against bots, or online with friends.</p><span class="play" id="p2">Play</span></a>
 </div>
-<div class="tree" id="tree"><div class="th"><h2>Legacy</h2><span id="tleg"></span><button id="trefund">↺ Refund all</button><button id="tclose">✕ Close</button></div><div class="tweb" id="tweb"><svg id="tsvg" xmlns="http://www.w3.org/2000/svg"><g id="tg"></g></svg><div class="tzoom"><button id="tzin" aria-label="Zoom in">＋</button><button id="tzout" aria-label="Zoom out">－</button><button id="tzfit" aria-label="Fit to screen">⌖</button></div><div class="thint">Drag to move · pinch or scroll to zoom</div></div><div id="tinfo">Tap a node to read what it does.</div></div>
-<div class="tree" id="stats"><div class="th"><h2>Stats</h2><nav class="tabs" id="stabs" style="margin:0"><button class="on" data-s="stats">Stats</button><button data-s="progress">Progress</button><button data-s="real">Real call</button></nav><button id="sclose">✕ Close</button></div><div class="tb" id="sbody"></div></div>
-<div class="tree" id="achp"><div class="th"><h2>Achievement progress</h2><label class="small" style="margin-left:auto;margin-right:10px"><input type="checkbox" id="aph"> Hide completed</label><button id="apclose">✕ Close</button></div><div class="tb" id="apbody"></div></div>
-<div class="tree" id="acct"><div class="th"><h2>Account</h2><button id="aclose">✕ Close</button></div><div class="tb" id="abody"></div></div>
-<div class="tree" id="lbd"><div class="th"><h2>Leaderboards</h2><button id="lclose">✕ Close</button></div><div class="tb" id="lbody"></div></div>
-<div class="modal" id="amodal"><div class="box" id="abox" style="max-width:440px"></div></div>
-<div class="toast" id="toast"></div>
-<div class="modal" id="modal"><div class="box"><div style="font-size:54px" id="mE"></div><h2 id="mH"></h2><p id="mP"></p><button class="big" id="mB">OK</button></div></div>
-<script src="js/config.js"></script>
-<script src="js/botcheck.js"></script>
-<script src="js/migrate.js"></script>
-<script src="js/game.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/story.js"></script>
-<script src="js/charts.js"></script>
-<script src="js/mg.js"></script>
-<script src="js/mgames1.js"></script>
-<script src="js/mgames2.js"></script>
-<script src="js/mgames3.js"></script>
-<script src="js/interrupt.js"></script>
-<script src="js/savecmp.js"></script>
-<script src="js/account.js"></script>
-<script src="js/suggest.js"></script>
-<script src="js/settings.js"></script>
-<script src="js/changelog.js"></script>
-<script src="js/notices.js"></script>
-<script src="js/daily.js"></script>
-<script src="js/mayor.js"></script>
-<script src="js/cards.js"></script>
-<script src="js/fgames.js"></script>
-<script src="js/friends.js"></script>
-<script src="js/windows.js"></script>
-<script src="js/milestone.js"></script>
-<script src="js/main.js"></script>
+<p class="note">One BAC account works in both games, and so does your friends list. The games are separate otherwise: progress and rewards don’t carry over between them.<br>Fan-made for the BAC community · <a href="privacy.html">Privacy</a></p>
+</div>
+<script>
+(function () {
+  var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var API = "https://bac-api.stumberrr.workers.dev", tok = get("bac-token");
+  var played1 = false, played2 = !!(get("bacopoly-solo") || get("bacopoly-local")), turnTag = false;
+  try { for (var i = 0; i < localStorage.length; i++) if (/^bac-save-v/.test(localStorage.key(i))) { played1 = true; document.getElementById("p1").textContent = "Continue"; } } catch (e) {}
+  if (played2) { document.getElementById("t2").hidden = true; if (get("bacopoly-solo")) document.getElementById("p2").textContent = "Continue"; }
+  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js). Only the newest entry's number is read here,
+  // and compared with what that game's What's new window remembers you reading.
+  function newsTag(file, key, played, tagId) {
+    if (!played || !window.fetch) return;
+    fetch(file, { cache: "no-cache" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) {
+      var m = /\{\s*n\s*:\s*(\d+)/.exec(t), seen = +get(key) || 0, el = document.getElementById(tagId);
+      if (!m || !el || +m[1] <= seen || (tagId === "t2" && turnTag)) return;
+      el.className = "tag upd"; el.textContent = "Updated"; el.hidden = false;
+    }).catch(function () {});
+  }
+  newsTag("js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
+  newsTag("poly/changelog.js", "bacopoly-seen-news", played2, "t2");
+  if (!tok) return;
+  var h = { Authorization: "Bearer " + tok };
+  fetch(API + "/poly/home", { headers: h }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j) return;
+    var a = document.getElementById("acct"); a.hidden = false;
+    a.innerHTML = (j.me.avatar ? '<img src="' + esc(j.me.avatar) + '" alt="" onerror="this.remove()">' : "") + "Logged in as <b>" + esc(j.me.name) + "</b>";
+    var n = j.games.filter(function (g) { return g.turn; }).length + j.invites.length, t = document.getElementById("t2");
+    if (n) { turnTag = true; t.hidden = false; t.className = "tag"; t.textContent = n === 1 ? "Your move!" : n + " waiting"; }
+  }).catch(function () {});
+})();
+</script>
 </body></html>

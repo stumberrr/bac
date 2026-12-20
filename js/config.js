@@ -6,9 +6,13 @@
    Open it in any text editor (Notepad works). Keep the punctuation exactly
    as it is: quotes "like this", commas between items, brackets matched.
 
-   File load order (see index.html):  config.js > game.js > ui.js > audio.js
+   File load order (see call.html):   config.js > game.js > ui.js > audio.js
                                       > story.js > account.js > main.js
    ========================================================================== */
+
+/* Timrek's picture: TIMF is his face on a sunny badge (img/timrek-head.png, colors in css/style.css .timf), for anywhere an emoji would go.
+   His full body (img/timrek.png, no background) shows in the boss fight banner. Shared with BACopoly. */
+const TIMF = '<i class="timf" role="img" aria-label="Timrek"></i>';
 
 /* ---------- 1. VERSION / WIPING SAVES ----------------------------------
    To WIPE EVERYONE'S DATA after a balance change, add 1 to DATA_VERSION.
@@ -125,7 +129,7 @@ const AUTO_UP_NAMES  = ["Rookie","Regular","Veteran","Master","Legend"];  // use
 /* ---------- 7. RANDOM EVENTS (the banners that pop up) ---------------- */
 const EVENTS = [
  {id:"crash",bad:1,t:"💻 Val’s PC crashed!",d:"Restart it before the call drops.",b:"Restart PC"},
- {id:"tim",bad:1,t:"🎩 Timrek the Terrible is reading the terms of service",d:"He wants to host. Distract him with a business card.",b:"Hand over a business card"},
+ {id:"tim",bad:1,t:TIMF+" Timrek the Terrible is reading the terms of service",d:"He wants to host. Distract him with a business card.",b:"Hand over a business card"},
  {id:"spoon",t:"🥄 Sponsor: Utensils Minus",d:"The handleless spoon! Not for soup. Batteries sold separately.",b:"Buy a handleless spoon"},
  {id:"octo",t:"🐙 BrandonMP611’s aquatic fact",d:"Octopi start with zero hearts and grow all three.",b:"Learn something"},
  {id:"rng",t:"🎲 Val’s RNGdle roll",d:"A bonus roll is ready!",b:"Roll the dice"},

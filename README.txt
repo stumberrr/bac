@@ -1,3 +1,10 @@
+BAC GAMES
+=========
+index.html      the game hub (the front page): pick a game
+call.html       Keep the Call Alive, the idle clicker (this used to be index.html)
+bacopoly.html   BACopoly, the board game (its own files are in poly/; it shares the music/, media/, audio/, img/ and fonts/ folders)
+The two games share the account, the friends list and the server, and nothing else: no rewards carry over.
+
 BAC: Keep the Call Alive
 ========================
 PUTTING IT ONLINE (free hosting, Discord login, leaderboards): read SETUP.md
@@ -20,7 +27,27 @@ EDITING THE GAME (no coding experience needed for most things)
   js/main.js     start-up
   css/style.css  colors, sizes and layout
 
+BACOPOLY (poly/ folder)
+  poly/engine.js  the rules: the board (PROPS = the 22 properties with their card text and 5 upgrades, SQ = what is on each square),
+                  the cards (CARDS: RNGdle and Call Milestones), the house rules (DEFAULTS) and the bots.
+                  server/src/polyengine.js MUST stay identical to it (copy the file over after you edit it, then deploy the server).
+  poly/sq/        the picture for each square (square PNG, shown in a circle). Replace one with your own picture of the same name any time.
+  img/timrek.png, img/timrek-head.png   Timrek the Terrible (full body, and his face for the round badges). Both games use them.
+  poly/audio.js   music (from music/), sound effects, voice lines (VOX, files in poly/sfx/vo-*.mp3), clips from the BAC videos (CLIPS)
+  poly/changelog.js  BACopoly's own What's new notes (Keep the Call Alive's are in js/changelog.js)
+  poly/menu.js    menus, setting up games and house rules, online lobbies, leaderboards, how to play, What's new
+  poly/game.js    the game screen;  poly/ui.js the board drawing, the colors (STAGES) and the words for every event;  poly/net.js talking to the server
+  poly/poly.css   the look
+  server/src/poly.js  the online side: lobbies, codes, invites, turns, timers, bots, quick chat, leaderboards
+
+UPDATE NOTES (one list per game)
+  * Keep the Call Alive: js/changelog.js.   BACopoly: poly/changelog.js.   A new game gets its own file the same way.
+  * Add a new entry at the TOP with the next number. Never renumber an entry that is already live.
+  * Players who haven't read the newest entry get a badge in that game, and an "Updated" tag on its card on the hub (index.html).
+
 COMMON EDITS
+  * BACopoly: rename a property or change its card text/upgrades: poly/engine.js, PROPS. Then copy poly/engine.js to server/src/polyengine.js and deploy the server.
+  * BACopoly: add a card: poly/engine.js, CARDS. Add it at the END of its deck (games in progress remember cards by number).
   * Change a caller's description:   config.js, find the caller in CALLERS, edit desc:"..."
   * Add a caller:                    add a line to CALLERS, add numbers to COSTS and CPS, add img/callers/<img>.png.
                                      A caller's tier (price) is its position in the list: move the line to move the tier.

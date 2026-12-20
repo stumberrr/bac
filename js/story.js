@@ -89,17 +89,17 @@ function showEv(){ const e = ev.e; $("ev").hidden = false;
 /* ---------- Challenges: boss fights ("mash") ----------
    startBoss({name, icon, hp, time, main, clip, onWin, onLose}) shows a banner and
    every Hey, look! click removes 1 hp. main:1 plays the boss music.                */
-function startBoss(o){ boss = {name:o.name,icon:o.icon,hp:o.hp,max:o.hp,t:o.time,t0:o.time,main:!!o.main,onWin:o.onWin,onLose:o.onLose}; ev = null; $("ev").hidden = false; showBoss();
+function startBoss(o){ boss = {name:o.name,icon:o.icon,art:o.art,hp:o.hp,max:o.hp,t:o.time,t0:o.time,main:!!o.main,onWin:o.onWin,onLose:o.onLose}; ev = null; $("ev").hidden = false; showBoss();
   if (o.clip) Fx.clip(o.clip[0],o.clip[1],o.clip[2],{loop:1,mute:1}); }
-function showBoss(){ $("ev").innerHTML = `<div class="evb bad"><div><b>${boss.icon} ${boss.name}</b><p>Mash “Hey, look!” — ${boss.hp} to go · ${Math.ceil(boss.t)}s left</p></div><div class="t"><i style="width:${boss.hp/boss.max*100}%"></i></div></div>`; }
+function showBoss(){ $("ev").innerHTML = `<div class="evb bad">${boss.art ? `<i class="evart ${boss.art}"></i>` : ""}<div><b>${boss.art ? "" : boss.icon + " "}${boss.name}</b><p>Mash “Hey, look!” — ${boss.hp} to go · ${Math.ceil(boss.t)}s left</p></div><div class="t"><i style="width:${boss.hp/boss.max*100}%"></i></div></div>`; }
 /* Quick Draw = 7+ clicks a second on average. (The fight gets longer with every win, so "a quarter of the time left" would get harder and harder.) */
 function winBoss(){ const o = boss; if (o.main && o.t0 > o.t && o.max/(o.t0-o.t) >= 7) S.qd = 1; boss = null; $("ev").hidden = true; Fx.hide(); o.onWin(); }
 function loseBoss(){ const o = boss; boss = null; $("ev").hidden = true; Fx.hide(); o.onLose(); }
 function startTimrek(){                                  // the recurring Timrek the Terrible fight
   const hp = Math.min(BOSS_HP_MAX, Math.round((BOSS_BASE_HP + BOSS_HP_PER_WIN*S.bossW) * Math.max(.3, 1+fx("bhp"))));
-  startBoss({name:"Timrek the Terrible is taking the host chair!",icon:"🎩",hp,time:BOSS_TIME+fx("bt"),main:1,clip:[3,379,422],
+  startBoss({name:"Timrek the Terrible is taking the host chair!",icon:TIMF,art:"tim",hp,time:BOSS_TIME+fx("bt"),main:1,clip:[3,379,422],
     onWin(){ S.bossW++; S.nbd = S.best/DAY + BOSS_REPEAT_DAYS; const g = cps()*1800*(1+fx("brw")); pay(g); say("The chair is safe! Income +2% permanently, +"+nf(g)+" commitment.","🐢"); toast("Timrek the Terrible defeated!"); Aud.bonus("cheer",15); save(); },
-    onLose(){ bossCd = 45; addStab(-35); S.commit *= .85; S.nbd = S.best/DAY + 3; say("Timrek slid into the host chair… for now. He’ll be back.","🎩"); } });
+    onLose(){ bossCd = 45; addStab(-35); S.commit *= .85; S.nbd = S.best/DAY + 3; say("Timrek slid into the host chair… for now. He’ll be back.",TIMF); } });
 }
 
 /* ---------- Mini story events (config.js: STORY_EVENTS) ---------- */

@@ -165,7 +165,7 @@ L("Legacy","np","New calls started","🌙",()=>S.resets,nf,[1,5,25].map(n=>({id:
 L("Story","reels","Reels unlocked","🎬",()=>S.st-1,nf,[10,25,50,SEG.length].map(n=>({id:"v"+n,n,name:n+" reels",d:`Unlock ${n} video reels by lasting longer on the call.`})));
 [1,2,3].forEach(n=>A("Story","done"+n,"Finished BAC "+n,`Unlock every reel of BAC ${n}.`,()=>S.done.includes(n)));
 L("Story","ev","Story events won","🎭",evCount,v=>v+"/"+STORY_EVENTS.length,[1,4,STORY_EVENTS.length].map(n=>({id:"ev"+n,n,name:n+" story events",d:`Win ${n} mini story event${n>1?"s":""}${n===STORY_EVENTS.length?" (all of them)":""}.`})));
-L("Bosses","boss","Timrek defeated","🎩",()=>S.bossW,nf,[[1],[3],[7],[15],[30,NW]].map(([n,o])=>({id:"w"+n,n,o,name:"Timrek defeated ×"+n,d:`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`})));
+L("Bosses","boss","Timrek defeated",TIMF,()=>S.bossW,nf,[[1],[3],[7],[15],[30,NW]].map(([n,o])=>({id:"w"+n,n,o,name:"Timrek defeated ×"+n,d:`Beat Timrek the Terrible in ${n} boss fight${n>1?"s":""} by mashing Hey, look!`})));
 L("Bagels","gold","Golden bagels clicked","🥯",()=>S.gold,nf,[[1],[7],[27],[77],[277],[777,NW]].map(([n,o])=>({id:"g"+n,n,o,name:n+" golden bagels",d:`Click ${n} golden bagel${n>1?"s":""}.`})));
 L("Bagels","wrath","Counterfeit bagels clicked","🙃",()=>S.wr,nf,[[1,"Fooled Once"],[10,"Fooled Ten Times"],[25,"Counterfeit Collector"]].map(([n,nm])=>({id:"wr"+n,n,o:NW,name:nm,d:`Click ${n} counterfeit bagel${n>1?"s":""} (the ones that look slightly off).`})));
 A("Bagels","bl1","Blessed Counterfeit","Click a counterfeit bagel that turns out to be secretly blessed.",()=>S.blessed>=1);
@@ -296,7 +296,7 @@ function spawnEv(){ const e = EVENTS[Math.random()*EVENTS.length|0]; ev = {id:e.
 function resolveEv(ok){
   const e = ev.e; ev = null; $("ev").hidden = true; Fx.hide(); if (ok) act();
   if (e.id==="crash") { if (ok) say("Val: I’m back. My PC crashed.","🎮"); else { addStab(-30); say("Val’s PC stayed crashed.","💥"); } }
-  if (e.id==="tim")   { if (ok) say("Timrek: Oh, that is just so funny.","🎩"); else { addStab(-20); S.commit *= .9; say("Timrek: I’ll be taking the position of BAC’s new host.","🎩"); } }
+  if (e.id==="tim")   { if (ok) say("Timrek: Oh, that is just so funny.",TIMF); else { addStab(-20); S.commit *= .9; say("Timrek: I’ll be taking the position of BAC’s new host.",TIMF); } }
   if (e.id==="spoon" && ok) { buffs.sp = Date.now()+15000; say("Warning: do not use if glowing. Income x3!","🥄"); }
   if (e.id==="octo" && ok)  { const g = cps()*90+60; pay(g); say("Octopi grow all three hearts. +"+nf(g)+" commitment.","🐙"); }
   if (e.id==="inc" && ok)   { const g = cps()*120+100; pay(g); Fx.sfx(2,56,62); say("Never too incredible. +"+nf(g)+" commitment.","📣"); }

@@ -8,6 +8,7 @@
 
 import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
+import { POLY_SCHEMA, polyRoute, polyBoard } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -113,6 +114,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
+      ...POLY_SCHEMA.map(q => env.DB.prepare(q)),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
       env.DB.prepare("UPDATE users SET discord_id = id, discord_display = name, discord_avatar = avatar WHERE discord_id IS NULL"),
@@ -1472,6 +1474,9 @@ async function gameMove(req, env, url, user, action) {
   return json(req, env, { ok: true, game: await out(cur) });
 }
 
+/* ---------- BACopoly (server/src/poly.js) borrows these helpers ---------- */
+const polyHelpers = () => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit });
+
 /* ---------- router ---------- */
 export default {
   async fetch(req, env, ctx) {
@@ -1499,8 +1504,10 @@ export default {
       const pm = /^\/profile\/(\d+)$/.exec(path);
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
+      if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers());
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
+      if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers()); if (r) return r; }
 
       if (path === "/notices" && m === "GET") return noticesGet(req, env, url, user);
       if (path === "/notices/seen" && m === "POST") return noticesSeen(req, env, user);

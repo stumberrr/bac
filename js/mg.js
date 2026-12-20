@@ -15,7 +15,7 @@ const reelOf = g => STORY.findIndex(s=>s.t===g.after);
 const medalOf = (g,sc) => g.tiers.filter(t=>sc>=t).length-1;
 let mgAcc = 0;
 const mgImgs = {};
-function mgImg(ci){ if (!mgImgs[ci]) { const im = new Image(); im.src = "img/callers/"+CALLERS[ci].img+".png"; mgImgs[ci] = im; } return mgImgs[ci]; }
+function mgImg(ci){ if (!mgImgs[ci]) { const im = new Image(); im.src = ci === "tim" ? "img/timrek-head.png" : "img/callers/"+CALLERS[ci].img+".png"; mgImgs[ci] = im; } return mgImgs[ci]; }
 
 /* ---------- 1. Offering games in the story (once each, never forced) ---------- */
 function mgQueue(dt){                                    // every few seconds: has the call reached a reel that has a game?
@@ -57,6 +57,9 @@ function mgMake(g, story){
   M.face = (ci,x,y,r,ring) => { const c = mgx, cl = CALLERS[ci], im = mgImg(ci); c.save(); c.beginPath(); c.arc(x,y,r,0,7); c.closePath(); c.fillStyle = cl.color; c.fill();
     if (im.complete && im.naturalWidth) { c.clip(); c.drawImage(im,x-r,y-r,r*2,r*2); } else { c.fillStyle = "#fff"; c.font = "bold "+Math.round(r)+"px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(cl.tag,x,y+1); }
     c.restore(); if (ring) { c.beginPath(); c.arc(x,y,r,0,7); c.lineWidth = 2; c.strokeStyle = ring; c.stroke(); } };
+  M.tim = (x,y,r) => { const c = mgx, im = mgImg("tim"); c.save(); c.beginPath(); c.arc(x,y,r,0,7); c.closePath();   // Timrek's sunny badge (like .timf in css/style.css)
+    const gr = c.createRadialGradient(x,y-r*.36,0,x,y,r*1.15); gr.addColorStop(0,"#ffe88c"); gr.addColorStop(.58,"#ffaa46"); gr.addColorStop(1,"#eb5f19"); c.fillStyle = gr; c.fill();
+    if (im.complete && im.naturalWidth) { c.clip(); c.drawImage(im,x-r,y-r,r*2,r*2); } c.restore(); c.beginPath(); c.arc(x,y,r,0,7); c.lineWidth = 2.5; c.strokeStyle = "#ff2b4a"; c.stroke(); };
   M.txt = (s,x,y,size,col,al,w) => { const c = mgx; c.font = (w||"800")+" "+size+"px Nunito,system-ui,sans-serif"; c.fillStyle = col||"#fff"; c.textAlign = al||"center"; c.textBaseline = "middle"; c.fillText(s,x,y); };
   M.rect = (x,y,w,h,col,r) => { const c = mgx; c.fillStyle = col; if (r && c.roundRect) { c.beginPath(); c.roundRect(x,y,w,h,r); c.fill(); } else c.fillRect(x,y,w,h); };
   M.circ = (x,y,r,col) => { const c = mgx; c.beginPath(); c.arc(x,y,r,0,7); c.fillStyle = col; c.fill(); };

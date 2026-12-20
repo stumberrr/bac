@@ -1,0 +1,363 @@
+/* ==========================================================================
+   poly/menu.js  |  BACopoly: the menu, solo setup, online (login, create, join, lobby), leaderboards, help, settings
+   ========================================================================== */
+const Screens = (() => {
+  const SCR = ["menu", "solo", "online", "lobby", "board", "help", "game"];
+  let tok_seat = -1, cur = "", home = null, homeAt = 0, lobby = null, lobbyOn = false, lobbyCtl = null, lbKind = "wins", pwMode = "", providers = null;
+  const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const J = (t, d) => { try { return JSON.parse(t) ?? d; } catch (e) { return d; } };
+  function show(name) {
+    SCR.forEach(s => { const el = $("scr-" + s); if (el) el.classList.toggle("on", s === name); });
+    if (name !== "lobby") lobbyStop();
+    cur = name; window.scrollTo(0, 0);
+    if (name !== "game") { Theme.set(0); Music.scene(name === "board" ? "board" : name === "help" ? "help" : "menu"); }
+  }
+  const head = (title, sub, back) => `<header class="top"><a class="logo" href="index.html" title="All BAC games">BAC</a><div><h1>${title}</h1><div class="sub">${sub || ""}</div></div><span class="sp"></span>${back ? `<button data-m="${back}">← Back</button>` : ""}<button data-m="settings" aria-label="Settings">⚙️</button></header>`;
+
+  /* ---------- the main menu ---------- */
+  function menu() {
+    show("menu");
+    const save = J(LS.get("bacopoly-solo"), null), loc = J(LS.get("bacopoly-local"), {}), logged = !!Net.token();
+    const turns = home ? home.games.filter(g => g.turn).length : 0, inv = home ? home.invites.length : 0;
+    $("scr-menu").innerHTML = `<div class="wrap">${head("BACopoly", "The BAC board game")}
+      <div class="hero"><div class="t">BACopoly</div><p>Buy BAC’s best moments and inside jokes. Upgrade them. Bankrupt your friends.</p></div>
+      <div class="menu">
+        ${save && save.st && save.st.ph !== "over" ? `<button class="pri" data-m="continue"><i>▶</i><span>Continue your game<small>Round ${save.st.round}${save.st.set.rounds ? " of " + save.st.set.rounds : ""} · you have ${money(save.st.pl[save.me].cash)} · against ${save.st.pl.length - 1} bot${save.st.pl.length > 2 ? "s" : ""}</small></span></button>` : ""}
+        <button class="${save ? "" : "pri"}" data-m="solo"><i>🤖</i><span>Play vs bots<small>You and up to 5 bots. No login needed.</small></span></button>
+        <button data-m="online"><i>🌐</i><span>Play online${turns || inv ? ` <span class="badge" style="position:static;display:inline-block">${turns + inv}</span>` : ""}<small>${logged ? (turns ? `It’s your turn in ${turns} game${turns > 1 ? "s" : ""}. ` : "") + (inv ? inv + " invite" + (inv > 1 ? "s" : "") + " waiting." : "With friends, with bots, or both.") : "With friends, with bots, or both. Uses your BAC account."}</small></span></button>
+        <button data-m="board"><i>🏆</i><span>Leaderboards<small>Wins, rating and the richest finishes from online games</small></span></button>
+        <button data-m="help"><i>❓</i><span>How to play<small>The rules, the house rules and what’s on the board</small></span></button>
+        <button data-m="news"><i>📰</i><span>What’s new${newsUnread() ? ' <span class="badge" style="position:static;display:inline-block">NEW</span>' : ""}<small>BACopoly’s update notes</small></span></button>
+        <a href="index.html" style="text-decoration:none"><button style="width:100%"><i>🏠</i><span>All BAC games<small>Keep the Call Alive is here too</small></span></button></a>
+      </div>
+      <div class="stats"><div class="stat"><b>${loc.games || 0}</b><span>games vs bots</span></div><div class="stat"><b>${loc.wins || 0}</b><span>wins vs bots</span></div>${home ? `<div class="stat"><b>${home.stats.wins}</b><span>online wins</span></div><div class="stat"><b>${home.stats.rating}</b><span>online rating</span></div>` : ""}</div>
+      <p class="small muted" style="text-align:center;margin-top:18px">A fan-made game for the BAC community. It’s separate from Keep the Call Alive: nothing you win in one carries over to the other.</p></div>`;
+    if (logged && Date.now() - homeAt > 15000) loadHome().then(() => { if (cur === "menu") menu(); });
+  }
+  async function loadHome() {
+    if (!Net.token()) { home = null; return null; }
+    const r = await Net.api("/poly/home"); homeAt = Date.now();
+    if (r.ok) home = r.j; else if (r.status === 401) home = null;
+    return home;
+  }
+  setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online") online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
+
+  /* ---------- rules form (solo setup and online games) ---------- */
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "quick", cash: 1500, auction: 1, bagels: 1, jackpot: 0, goDouble: 0, deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, timer: 90 } };
+  let form = null;
+  function rulesHTML(set, online) {
+    const seg = (k, opts) => `<span class="seg">${opts.map(([v, n]) => `<button data-f="${k}" data-v="${v}" class="${String(set[k]) === String(v) ? "on" : ""}">${n}</button>`).join("")}</span>`;
+    const chk = (k, n, sub) => `<div class="opt"><label for="f-${k}">${n}<small>${sub}</small></label><input type="checkbox" id="f-${k}" data-fc="${k}" ${set[k] ? "checked" : ""}></div>`;
+    const changed = HOUSE.some(k => +!!set[k] !== +!!DEF.set[k]);
+    return `<div class="ghead" style="margin-top:0">The game</div>
+      <div class="opt"><label>Game length<small>${{ quick: "15 rounds, then the richest player wins. About 15 to 25 minutes.", std: "30 rounds, then the richest player wins.", classic: "Until everyone else is bankrupt. Can take a long time." }[set.len]}</small></label>${seg("len", [["quick", "Quick"], ["std", "Standard"], ["classic", "Classic"]])}</div>
+      <div class="opt"><label>Starting commitment</label>${seg("cash", [[1000, "₵1,000"], [1500, "₵1,500"], [2000, "₵2,000"], [2500, "₵2,500"]])}</div>
+      <div class="opt"><label>Quick start<small>Deal everyone some random properties at the start</small></label>${seg("deal", [[0, "Off"], [1, "1"], [2, "2"], [3, "3"]])}</div>
+      ${online ? `<div class="opt"><label>Time per move<small>When it runs out, the game makes the move for you</small></label>${seg("timer", [[45, "45 s"], [90, "90 s"], [150, "2½ m"], [300, "5 m"]])}</div>` : ""}
+      <div class="ghead">BAC extras</div>
+      ${chk("timrek", "Timrek the Terrible " + TIMF, "He takes the host chair on someone’s property. Land on him to fight him off")}
+      ${chk("bagels", "Bagels 🥯", "Golden bagels turn up on the board. So do Timrek’s counterfeit ones, and the odd winter bagel…")}
+      <div class="ghead">House rules</div>
+      ${chk("auction", "Sealed-bid auctions", "If someone doesn’t buy a property, everyone bids on it once, in secret. Off: it just stays unsold")}
+      ${chk("jackpot", "BAC jar", "Taxes, card fines and WAC bail go into a jar in the middle. Land on Back And Committed to take it all")}
+      ${chk("goDouble", "Double Welcome In!", "Landing exactly on Welcome In! pays ₵400 instead of ₵200")}
+      ${chk("jailRent", "Collect rent in WAC", "Players stuck in We Are Committed still collect rent. Off: their properties pay nothing until they’re out")}
+      ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
+      ${chk("evenBuild", "Upgrade evenly", "Upgrade (and sell upgrades on) a set evenly, like the classic rules. Off: any order you like")}
+      ${chk("doubles3", "Three doubles = WAC", "Rolling doubles three times in a row drops your call. Off: keep rolling")}
+      ${changed ? '<div class="row end" style="margin-top:6px"><button class="sm ghost" data-m="rulesdef">↩ Back to the normal house rules</button></div>' : ""}`;
+  }
+  const HOUSE = ["auction", "jackpot", "goDouble", "jailRent", "firstLap", "evenBuild", "doubles3", "timrek", "bagels"];
+  function tokHTML(sel, taken) { return `<div class="tokgrid">${CAL.map((c, i) => `<button data-tok="${i}" class="${i === sel ? "on" : ""}" ${taken && taken.includes(i) ? "disabled" : ""} title="${esc(c[0])}">${av(i, "md")}<span>${esc(short(c[0]))}</span></button>`).join("")}</div>`; }
+  function solo() {
+    show("solo");
+    form = J(LS.get("bacopoly-solo-cfg"), null) || JSON.parse(JSON.stringify(DEF));
+    form.set = Object.assign({}, DEF.set, form.set || {});
+    drawSolo();
+  }
+  function drawSolo() {
+    $("scr-solo").innerHTML = `<div class="wrap">${head("Play vs bots", "Set up your game", "menu")}<div class="grid2">
+      <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Play as</h2>${tokHTML(form.tok)}</div>
+      <div class="col"><div class="card"><h2 style="font-size:18px;margin-bottom:8px">Bots</h2>
+        <div class="opt"><label>How many</label><span class="seg">${[1, 2, 3, 4, 5].map(n => `<button data-nb="${n}" class="${form.bots.length === n ? "on" : ""}">${n}</button>`).join("")}</span></div>
+        ${form.bots.map((l, i) => `<div class="opt"><label>Bot ${i + 1}</label><span class="seg">${[1, 2, 3].map(v => `<button data-bl="${i}" data-v="${v}" class="${l === v ? "on" : ""}">${["", "Lurker", "Regular", "Committed"][v]}</button>`).join("")}</span></div>`).join("")}
+        <p class="small muted" style="margin:6px 0 0">Lurkers are easy. Regulars play properly and trade. Committed bots drive a hard bargain.</p></div>
+      <div class="card">${rulesHTML(form.set, false)}</div>
+      <button class="pri big" data-m="solostart">🎲 Start the game</button></div></div></div>`;
+  }
+  function soloStart(cfg) {
+    cfg = cfg || form; LS.set("bacopoly-solo-cfg", JSON.stringify(cfg));
+    const taken = [cfg.tok], pool = CAL.map((c, i) => i).filter(i => i !== cfg.tok);
+    const seats = [{ n: home && home.me ? home.me.name : "You", tok: cfg.tok, bot: 0 }];
+    cfg.bots.forEach(l => { const k = Math.floor(Math.random() * pool.length), t = pool.splice(k, 1)[0]; taken.push(t); seats.push({ n: CAL[t][0], tok: t, bot: l }); });
+    const state = POLY.init(seats, cfg.set);
+    Game.start({ mode: "solo", state, me: 0, cfg, replay: true });
+  }
+
+  /* ---------- online ---------- */
+  async function online() {
+    show("online");
+    const el = $("scr-online");
+    if (!Net.token()) {
+      if (!providers) providers = await Net.providers();
+      el.innerHTML = `<div class="wrap">${head("Play online", "Uses the same account as Keep the Call Alive", "menu")}<div class="card" style="max-width:520px;margin:0 auto">
+        <h2 style="font-size:19px">Log in to play online</h2><p class="muted">One BAC account works in every BAC game. If you’re already logged in to Keep the Call Alive on this device, you’re logged in here too.</p>
+        <div class="col">${providers.discord !== false ? '<button class="pri big" data-m="login" data-p="discord">Log in with Discord</button>' : ""}${providers.google ? '<button class="big" data-m="login" data-p="google">Log in with Google</button>' : ""}
+        <button data-m="pw" data-v="login">Log in with a username and password</button></div>
+        ${pwMode ? `<div class="col" style="margin-top:10px"><input id="pwu" placeholder="Username" autocomplete="username"><input id="pwp" type="password" placeholder="Password" autocomplete="${pwMode === "register" ? "new-password" : "current-password"}"><div class="row"><button class="pri" data-m="pwgo">${pwMode === "register" ? "Create account" : "Log in"}</button><button class="ghost sm" data-m="pw" data-v="${pwMode === "register" ? "login" : "register"}">${pwMode === "register" ? "I already have one" : "Make a new account instead"}</button></div><div class="small bad-t" id="pwmsg"></div></div>` : ""}
+        <p class="small muted" style="margin-top:12px">Playing against bots never needs an account.</p></div></div>`;
+      return;
+    }
+    if (!home) await loadHome();
+    if (!home) { el.innerHTML = `<div class="wrap">${head("Play online", "", "menu")}<div class="card"><p>Can’t reach the BAC server right now. Try again in a minute.</p><button data-m="online">Try again</button></div></div>`; return; }
+    const s = home.stats, act = home.games.filter(g => g.status !== "done"), done = home.games.filter(g => g.status === "done");
+    const gRow = g => `<div class="li"><div class="grow"><b>${g.status === "lobby" ? "🛋️ Lobby" : g.status === "live" ? (g.turn ? "🎲 Your turn!" : "⏳ Playing") : g.win === g.you ? "🏆 You won" : "Finished"} · ${esc(g.code)}</b><small>${g.seats.map(x => esc(x.n) + (x.b ? " 🤖" : "")).join(", ")}${g.status === "live" ? " · round " + Math.min(g.round, g.rounds || 999) + (g.rounds ? "/" + g.rounds : "") : ""}</small></div><button class="sm ${g.turn ? "pri" : ""}" data-m="open" data-id="${g.id}">${g.status === "done" ? "View" : "Open"}</button>${g.status === "done" ? `<button class="sm ghost" data-m="hide" data-id="${g.id}">✕</button>` : ""}</div>`;
+    el.innerHTML = `<div class="wrap">${head("Play online", "Logged in as " + esc(home.me.name), "menu")}<div class="grid2">
+      <div class="col"><div class="card"><h2 style="font-size:18px;margin-bottom:8px">New game</h2><p class="small muted" style="margin-top:0">Make a lobby, add bots if you like, and share the code (or invite friends from your BAC friends list).</p><button class="pri big" data-m="create" style="width:100%">➕ Create a game</button>
+        <div class="row" style="margin-top:10px"><input id="jcode" placeholder="CODE" maxlength="5" style="text-transform:uppercase;letter-spacing:3px;width:120px;font-family:var(--cs);font-size:18px"><button data-m="join">Join with a code</button></div></div>
+        ${home.invites.length ? `<div class="card"><h2 style="font-size:18px;margin-bottom:8px">Invites</h2><div class="list">${home.invites.map(v => `<div class="li"><div class="grow"><b>${esc(v.from)} invited you</b><small>Lobby ${esc(v.code)} · ${v.seats} seated</small></div><button class="sm ok" data-m="accinv" data-id="${v.id}">Join</button><button class="sm ghost" data-m="decinv" data-id="${v.id}">✕</button></div>`).join("")}</div></div>` : ""}
+        <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your online stats</h2><div class="stats" style="justify-content:flex-start;margin:0"><div class="stat"><b>${s.games}</b><span>games</span></div><div class="stat"><b>${s.wins}</b><span>wins</span></div><div class="stat"><b>${s.rating}</b><span>rating</span></div><div class="stat"><b>${money(s.best)}</b><span>richest finish</span></div></div><p class="small muted" style="margin-bottom:0">Games count when at least 2 people play and the game reaches round 8. Leaving a game counts as a loss.</p></div></div>
+      <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Your games</h2><div class="list">${act.length ? act.map(gRow).join("") : '<p class="muted small">No games going. Create one or join with a code.</p>'}${done.length ? '<div class="ghead">Finished recently</div>' + done.map(gRow).join("") : ""}</div>
+        <p class="small muted">Games keep going while you’re away: when your time for a move runs out, the game makes a safe move for you. You can close the page and come back.</p><button class="ghost sm" data-m="logout">Log out on this device</button></div></div></div>`;
+  }
+  function createForm() {
+    form = J(LS.get("bacopoly-online-cfg"), null) || { bots: [], set: Object.assign({}, DEF.set) };
+    form.set = Object.assign({}, DEF.set, form.set || {}); form.bots = form.bots || [];
+    drawCreate();
+  }
+  function drawCreate() {
+    modal(`<h2>➕ New online game</h2><div class="opt"><label>Bots to start with<small>You can add or remove them in the lobby too</small></label><span class="seg">${[0, 1, 2, 3, 4, 5].map(n => `<button data-nb="${n}" class="${form.bots.length === n ? "on" : ""}">${n}</button>`).join("")}</span></div>${rulesHTML(form.set, true)}<div class="row end" style="margin-top:10px"><button data-x="1">Cancel</button><button class="pri" data-m="createGo">Create lobby</button></div>`, { wide: true, kind: "create" });
+  }
+
+  /* ---------- the lobby ---------- */
+  function openGame(g) {
+    if (g.status === "lobby") { lobby = g; show("lobby"); drawLobby(); lobbyPoll(); return; }
+    if (g.state) Game.start({ mode: "online", state: g.state, me: g.you, game: g, replay: g.state.evn < 8 });
+  }
+  function drawLobby() {
+    const g = lobby; if (!g) return;
+    const host = g.host, url = location.origin + location.pathname.replace(/[^/]*$/, "") + "bacopoly.html?join=" + g.code;
+    const set = g.set, rules = rulesList(set, true).join(" · ");
+    $("scr-lobby").innerHTML = `<div class="wrap">${head("Lobby", "Waiting for players", "")}<div class="grid2">
+      <div class="col"><div class="card" style="text-align:center"><div class="small muted">Game code</div><div class="code">${esc(g.code)}</div><div class="row" style="justify-content:center;margin-top:8px"><button class="sm" data-m="copy" data-v="${esc(url)}">📋 Copy invite link</button><button class="sm" data-m="invite">👥 Invite friends</button></div><p class="small muted" style="margin-bottom:0">Friends can type the code in Play online, or open the link.</p></div>
+        <div class="card"><div class="row"><h2 style="font-size:18px;flex:1">Rules</h2>${host ? '<button class="sm" data-m="rules">Change</button>' : ""}</div><p class="small muted" style="margin:6px 0 0">${esc(rules)}</p></div></div>
+      <div class="card"><h2 style="font-size:18px;margin-bottom:8px">Players (${g.seats.length}/6)</h2><div class="list">${g.seats.map((x, i) => `<div class="li">${av(x.tok, "md")}<div class="grow"><b>${esc(x.n)}${x.me ? " (you)" : ""}${i === g.hostSeat ? " 👑" : ""}</b><small>${x.b ? "🤖 " + BOTLV[x.b] : "playing as " + esc(CAL[x.tok][0])}</small></div>
+        ${x.me ? '<button class="sm" data-m="mytok">Change caller</button>' : ""}${host && x.b ? `<select data-lvl="${i}">${[1, 2, 3].map(v => `<option value="${v}" ${x.b === v ? "selected" : ""}>${BOTLV[v]}</option>`).join("")}</select><button class="sm" data-m="bottok" data-i="${i}">🎭</button>` : ""}${host && !x.me ? `<button class="sm ghost" data-m="unseat" data-i="${i}" title="Remove">✕</button>` : ""}</div>`).join("")}</div>
+        <div class="row" style="margin-top:10px">${host && g.seats.length < 6 ? '<button data-m="addbot">🤖 Add a bot</button>' : ""}<span class="sp" style="flex:1"></span><button class="bad sm" data-m="lobbyleave">${host ? "Cancel the game" : "Leave"}</button></div>
+        ${host ? `<button class="pri big" data-m="start" style="width:100%;margin-top:12px" ${g.seats.length < 2 ? "disabled" : ""}>🎲 Start the game</button>` : '<p class="muted small" style="text-align:center;margin-top:12px"><span class="spin"></span> Waiting for the host to start…</p>'}</div></div></div>`;
+  }
+  async function lobbyPoll() {
+    if (lobbyOn) return; lobbyOn = true;
+    while (lobbyOn && lobby && cur === "lobby") {
+      if (document.hidden) { await new Promise(r => setTimeout(r, 1500)); continue; }
+      lobbyCtl = new AbortController();
+      const r = await Net.api(`/poly/wait?id=${lobby.id}&rev=${lobby.rev}&crev=${lobby.crev}&t=14`, undefined, { signal: lobbyCtl.signal });
+      if (!lobbyOn || cur !== "lobby") break;
+      if (r.ok && r.j.game) gotLobby(r.j.game);
+      else if (r.status === 403 || r.status === 404) { toast("You’re no longer in that lobby."); lobbyOn = false; home = null; online(); break; }
+      else if (!r.ok && r.j.error !== "aborted") await new Promise(res => setTimeout(res, 3000));
+    }
+    lobbyOn = false;
+  }
+  function lobbyStop() { lobbyOn = false; if (lobbyCtl) try { lobbyCtl.abort(); } catch (e) {} }
+  function gotLobby(g) {
+    if (g.status === "gone") { toast("The host cancelled that game."); lobby = null; home = null; online(); return; }
+    if (g.you < 0 && !g.seats.some(x => x.me)) { toast("You were removed from that lobby."); lobby = null; home = null; online(); return; }
+    lobby = g;
+    if (g.status === "live") { lobbyStop(); Sfx.play("turn"); openGame(g); return; }
+    if (!$("modal").classList.contains("show") || cur !== "lobby") drawLobby(); else drawLobby();
+  }
+  async function lobbyOp(op, extra) {
+    const r = await Net.api("/poly/lobby", Object.assign({ id: lobby.id, op }, extra || {}));
+    if (op === "leave" && r.ok) { lobby = null; home = null; online(); return r; }
+    if (r.j.game) gotLobby(r.j.game);
+    if (!r.ok) toast(esc(r.j.error || "That didn’t work."));
+    return r;
+  }
+
+  /* ---------- leaderboards ---------- */
+  async function board() {
+    show("board");
+    const el = $("scr-board");
+    const K = { wins: ["Wins", r => r.wins + " win" + (r.wins === 1 ? "" : "s"), r => r.games + " games"], rating: ["Rating", r => r.rating, r => r.games + " games · " + r.wins + " wins"], rich: ["Richest finish", r => money(r.best), r => r.wins + " wins"], rent: ["Biggest rent", r => money(r.rent), r => "in one go"] };
+    el.innerHTML = `<div class="wrap">${head("Leaderboards", "Online games only (at least 2 people, round 8 or later)", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
+    const r = await Net.api("/poly/board?kind=" + lbKind);
+    if (cur !== "board") return;
+    const rows = r.ok ? r.j.rows : null, k = K[lbKind];
+    $("lbl").innerHTML = !rows ? '<p class="muted">Can’t load the leaderboard right now.</p>' : !rows.length ? '<p class="muted">Nobody yet! Play an online game with a friend to be first.</p>' :
+      `<div class="list">${rows.map((x, i) => `<div class="li"><b style="width:26px">${i + 1}</b><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc((x.name || "?")[0])}</span><div class="grow"><b>${esc(x.name)}</b><small>${esc(k[2](x))}</small></div><b>${esc(k[1](x))}</b></div>`).join("")}</div>`;
+  }
+
+  /* ---------- help ---------- */
+  function help(inGame) {
+    const sets = GROUPS.map((g, i) => `<div class="hset"><div class="hsh" style="--gc:${g.col}"><b>${esc(g.title)}</b> <span class="muted small">${esc(g.name.toLowerCase())} · ₵${SQ[POLY.GSQ[i][0]].price}–${SQ[POLY.GSQ[i][POLY.GSQ[i].length - 1]].price}</span></div>${POLY.GSQ[i].map(x => `<div class="hp">${pic(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>`).join("");
+    const html = `<div class="help">
+      <h3>The idea</h3><p>Everyone starts with the same commitment (₵). Roll the dice, go around the board, and buy the properties you land on: BAC’s places, moments and inside jokes. When someone lands on yours, they pay you rent. Last one standing wins, or the richest player when the rounds run out.</p>
+      <h3>Properties and sets</h3><p>There are 22 properties in 8 color sets. Own a whole set and its rent doubles, and you can <b>upgrade</b> it: every property has its own 5 upgrades, and the 5th maxes it out 👑. Rent climbs fast with upgrades. Tap any square to see its card.</p>
+      <h3>BAC videos and the SMPs</h3><div class="hthumbs">${POLY.RR.map(x => thumb(SQ[x], "lg")).join("")}</div><p>The four BAC videos work like a set: the more you own, the more each one charges (₵25, 50, 100, 200). <b>BeagleSMP</b> and <b>StumSMP</b> charge 4× the dice roll, or 10× if you own both.</p>
+      <h3>Cards</h3><p><b>RNGdle</b> 🎲 is pure luck: jump around the board, collect, pay, skip a turn, even summon Timrek. <b>Call Milestones</b> 📅 are big moments from the call: some pay you, some cost you, some move you. Callers you know show up on the cards. A <b>BAC Invite</b> card gets you out of We Are Committed for free: keep it, or trade it.</p>
+      <h3>Call Dropped! and We Are Committed</h3><p>Land on <b>Call Dropped!</b>, draw the wrong card, or roll doubles three times in a row, and you wake up in <b>We Are Committed</b> (WAC, the old group: nobody wants to be there). To get out, roll doubles, pay ₵50, or use a BAC Invite. After 3 tries you pay ₵50 and go. Just visiting? Nothing happens.</p>
+      <h3>Back And Committed</h3><p>The corner where the call lives. Nothing happens here… unless the <b>BAC jar</b> house rule is on: then every tax, card fine and WAC bail goes into a jar, and whoever lands here takes it all.</p>
+      <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to a <b>sealed-bid auction</b>: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
+      <h3>Money trouble</h3><p>Can’t pay? Sell upgrades (half price back) or mortgage properties (half their price; mortgaged properties don’t charge rent). Paying off a mortgage costs 10% extra. If you still can’t pay, you’re bankrupt and out, and whoever you owed gets everything.</p>
+      <h3>Trades</h3><p>Trade properties, commitment and BAC Invite cards with anyone, any time. Swapping to finish your sets is how games are won. (A set with upgrades on it can’t be traded until you sell them.)</p>
+      <h3>Timrek the Terrible ${TIMF}</h3><p><img class="helptim" src="img/timrek.png" alt="Timrek the Terrible">Every so often Timrek takes the host chair on someone’s property. While he sits there, it earns its owner nothing. Land on him and you choose: <b>fight</b> (roll one die; beat his number and you win a reward and he leaves) or <b>agree to his terms</b> (pay ₵50 and move on). Lose the fight and you pay ₵100. He gets tougher every time he’s beaten, and if nobody beats him he gets bored and leaves after a few rounds. Tip: if he’s sitting on a rival’s best property, maybe leave him there.</p>
+      <h3>Bagels 🥯</h3><p>Golden bagels turn up on the board now and then: land on one for ₵100. Red ones are usually Timrek’s counterfeits (−₵75)… but a few are blessed (+₵250). Watch out for the winter bagel ❄️: it freezes you for a turn.</p>
+      <h3>House rules</h3><p>Set them up before a game (they show in the lobby and in the game’s ☰ menu):</p><ul>
+        <li><b>Sealed-bid auctions</b> (on): unbought properties are auctioned. Off: they stay unsold.</li>
+        <li><b>BAC jar</b> (off): taxes, card fines and bail pile up on Back And Committed.</li>
+        <li><b>Double Welcome In!</b> (off): land exactly on Welcome In! for ₵400.</li>
+        <li><b>Collect rent in WAC</b> (on): turn it off and players stuck in WAC collect nothing.</li>
+        <li><b>First lap</b> (off): nobody buys until they’ve passed Welcome In! once.</li>
+        <li><b>Upgrade evenly</b> (on): the classic rule. Off: upgrade a set in any order.</li>
+        <li><b>Three doubles = WAC</b> (on): off, and doubles just keep coming.</li>
+        <li><b>Quick start</b>: everyone is dealt 1 to 3 random properties at the start.</li>
+        <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: 15 rounds, 30 rounds, or until one is left.</li></ul>
+      <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
+      <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8.</p>
+      <h3>What’s on the board</h3><div class="hsets">${sets}</div>
+      <div class="hset"><div class="hsh" style="--gc:#d9ffff"><b>The BAC videos</b> <span class="muted small">railroads · ₵200</span></div>${POLY.RR.map(x => `<div class="hp">${thumb(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>
+      <div class="hset"><div class="hsh" style="--gc:#ffe9a8"><b>The SMPs</b> <span class="muted small">utilities · ₵150</span></div>${POLY.UT.map(x => `<div class="hp">${pic(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div></div>`;
+    if (inGame) { modal(`<h2>❓ How to play</h2>${html}`, { wide: true }); return; }
+    show("help");
+    $("scr-help").innerHTML = `<div class="wrap">${head("How to play", "BACopoly in two minutes", "menu")}<div class="card" style="max-width:760px;margin:0 auto">${html}</div></div>`;
+  }
+
+  /* ---------- what's new (poly/changelog.js) ---------- */
+  const NEWS_KEY = "bacopoly-seen-news", newsTop = () => (typeof POLY_CHANGELOG !== "undefined" && POLY_CHANGELOG.length ? POLY_CHANGELOG[0].n : 0);
+  const newsUnread = () => newsTop() > (+LS.get(NEWS_KEY) || 0);
+  function news() {
+    const seen = +LS.get(NEWS_KEY) || 0, list = typeof POLY_CHANGELOG !== "undefined" ? POLY_CHANGELOG : [];
+    modal(`<h2>📰 What’s new in BACopoly</h2><div class="news">${list.map(u => `<div class="nu"><div class="nh"><b>${esc(u.title)}</b>${u.n > seen ? ' <span class="badge" style="position:static;display:inline-block">NEW</span>' : ""}<span class="muted small"> v${esc(u.v)} · ${esc(u.date)}</span></div><ul>${u.items.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`).join("") || '<p class="muted">Nothing yet.</p>'}</div>
+      <p class="small muted">Keep the Call Alive has its own update notes in its ⋯ menu.</p>`, { wide: true, kind: "news" });
+    LS.set(NEWS_KEY, String(newsTop()));
+    document.querySelectorAll('[data-m="news"] .badge').forEach(b => b.remove());
+  }
+
+  /* ---------- settings ---------- */
+  function settings() {
+    const sl = (k, n) => `<div class="opt"><label>${n}</label><input type="range" min="0" max="100" value="${PSet[k]}" data-sv="${k}"><output>${PSet[k]}%</output></div>`;
+    modal(`<h2>⚙️ Sound and speed</h2>${sl("music", "Music")}${sl("sfx", "Sound effects")}${sl("clips", "Video clips")}
+      <div class="opt"><label for="s-clips">Play clips from the BAC videos<small>Short moments on big plays</small></label><input type="checkbox" id="s-clips" data-sc="clipsOn" ${PSet.clipsOn ? "checked" : ""}></div>
+      <div class="opt"><label for="s-vox">Voice lines from the BAC videos<small>“Let’s run it back”, “Well, fiddlesticks”… (uses the sound effects volume)</small></label><input type="checkbox" id="s-vox" data-sc="vox" ${PSet.vox ? "checked" : ""}></div>
+      <div class="opt"><label for="s-fast">Fast mode<small>Quicker animations and bots</small></label><input type="checkbox" id="s-fast" data-sc="fast" ${PSet.fast ? "checked" : ""}></div>
+      <p class="small muted">${Music.now() ? "♪ " + esc(Music.now()) : "Music plays from the same files as Keep the Call Alive."}</p>
+      ${Net.token() ? '<button class="ghost sm" data-m="logout">Log out on this device (both BAC games)</button>' : ""}`);
+  }
+  document.addEventListener("input", e => { const k = e.target.dataset.sv; if (!k) return; PSet[k] = +e.target.value; e.target.nextElementSibling.textContent = PSet[k] + "%"; PSet.save(); Music.vol(); Clips.vol(); });
+  document.addEventListener("change", e => {
+    const t = e.target;
+    if (t.dataset.sc) { PSet[t.dataset.sc] = t.checked ? 1 : 0; PSet.save(); Clips.vol(); return; }
+    if (t.dataset.fc && form) { form.set[t.dataset.fc] = t.checked ? 1 : 0; if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else if (cur === "solo") { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
+    if (t.dataset.lvl !== undefined && lobby) { lobbyOp("botlvl", { seat: +t.dataset.lvl, lvl: +t.value }); }
+  });
+  function rulesModal() { modal(`<h2>Rules</h2>${rulesHTML(form.set, true)}<div class="row end" style="margin-top:10px"><button data-x="1">Cancel</button><button class="pri" data-m="rulesGo">Save</button></div>`, { wide: true, kind: "rules" }); }
+
+  /* ---------- clicks ---------- */
+  document.addEventListener("click", async e => {
+    const tk = e.target.closest("[data-tok]");
+    if (tk && cur === "solo" && !modalOpen()) { form.tok = +tk.dataset.tok; Sfx.play("click"); drawSolo(); return; }
+    if (tk && modalOpen("tok")) { const t = +tk.dataset.tok, i = tok_seat; closeModal(); if (i < 0) await lobbyOp("tok", { tok: t }); else await lobbyOp("bottok", { seat: i, tok: t }); return; }
+    const nb = e.target.closest("[data-nb]");
+    if (nb && form) { const n = +nb.dataset.nb; while (form.bots.length < n) form.bots.push(2); form.bots.length = n; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else drawSolo(); return; }
+    const bl = e.target.closest("[data-bl]"); if (bl && form) { form.bots[+bl.dataset.bl] = +bl.dataset.v; drawSolo(); return; }
+    const f = e.target.closest("[data-f]");
+    if (f && form) { const k = f.dataset.f, v = f.dataset.v; form.set[k] = isNaN(+v) ? v : +v; Sfx.play("click"); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else drawSolo(); return; }
+    const b = e.target.closest("[data-m]"); if (!b) return;
+    const m = b.dataset.m; Sfx.play("click");
+    if (m === "menu") { menu(); return; }
+    if (m === "solo") { solo(); return; }
+    if (m === "solostart") { soloStart(); return; }
+    if (m === "continue") { const s = J(LS.get("bacopoly-solo"), null); if (s && s.st) Game.start({ mode: "solo", state: s.st, me: s.me, cfg: s.cfg }); return; }
+    if (m === "online") { online(); return; }
+    if (m === "board") { board(); return; }
+    if (m === "lbk") { lbKind = b.dataset.v; board(); return; }
+    if (m === "help") { help(false); return; }
+    if (m === "news") { news(); return; }
+    if (m === "rulesdef") { HOUSE.forEach(k => { form.set[k] = DEF.set[k]; }); if (modalOpen("create")) drawCreate(); else if (modalOpen("rules")) rulesModal(); else { const y = scrollY; drawSolo(); scrollTo(0, y); } return; }
+    if (m === "settings") { settings(); return; }
+    if (m === "login") { Net.login(b.dataset.p); return; }
+    if (m === "pw") { pwMode = b.dataset.v; online(); return; }
+    if (m === "pwgo") { const msg = $("pwmsg"); b.disabled = true; msg.textContent = "Working…"; const err = await Net.pwLogin(pwMode, $("pwu").value.trim(), $("pwp").value); b.disabled = false; if (err) { msg.textContent = err; return; } pwMode = ""; toast("✔ Logged in."); await loadHome(); afterLogin(); return; }
+    if (m === "logout") { closeModal(); await Net.logout(); home = null; toast("Logged out on this device."); if (cur === "online") online(); else menu(); return; }
+    if (m === "create") { createForm(); return; }
+    if (m === "createGo") {
+      LS.set("bacopoly-online-cfg", JSON.stringify(form)); b.disabled = true;
+      const r = await Net.api("/poly/new", { set: form.set, timer: form.set.timer, bots: form.bots, tok: J(LS.get("bacopoly-solo-cfg"), {}).tok });
+      b.disabled = false; if (!r.ok) { toast(esc(r.j.error || "Couldn’t create the game.")); return; }
+      closeModal(); home = null; openGame(r.j.game); return;
+    }
+    if (m === "join" || m === "accinv") {
+      const body = m === "join" ? { code: ($("jcode").value || "").trim() } : { id: +b.dataset.id };
+      if (m === "join" && body.code.length < 5) { toast("Game codes have 5 letters."); return; }
+      const r = await Net.api("/poly/join", Object.assign(body, { tok: J(LS.get("bacopoly-solo-cfg"), {}).tok }));
+      if (!r.ok) { toast(esc(r.j.error || "Couldn’t join.")); return; }
+      home = null; openGame(r.j.game); return;
+    }
+    if (m === "decinv") { await Net.api("/poly/decline", { id: +b.dataset.id }); await loadHome(); online(); return; }
+    if (m === "open") { const r = await Net.api("/poly/game?id=" + b.dataset.id); if (!r.ok) { toast(esc(r.j.error || "That game is gone.")); await loadHome(); online(); return; } openGame(r.j.game); return; }
+    if (m === "hide") { await Net.api("/poly/leave", { id: +b.dataset.id }); await loadHome(); online(); return; }
+    if (!lobby) return;
+    if (m === "copy") { const v = b.dataset.v; try { await navigator.clipboard.writeText(v); toast("📋 Copied! Paste it in Discord."); } catch (err) { prompt("Copy this link:", v); } return; }
+    if (m === "addbot") { await lobbyOp("bot", { lvl: 2 }); return; }
+    if (m === "unseat") { await lobbyOp("unseat", { seat: +b.dataset.i }); return; }
+    if (m === "start") { b.disabled = true; await lobbyOp("start"); return; }
+    if (m === "lobbyleave") { await lobbyOp("leave"); return; }
+    if (m === "mytok" || m === "bottok") { tok_seat = m === "bottok" ? +b.dataset.i : -1; const taken = lobby.seats.filter((x, i) => (m === "mytok" ? !x.me : i !== tok_seat)).map(x => x.tok); modal(`<h2>Pick a caller</h2>${tokHTML(m === "mytok" ? (lobby.seats.find(x => x.me) || {}).tok : lobby.seats[tok_seat].tok, taken)}`, { wide: true, kind: "tok" }); return; }
+    if (m === "rules") { form = { bots: [], set: Object.assign({}, DEF.set, lobby.set) }; rulesModal(); return; }
+    if (m === "rulesGo") { closeModal(); await lobbyOp("set", { set: form.set, timer: form.set.timer }); return; }
+    if (m === "invite") {
+      const r = await Net.api("/poly/friends"), fr = r.ok ? r.j.friends : [];
+      modal(`<h2>👥 Invite friends</h2>${fr.length ? `<div class="list">${fr.map(x => `<div class="li"><span class="av md" style="background:#444">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" onerror="this.remove()">` : esc(x.name[0])}</span><div class="grow"><b>${esc(x.name)}</b>${x.d ? `<small>@${esc(x.d)}</small>` : ""}</div><button class="sm ok" data-m="inv1" data-id="${esc(x.id)}">Invite</button></div>`).join("")}</div>` : '<p class="muted">Your BAC friends list is empty. Add friends in Keep the Call Alive (👥 Friends), or share the game code instead.</p>'}<p class="small muted">They’ll see the invite in BACopoly → Play online.</p>`, { kind: "invite" });
+      return;
+    }
+    if (m === "inv1") { const r = await Net.api("/poly/invite", { id: lobby.id, friend: b.dataset.id }); if (r.ok) { b.textContent = "Invited ✔"; b.disabled = true; } else toast(esc(r.j.error || "Couldn’t invite.")); return; }
+  });
+
+  /* ---------- "A new version is out" (like Keep the Call Alive): every minute, read the newest number in poly/changelog.js.
+     If it's higher than the one this page started with, show a banner. Solo games are saved after every move and online games live on the server,
+     so updating is always safe. On the menus it updates by itself after 5 minutes; during a game it waits for you to tap. ---------- */
+  let stale = 0, lastCheck = 0;
+  async function versionCheck() {
+    if (stale || document.hidden || Date.now() - lastCheck < 30000) return; lastCheck = Date.now();
+    try {
+      const r = await fetch("poly/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+      const m = (await r.text()).match(/POLY_CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
+      if (m && +m[1] > newsTop()) showStale();
+    } catch (e) {}
+  }
+  function showStale() {
+    stale = Date.now();
+    const b = document.createElement("button"); b.className = "newver"; b.textContent = "✨ A new version of BACopoly is out. Tap to update (your game is saved).";
+    b.onclick = async () => {   // re-download every file past the browser cache first, then reload (a plain reload can keep the old scripts)
+      b.textContent = "Updating…"; b.disabled = true;
+      const urls = [location.pathname, ...[...document.querySelectorAll("script[src], link[rel=stylesheet][href]")].map(e => e.getAttribute("src") || e.getAttribute("href"))].filter(u => u && !/^([a-z]+:)?\/\//i.test(u));
+      try { await Promise.race([Promise.all(urls.map(u => fetch(u, { cache: "reload" }).catch(() => {}))), new Promise(r => setTimeout(r, 6000))]); } catch (e) {}
+      location.reload();
+    };
+    document.body.appendChild(b);
+    setInterval(() => { if (!b.disabled && cur !== "game" && cur !== "lobby" && !modalOpen() && Date.now() - stale > 5 * 60 * 1000) b.onclick(); }, 5000);
+  }
+  setTimeout(versionCheck, 15000); setInterval(versionCheck, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(versionCheck, 1500); });
+
+  /* ---------- start-up ---------- */
+  async function afterLogin() {
+    const code = sessionStorage.getItem("bacopoly-join");
+    if (code) { sessionStorage.removeItem("bacopoly-join"); const r = await Net.api("/poly/join", { code }); if (r.ok) { openGame(r.j.game); return; } toast(esc(r.j.error || "Couldn’t join that game.")); }
+    online();
+  }
+  async function boot() {
+    if (LS.get(NEWS_KEY) === null && !LS.get("bacopoly-local") && !LS.get("bacopoly-solo")) LS.set(NEWS_KEY, String(newsTop()));   // brand-new players have nothing to catch up on
+    const n = Net.note();
+    const join = new URLSearchParams(location.search).get("join");
+    if (join) { try { sessionStorage.setItem("bacopoly-join", join.toUpperCase().slice(0, 5)); } catch (e) {} history.replaceState(null, "", location.pathname); }
+    if (n === "ok") { toast("✔ Logged in."); await loadHome(); afterLogin(); return; }
+    if (n) toast(esc(n), 4000);
+    if (join && Net.token()) { await loadHome(); afterLogin(); return; }
+    if (join) { online(); toast("Log in to join that game."); return; }
+    menu();
+  }
+  return { show, menu, solo, soloStart, online, settings, help, boot };
+})();
+Screens.boot();

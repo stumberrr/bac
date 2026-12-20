@@ -1,7 +1,7 @@
 {
  "name": "Back And Committed",
  "short_name": "Back And Committed",
- "description": "Keep the Call Alive: an idle clicker about a Discord call that refuses to end.",
+ "description": "The BAC games: Keep the Call Alive, an idle clicker about a Discord call that refuses to end, and BACopoly, the BAC board game.",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

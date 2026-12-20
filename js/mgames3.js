@@ -164,7 +164,7 @@ MGI.pong = M => {
       if (ball.vx > 0 && ball.x > W-40 && ball.x < W-22 && Math.abs(ball.y-T.y) < PH/2+8) { const k = (ball.y-T.y)/(PH/2), s = Math.min(640,sp+14); rally++; ball.vx = -Math.cos(k*.9)*s; ball.vy = Math.sin(k*.9)*s; ball.x = W-40; M.beep(300,.04); }
       if (ball.x < -10) point(0); else if (ball.x > W+10) point(1); },
     drw(c){ M.rect(0,0,W,H,"#14182b"); for (let i = 0; i < 10; i++) M.rect(W/2-2,10+i*40,4,20,"#ffffff22"); M.txt(String(me),W/2-60,40,40,"#fff"); M.txt(String(him),W/2+60,40,40,"#fff");
-      M.rect(22,P.y-PH/2,12,PH,"#6fc3ff",5); M.face(CI("Jason"),60,P.y,16,"#6fc3ff"); M.rect(W-34,T.y-PH/2,12,PH,"#ff7a8a",5); M.txt("🎩",W-60,T.y,26); M.txt("🥯",ball.x,ball.y,20); M.rect(0,H-56,110,56,calls > 0 ? "#2a4f8f66" : "#ffffff10",0); M.txt("📞 Hey, look! ×"+calls,56,H-28,12,"#cfe"); if (frz > 0) M.txt("❄ frozen",W-60,T.y-PH/2-12,12,"#9ef"); M.txt("You",60,H-72,13,"#9ab"); M.txt("Timrek",W-60,H-14,13,"#9ab"); if (wait > 0) M.txt("First to 7 · move while you hit for spin · Space or the corner = freeze Timrek",W/2,H/2+60,13,"#fff"); } };
+      M.rect(22,P.y-PH/2,12,PH,"#6fc3ff",5); M.face(CI("Jason"),60,P.y,16,"#6fc3ff"); M.rect(W-34,T.y-PH/2,12,PH,"#ff7a8a",5); M.tim(W-60,T.y,16); M.txt("🥯",ball.x,ball.y,20); M.rect(0,H-56,110,56,calls > 0 ? "#2a4f8f66" : "#ffffff10",0); M.txt("📞 Hey, look! ×"+calls,56,H-28,12,"#cfe"); if (frz > 0) M.txt("❄ frozen",W-60,T.y-PH/2-12,12,"#9ef"); M.txt("You",60,H-72,13,"#9ab"); M.txt("Timrek",W-60,H-14,13,"#9ab"); if (wait > 0) M.txt("First to 7 · move while you hit for spin · Space or the corner = freeze Timrek",W/2,H/2+60,13,"#fff"); } };
 };
 
 /* ---------- Octopus Invaders: you have LIMITED AMMO that recharges slowly. Cracked octopi sometimes drop a 🍩 refill ---------- */

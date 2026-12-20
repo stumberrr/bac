@@ -268,3 +268,20 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 
 ## Exporting player data for balancing
 `powershell -ExecutionPolicy Bypass -File tools\export_data.ps1` writes players, progress history, arcade scores, friend-game counts and suggestions into an `export` folder (read-only, no emails or tokens). The progress history starts filling after the Worker is deployed with `progress_log` (one small row per player about every 30 minutes of play).
+
+---
+
+## BACopoly and the game hub (December 2026)
+
+- **Pages:** `index.html` is now the game hub. Keep the Call Alive moved to `call.html` (same folder, so every path still works), and BACopoly is `bacopoly.html` with its own files in `poly/`.
+- **Logins still come back to `SITE_URL`** (the hub). Before sending a player to Discord or Google, each game writes which page to return to (`localStorage` key `bac-ret`), and the hub forwards the login result there. With no note it goes to Keep the Call Alive, so tabs still running the old code keep working. Nothing to change in `wrangler.toml` or the Discord/Google settings.
+- **Old tabs:** a Keep the Call Alive tab that was open at the old address reloads itself after an update; the hub sends that reload straight back to `call.html`.
+- **Server:** BACopoly runs on the same Worker and database. New files `server/src/poly.js` (routes) and `server/src/polyengine.js` (the rules, which must stay identical to `poly/engine.js`). The tables `poly_games`, `poly_seats`, `poly_invites` and `poly_stats` are created automatically. Deploy as usual with `npx wrangler deploy`.
+- **How online games move:** there is no server loop. Open pages long-poll `GET /poly/wait` (one request per ~15 seconds, or sooner when something changes), and whichever waiting request finds a bot due, or a player out of time, makes that move. If nobody has a game open, it just waits.
+- **Free tier use:** one database write per move; a waiting page reads one small row about once a second inside its long-poll. A 4-person, 30-minute game is a few thousand requests.
+- **Leaderboards** count online games with at least 2 people that reach round 8. Games against bots on your own device are local only (they could be faked, so they never touch the leaderboards).
+- **Sound:** BACopoly plays the same `music/` files as Keep the Call Alive, clips from `media/BAC1-3.mp4`, the voice stamps from `audio/`, and short voice lines cut from the BAC videos (`poly/sfx/vo-*.mp3`, listed in `VOX` in `poly/audio.js`). Optional custom sound effects go in `poly/sfx/` (see the README there).
+- **Timrek's picture:** `img/timrek.png` (full body, transparent) and `img/timrek-head.png` (his face, shown on a sunny badge with a red ring). Both games use them wherever the 🎩 used to be: boss fights, events, Pong, BACopoly's board and cards. The badge colors are `.timf` in `css/style.css` and `poly/poly.css`.
+- **Board art:** each square's picture is `poly/sq/<name>.png` (square, drawn in a circle). Swap in a real photo with the same file name whenever you like; if a picture is missing, the square shows an emoji instead.
+- **Update notes, one list per game:** Keep the Call Alive keeps using `js/changelog.js`; BACopoly has `poly/changelog.js` (📰 What’s new in its menu). To add a note, put a new entry at the top of that game’s list with the next number. The hub reads only the newest number from each file and shows an "Updated" tag on that game’s card for players who haven’t read it yet. A future game gets its own `changelog.js` and one more `newsTag(...)` line at the bottom of `index.html`.
+

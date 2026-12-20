@@ -17,7 +17,7 @@ const web = async (path, opt) => {
 const perkOf = id => id === "tim" ? TIMREK : MAYORS[id];
 const lines = (id, ballot) => id === "tim" ? (ballot ? TIMREK.promises : TIMREK.lines) : Object.entries(MAYORS[id].fx).map(([k, v]) => FX_TEXT[k] ? FX_TEXT[k](v) : k);
 const nameOf = (id, ballot) => id === "tim" ? (ballot ? "Timrek the Terrific" : "Timrek the Terrible") : CALLERS[id].name;
-const face = (id, sz) => id === "tim" ? `<span class="pw" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz*.55)}px;background:#444">🎩</span>` : pw(id, sz);
+const face = (id, sz) => id === "tim" ? `<span class="pw timp" style="width:${sz}px;height:${sz}px" role="img" aria-label="Timrek"></span>` : pw(id, sz);   // Timrek's face (img/timrek-head.png, css .pw.timp)
 let st = null, at = 0, busy = false;
 const btn = document.createElement("button"); btn.id = "mayor-open"; btn.innerHTML = '<span class="ic">🏛️</span><span class="lb"> Mayor</span>';
 btn.setAttribute("aria-label", "Mayor election"); $("morelist").insertBefore(btn, $("morelist").firstChild);
@@ -70,11 +70,11 @@ async function history() {
   const z = $("mayorhist"); if (!z) return; z.innerHTML = '<p class="small">Loading…</p>';
   try {
     const j = await web("/mayor/history"), rows = []; let tim = null;
-    const flush = () => { if (tim) { rows.push(`<div class="mh tyr"><span>${tim.a === tim.b ? tim.a : tim.b + " – " + tim.a}</span><b>🎩 Timrek the Terrible</b><small>${tim.n} day${tim.n === 1 ? "" : "s"} in office</small></div>`); tim = null; } };
+    const flush = () => { if (tim) { rows.push(`<div class="mh tyr"><span>${tim.a === tim.b ? tim.a : tim.b + " – " + tim.a}</span><b>${TIMF} Timrek the Terrible</b><small>${tim.n} day${tim.n === 1 ? "" : "s"} in office</small></div>`); tim = null; } };
     for (const d of j.days) {   // newest first
       if (d.mayor === "tim" && !d.impeached) { if (tim) { tim.b = d.day; tim.n++; } else tim = { a: d.day, b: d.day, n: 1 }; continue; }
       flush();
-      if (d.impeached) { rows.push(`<div class="mh tyr"><span>${d.day}</span><b>🎩 Timrek was impeached</b><small>no mayor for the rest of the day</small></div>`); continue; }
+      if (d.impeached) { rows.push(`<div class="mh tyr"><span>${d.day}</span><b>${TIMF} Timrek was impeached</b><small>no mayor for the rest of the day</small></div>`); continue; }
       if (d.mayor === null) continue;
       rows.push(`<div class="mh"><span>${d.day}</span><b>${face(d.mayor, 22)} ${nameOf(d.mayor)}</b><small>${d.won ? "won with " + d.won.votes + " of " + d.won.of + " vote" + (d.won.of === 1 ? "" : "s") : ""}</small></div>`);
     }
@@ -99,7 +99,7 @@ $("mayorbody").addEventListener("click", async ev => {
           toast(st.impeached ? "📜 That was the last signature: Timrek has been impeached!" : "📜 Signature counted! " + (st.imp ? st.imp.hits + " / " + st.imp.target : "") + " (+" + nf(g) + " commitment)");
         } catch (e) { toast("📜 You won, but the petition didn’t go through: " + e.message); }
       },
-      onLose() { addStab(-15); say("Timrek tore up your petition… for now. Try again!", "🎩"); } });
+      onLose() { addStab(-15); say("Timrek tore up your petition… for now. Try again!", TIMF); } });
     return;
   }
   const v = ev.target.closest("[data-v]"); if (!v || busy) return; busy = true;

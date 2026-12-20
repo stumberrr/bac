@@ -34,7 +34,7 @@ const LOGIN_ERRORS = { cancelled: "Login was cancelled.", bad_state: "Login chec
   google_token: "Google didn’t accept the login. Try again.", google_user: "Couldn’t read your Google profile. Try again.", banned: "This account can’t be used here.",
   google_limit: "That would be more than 3 Google accounts on one account. Remove one first.", has_discord: "This account already has a Discord linked. Remove it first to link a different one.",
   other_discord: "That login belongs to a different account that already has its own Discord, so they can’t be combined.", link_expired: "That took too long. Try again." };
-const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); } catch (e) {} };   // after a login/sync reload, don’t show the title screen again
+const skipIntro = () => { try { sessionStorage.setItem("bac-skip-intro", "1"); localStorage.setItem("bac-ret", JSON.stringify({ p: "call.html", t: Date.now() })); } catch (e) {} };   // (bac-ret: logins come back to the hub page, which sends them on to this page)   // after a login/sync reload, don’t show the title screen again
 const nonce = () => crypto.getRandomValues(new Uint8Array(16)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
 
 let pwOpen = "", pwMsg = "", pwName = "", picMsg = "", user = null, ids = [], prov = { discord: true, google: false }, okNote = "", nameMsg = "", openOnce = false, cloud = null, rev = +(LS.get(RV) || 0), busy = false, blocked = false, lastPushed = "", lastPushAt = 0, hiddenAt = 0;

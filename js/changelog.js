@@ -4,6 +4,12 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:61, v:"0.61", date:"Dec 18, 2026", title:"BACopoly and the game hub", items:[
+  "🎲 New game: BACopoly! The BAC board game: buy BAC’s best moments and inside jokes, upgrade them and bankrupt your friends. Play against bots, or online with friends using your BAC account and friends list. Watch out for Timrek the Terrible. BACopoly has its own 📰 What’s new in its menu.",
+  "🐸 Timrek the Terrible finally shows his face: his picture replaces the 🎩 in his boss fight, his events, Pong With Timrek and everywhere else he turns up.",
+  "🏠 The front page is now a game hub where you pick Keep the Call Alive or BACopoly. Keep the Call Alive works exactly as before, and ⋯ → 🏠 All BAC games takes you back to the hub.",
+  "The two games are separate: nothing you win in one carries over to the other, and your Keep the Call Alive save, Legacy and cards are untouched."
+ ]},
  {n:60, v:"0.60", date:"Dec 16, 2026", title:"Bacgammon, menus and warnings", items:[
   "🎲 New friend game: Bacgammon! Real backgammon against a friend: roll, hit lone checkers, bring all 15 home and bear them off first. Draw offers and wagers work in it too (suggested by Horsey2800).",
   "🛑 Menus are safe now. While you have Stats, Legacy, Settings, Cards and the other menus open, your connection holds steady and no events, bosses or call-ending surprises start (suggested by Horsey2800). If you wander off for 10+ minutes with a menu open, the call carries on normally.",

@@ -8,7 +8,7 @@ let upKey = "", achK = "", achN = -1, tcol = -1, selU = null, selN = null, botT 
 
 /* ---------- Pop-ups, toasts, floating numbers ---------- */
 function toast(m){ const e=$("toast"); e.textContent=m; e.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove("show"),3200); }
-function say(t,e){ $("nt").textContent=t; const n=$("ne"), h=typeof Fx!=="undefined"?Fx.frame():""; if(h) n.innerHTML=h; else n.textContent=e||"🐢"; }
+function say(t,e){ $("nt").textContent=t; const n=$("ne"); if(e===TIMF){ n.innerHTML=TIMF; return; } const h=typeof Fx!=="undefined"?Fx.frame():""; if(h) n.innerHTML=h; else n.textContent=e||"🐢"; }   // Timrek always shows his own face
 function modal(e,h,p,b,cb){ $("mE").textContent=e; $("mH").textContent=h; $("mP").innerHTML=p; $("mB").textContent=b||"OK"; $("mB").style.display=b===""?"none":""; $("mB").onclick=()=>{ $("modal").classList.remove("show"); cb&&cb(); }; $("modal").classList.add("show"); }
 let flN = 0, flAt = 0;
 function fl(e,t,c){   // floating "+N": at most 10 alive and one per 45 ms, so spam clicking doesn't pile up animated elements
@@ -224,13 +224,21 @@ function nodeFog(n){ return !nodeSeen(n) && n.req.some(r => nodeSeen(LEG_BY_ID[r
 function treeRender(){
   treeHead();
   const el = (t, a) => { const e = document.createElementNS(NS, t); Object.keys(a||{}).forEach(k => e.setAttribute(k, a[k])); return e; };
+  const timSvg = (x, y, r) => {   // Timrek's sunny badge drawn in SVG (same look as .timf in css/style.css)
+    const g = el("g", {transform:`translate(${x} ${y})`, class:"timsvg"}), d = el("defs"), rg = el("radialGradient", {id:"timgr", cx:"50%", cy:"32%", r:"70%"}), cp = el("clipPath", {id:"timcl"});
+    [["0%","#ffe88c"],["58%","#ffaa46"],["100%","#eb5f19"]].forEach(([o,c]) => rg.append(el("stop", {offset:o, "stop-color":c})));
+    cp.append(el("circle", {r})); d.append(rg, cp); g.append(d, el("circle", {r, fill:"url(#timgr)"}));
+    const im = el("image", {x:-r, y:-r, width:r*2, height:r*2, href:"img/timrek-head.png", "clip-path":"url(#timcl)", preserveAspectRatio:"xMidYMid slice"});
+    im.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "img/timrek-head.png"); g.append(im, el("circle", {r, fill:"none", stroke:"#ff2b4a", "stroke-width":2.5}));
+    return g; };
   const g = $("tg"); g.textContent = "";
   const lines = el("g"), arms = el("g"), nodes = el("g"); g.append(lines, arms, nodes);
   const seen = new Set(), fog = new Set(); LEG_NODES.forEach(n => { if (nodeSeen(n)) seen.add(n.id); else if (nodeFog(n)) fog.add(n.id); });
   const first = !LV.seen, old = LV.seen || new Set(); LV.seen = new Set([...seen, ...fog]);
   LEG_NODES.forEach(n => { if (!(seen.has(n.id) || fog.has(n.id))) return; n.req.forEach(rq => { if (!(seen.has(rq) || fog.has(rq))) return; const m = LEG_BY_ID[rq];
     lines.append(el("line", {x1:m.x, y1:m.y, x2:n.x, y2:n.y, class:"le"+(fog.has(n.id) || fog.has(rq) ? " fog" : S.tree[n.id] && S.tree[rq] ? " own" : S.tree[rq] ? " can" : "")})); }); });
-  const NA = LEG_ARMS.length; LEG_ARMS.forEach((A,a) => { const ang = -Math.PI/2 + a*2*Math.PI/NA, r = 115+88*5+95, open = LEG_NODES.some(n => n.arm === A.name && seen.has(n.id)), t = el("text", {x:Math.cos(ang)*r, y:Math.sin(ang)*r, class:"arm"+(open ? "" : " dim")}); t.textContent = open ? A.icon+" "+A.name : "?"; arms.append(t); });
+  const NA = LEG_ARMS.length; LEG_ARMS.forEach((A,a) => { const ang = -Math.PI/2 + a*2*Math.PI/NA, r = 115+88*5+95, open = LEG_NODES.some(n => n.arm === A.name && seen.has(n.id)), t = el("text", {x:Math.cos(ang)*r, y:Math.sin(ang)*r, class:"arm"+(open ? "" : " dim")}), tim = open && A.id === "tv"; t.textContent = open ? (tim ? "" : A.icon+" ")+A.name : "?"; arms.append(t);
+    if (tim) arms.append(timSvg(Math.cos(ang)*r, Math.sin(ang)*r - 40, 19)); });   // the Timrek and Val arm shows Timrek's face above its name
   LEG_NODES.forEach(n => { const isFog = fog.has(n.id); if (!seen.has(n.id) && !isFog) return;
     const st = isFog ? "fogged" : nodeState(n), R = NR[n.kind] || 26, fresh = !first && !old.has(n.id) ? " fresh" : "";
     const c = el("g", {class:"nd "+n.kind+" "+st+(selN === n.id ? " sel" : "")+fresh, "data-n":n.id, transform:`translate(${n.x} ${n.y})`});
