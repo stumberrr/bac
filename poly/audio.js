@@ -8,13 +8,15 @@
    - Voice stamps: audio/stumberr-approved.mp3 and audio/stumberr-guarantee.mp3 (already in the game).
    - Voice lines: poly/sfx/vo-*.mp3, one-liners cut from the BAC videos ("Let's run it back", "Well, fiddlesticks"...). See VOX.
    - Clips: short moments from media/BAC1.mp4, BAC2.mp4 and BAC3.mp4 play in the corner on big moments (see CLIPS).
+   BACLife uses this file too: it sets window.BAC_AUDIO_KEY first (so it keeps its own settings) and adds its own music scenes with Music.scenes().
    ========================================================================== */
 const PSet = (() => {
+  const KEY = (typeof window !== "undefined" && window.BAC_AUDIO_KEY) || "bacopoly-set";
   // pace: how slow your own turns play (bots are always quick). manual: you walk your piece yourself. cam: the board zooms in on your moves.
   const d = { music: 55, sfx: 80, clips: 80, clipsOn: 1, vox: 1, pace: "relaxed", manual: 1, cam: 1 };
-  let o = d; try { o = Object.assign({}, d, JSON.parse(localStorage.getItem("bacopoly-set") || "{}")); } catch (e) {}
+  let o = d; try { o = Object.assign({}, d, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
   if (o.fast) { o.pace = "quick"; delete o.fast; }   // the old "Fast mode" setting
-  o.save = () => { try { const c = Object.assign({}, o); delete c.save; localStorage.setItem("bacopoly-set", JSON.stringify(c)); } catch (e) {} };
+  o.save = () => { try { const c = Object.assign({}, o); delete c.save; localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} };
   return o;
 })();
 
@@ -91,6 +93,7 @@ const Music = (() => {
   setInterval(tick, 500);
   addEventListener("pointerdown", () => { if (!go) { go = true; tick(); } }, { once: true });
   return {
+    scenes(more) { Object.assign(SCENES, more); },   // another game's own scenes, e.g. { life: { pl: ["best", "story"] } }
     scene(s) { if (!SCENES[s] || s === scene) return; scene = s; sceneKey = s + (Math.random() < 0.5 ? "a" : "b"); if (s !== "game" && s !== "menu") base = null; tick(); },
     bonus(k, secs, cue) { if (!TR[k]) return; bk = k; bkCue = cue || null; until = Date.now() + secs * 1000; tick(); },
     hold(b) {

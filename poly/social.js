@@ -56,12 +56,12 @@ const PolySocial = (() => {
   const when = t => { if (!t) return "never"; const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
   async function admin() {
     modal(`<h2>🛠 Admin</h2><div class="row" style="justify-content:center;margin:2px 0 8px"><button data-ad="players">👥 Players</button></div>
-      <p class="small muted" style="margin:0 0 6px">Every suggestion from both games. Tap a button to send that player a pop-up the next time they open that game (it quotes their suggestion). ✔ = already sent. <b>Hide</b> just removes it from this list.</p>
+      <p class="small muted" style="margin:0 0 6px">Every suggestion from every BAC game. Tap a button to send that player a pop-up the next time they open that game (it quotes their suggestion). ✔ = already sent. <b>Hide</b> just removes it from this list.</p>
       <label class="small"><input type="checkbox" data-ad="hidden" ${showHidden ? "checked" : ""}> Show hidden</label><div id="adl" style="margin-top:8px"><span class="spin"></span></div>`, { wide: true, kind: "admin" });
     const r = await Net.api("/admin/suggestions" + (showHidden ? "?hidden=1" : ""));
     const el = $("adl"); if (!el) return;
     if (!r.ok) { el.textContent = "Couldn’t load: " + (r.j.error || "error"); return; }
-    el.innerHTML = r.j.suggestions.map(s => `<div class="adr" data-s="${s.id}"><div class="small">${s.sent.length ? "" : '<span class="badge" style="position:static;display:inline-block">NEW</span> '}<b>#${s.id}</b> · ${s.game === "poly" ? "🎲 BACopoly" : "📞 Keep the Call Alive"} · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div>
+    el.innerHTML = r.j.suggestions.map(s => `<div class="adr" data-s="${s.id}"><div class="small">${s.sent.length ? "" : '<span class="badge" style="position:static;display:inline-block">NEW</span> '}<b>#${s.id}</b> · ${s.game === "poly" ? "🎲 BACopoly" : s.game === "life" ? "🧬 BACLife" : "📞 Keep the Call Alive"} · ${esc(s.name || "?")} · ${esc(s.kind || "")} · ${new Date(s.created).toLocaleDateString()}</div>
       <div style="margin:4px 0;white-space:pre-wrap">${esc(s.text)}</div><div class="row">${["fixed", "added", "thanks", "declined"].map(k => `<button class="sm" data-adk="${k}">${s.sent.includes(k) ? "✔ " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<button class="sm" data-adk="custom">${s.sent.includes("custom") ? "✔ " : ""}Reply…</button><button class="sm ghost" data-adk="hide">${s.hidden ? "Unhide" : "Hide"}</button></div></div>`).join("") || '<p class="muted">No suggestions yet.</p>';
   }
   async function players() {

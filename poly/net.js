@@ -1,5 +1,5 @@
 /* ==========================================================================
-   poly/net.js  |  BACopoly ONLINE: the same server and the same accounts as Keep the Call Alive.
+   poly/net.js  |  BACopoly ONLINE (BACLife uses it too): the same server and the same accounts as Keep the Call Alive.
    The login token lives in localStorage "bac-token", shared by every BAC game on this site,
    so logging in here also logs you in there (and the other way round). Nothing else is shared.
    ========================================================================== */
@@ -33,7 +33,8 @@ const Net = (() => {
   }
   function login(provider) {
     const n = nonce(); LS.set(NK, n);
-    LS.set("bac-ret", JSON.stringify({ p: "bacopoly.html", t: Date.now() }));   // the hub sends the login result back to this page
+    const page = (location.pathname.split("/").pop() || "").toLowerCase();
+    LS.set("bac-ret", JSON.stringify({ p: /^[a-z]+\.html$/.test(page) ? page : "bacopoly.html", t: Date.now() }));   // the hub sends the login result back to this page (BACopoly or BACLife)
     location.href = API + (provider === "google" ? "/auth/google/login?n=" : "/auth/login?n=") + n;
   }
   const USER_OK = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,18}[A-Za-z0-9]$/;

@@ -35,11 +35,11 @@
 @font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/Nunito-800.woff2) format("woff2")}
 :root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--g1:#000;--g2:#3533CD;--gt:#D9FFFF;--cs:"Comic Sans MS","Comic Relief",cursive}
 *{box-sizing:border-box}html,body{margin:0}body{background:radial-gradient(circle at 50% -10%,#2a2f5a,var(--bg) 55%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;font-weight:600;min-height:100vh}
-.wrap{max-width:980px;margin:0 auto;padding:18px 14px calc(30px + env(safe-area-inset-bottom,0px))}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 14px calc(30px + env(safe-area-inset-bottom,0px))}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);font-family:var(--cs);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 18px #0008}
 h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}header .sub{color:var(--muted);font-size:14px}.sp{flex:1}
 .acct{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:4px 12px 4px 4px;font-size:13px}.acct img{width:28px;height:28px;border-radius:50%;object-fit:cover;background:#444}[hidden]{display:none!important}
-.games{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:22px}@media(min-width:760px){.games{grid-template-columns:1fr 1fr}}
+.games{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:22px}@media(min-width:760px){.games{grid-template-columns:1fr 1fr}.games .game:nth-child(3):last-child{grid-column:1/-1}}@media(min-width:1040px){.games{grid-template-columns:1fr 1fr 1fr}.games .game:nth-child(3):last-child{grid-column:auto}}
 .game{position:relative;background:var(--card);border-radius:22px;padding:18px;box-shadow:0 10px 30px #0007;display:flex;flex-direction:column;gap:10px;overflow:hidden;text-decoration:none;color:inherit;transition:transform .15s}
 .game:hover{transform:translateY(-3px)}.game:active{transform:scale(.98)}
 .art{height:150px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:10px;position:relative;overflow:hidden}
@@ -49,6 +49,10 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 .a2 .big{background:linear-gradient(90deg,#8f8dff,#d9ffff,#b56fdc,#ff5a3c,#ffbd59,#e077ff,#fae46c,#60ffec,#8f8dff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:allday 14s linear infinite}
 @keyframes allday{from{background-position:0% 50%}to{background-position:150% 50%}}@media(prefers-reduced-motion:reduce){.a2 .big{animation:none}}
 .dice{font-size:34px;filter:drop-shadow(0 4px 0 #0008)}
+/* BACLife */
+.a3{background:radial-gradient(circle at 30% 30%,#1f7a55,#16324a 55%,#1b1d3a)}
+.a3 .big{background:linear-gradient(90deg,#3ddc97,#d9ffff,#8f8dff,#ffc857,#ff70a6,#3ddc97);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:allday 16s linear infinite}
+@media(prefers-reduced-motion:reduce){.a3 .big{animation:none}}
 .game h2{font-family:var(--cs);margin:0;font-size:24px}.game p{margin:0;color:var(--muted);line-height:1.4}
 .play{align-self:flex-start;font:inherit;font-weight:800;font-size:17px;border:0;border-radius:14px;padding:12px 20px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);cursor:pointer;margin-top:auto}
 .tag{position:absolute;top:14px;right:14px;background:#ff5d73;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;z-index:2}.tag.new{background:#ffc857;color:#222}.tag.upd{background:#3ddc97;color:#06281a}
@@ -63,8 +67,10 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   <h2>📞 Keep the Call Alive</h2><p>The idle clicker. Keep the Discord call going as long as you can: hire callers, buy upgrades, beat minigames, vote for a mayor and collect BAC cards.</p><span class="play" id="p1">Play</span></a>
  <a class="game" href="bacopoly.html" id="g2"><span class="tag new" id="t2">NEW</span><div class="art a2"><span class="pt"><img src="img/callers/brandon.png" alt=""></span><span class="big">BACopoly</span><span class="dice">🎲</span></div>
   <h2>🎲 BACopoly</h2><p>The BAC board game. Buy BAC’s best moments and inside jokes, upgrade them and bankrupt your friends. Play against bots, or online with friends.</p><span class="play" id="p2">Play</span></a>
+ <a class="game" href="life.html" id="g3"><span class="tag new" id="t3">NEW</span><div class="art a3"><span class="pt"><img src="img/callers/bagel.png" alt=""></span><span class="big">BACLife</span><span class="dice">🧬</span></div>
+  <h2>🧬 BACLife</h2><p>BitLife, but BAC. Live a whole life one year at a time: find Minecraft, join the call, go to the meetups, beat Timrek, find golden bagels and see how your story ends.</p><span class="play" id="p3">Play</span></a>
 </div>
-<p class="note">One BAC account works in both games, and so does your friends list (👥 Friends, up top, once you’re logged in). The games are separate otherwise: progress and rewards don’t carry over between them.<br>Fan-made for the BAC community · <a href="privacy.html">Privacy</a></p>
+<p class="note">One BAC account works in every game, and so does your friends list (👥 Friends, up top, once you’re logged in). The games are separate otherwise: progress and rewards don’t carry over between them.<br>Fan-made for the BAC community · <a href="privacy.html">Privacy</a></p>
 </div>
 <script src="shared/social.js"></script>
 <script>
@@ -72,10 +78,11 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var API = "https://bac-api.stumberrr.workers.dev", tok = get("bac-token");
-  var played1 = false, played2 = !!(get("bacopoly-solo") || get("bacopoly-local")), turnTag = false;
+  var played1 = false, played2 = !!(get("bacopoly-solo") || get("bacopoly-local")), played3 = !!get("baclife"), turnTag = false;
   try { for (var i = 0; i < localStorage.length; i++) if (/^bac-save-v/.test(localStorage.key(i))) { played1 = true; document.getElementById("p1").textContent = "Continue"; } } catch (e) {}
   if (played2) { document.getElementById("t2").hidden = true; if (get("bacopoly-solo")) document.getElementById("p2").textContent = "Continue"; }
-  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js). Only the newest entry's number is read here,
+  if (played3) { document.getElementById("t3").hidden = true; try { if ((JSON.parse(get("baclife")) || {}).cur) document.getElementById("p3").textContent = "Continue"; } catch (e) {} }
+  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js, life/changelog.js). Only the newest entry's number is read here,
   // and compared with what that game's What's new window remembers you reading.
   function newsTag(file, key, played, tagId) {
     if (!played || !window.fetch) return;
@@ -87,6 +94,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   }
   newsTag("js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
   newsTag("poly/changelog.js", "bacopoly-seen-news", played2, "t2");
+  newsTag("life/changelog.js", "baclife-seen-news", played3, "t3");
   if (!tok) return;
   var h = { Authorization: "Bearer " + tok };
   fetch(API + "/poly/home", { headers: h }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {

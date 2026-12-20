@@ -1,7 +1,8 @@
 /* ==========================================================================
    shared/social.js  |  BAC FRIENDS, PROFILES, RIVALRIES AND ⚖️ COMPARE, for every BAC page
    One BAC account and one friends list in every game. This file draws its own window (classes .sx-*, styles in shared/social.css),
-   so any page can use it: the hub (👥 next to your account), BACopoly (👥 Friends, tapping a player) and Keep the Call Alive (⚖️ Compare on a profile).
+   so any page can use it: the hub (👥 next to your account), BACopoly (👥 Friends, tapping a player), BACLife (👥 Friends, the leaderboards)
+   and Keep the Call Alive (⚖️ Compare on a profile).
      BACSocial.open()          the friends window: your friends and rivals, requests, and ➕ Add (search everyone)
      BACSocial.profile(id)     a player's page: both games' stats, your record against them, ⚖️ Compare
      BACSocial.compare(id)     you and them side by side, row by row
@@ -14,7 +15,7 @@ const BACSocial = (() => {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const SUF = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
   const nf = n => { n = +n || 0; if (n < 1e3) return String(Math.floor(n)); let i = 0; while (n >= 1e3 && i < SUF.length - 1) { n /= 1e3; i++; } return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + SUF[i]; };
-  const money = n => "₵" + Math.round(+n || 0).toLocaleString("en-US");
+  const money = n => ((+n || 0) < 0 ? "−" : "") + "₵" + Math.abs(Math.round(+n || 0)).toLocaleString("en-US");
   const dur = s => { s = Math.floor(+s || 0); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m + "m"; };
   const hours = s => ((+s || 0) / 3600).toFixed(1) + " h";
   const ago = t => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 3600 ? Math.max(1, Math.round(s / 60)) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
@@ -45,7 +46,7 @@ const BACSocial = (() => {
   const isOpen = () => !!root && root.classList.contains("on");
   const avatar = (p, big) => `<span class="sx-av${big ? " big" : ""}">${p && p.avatar ? `<img src="${esc(p.avatar)}" alt="" onerror="this.remove()">` : ""}<i>${esc(((p && p.name) || "?")[0])}</i></span>`;
   const back = () => (stack.length > 1 ? '<button class="sx-back" data-sx="back">← Back</button>' : "");
-  const loggedOut = () => `<h2>👥 Friends</h2><p class="sx-muted">Log in to add friends. One BAC account (and one friends list) works in every BAC game: log in from <a href="call.html">Keep the Call Alive</a> or <a href="bacopoly.html">BACopoly</a>.</p>`;
+  const loggedOut = () => `<h2>👥 Friends</h2><p class="sx-muted">Log in to add friends. One BAC account (and one friends list) works in every BAC game: log in from <a href="call.html">Keep the Call Alive</a>, <a href="bacopoly.html">BACopoly</a> or <a href="life.html">BACLife</a>.</p>`;
 
   /* ---------- 👥 the friends window ---------- */
   async function open(which) {
@@ -112,6 +113,7 @@ const BACSocial = (() => {
     const lv = p && p.level ? `${stat("level", p.level)}${stat("achievements", p.nach || 0)}` : "";
     return p && p.games ? `<div class="sx-stats">${lv}${stat("online games", p.games)}${stat("wins", p.wins)}${stat("rating", ratingOf(p))}${stat("richest finish", money(p.best))}${stat("biggest rent", money(p.rent))}</div>` : lv ? `<div class="sx-stats">${lv}</div><p class="sx-muted sx-sm">No ranked online games yet.</p>` : '<p class="sx-muted sx-sm">No ranked online games yet.</p>';
   }
+  function lifeCard(l) { return l ? `<div class="sx-stats">${stat("lives lived", l.lives)}${stat("longest life", l.age + " yrs")}${stat("richest life", money(l.worth))}${stat("most followers", nf(l.fol))}${stat("achievements", l.nach + "/" + (l.total || 35))}</div>` : '<p class="sx-muted sx-sm">No lives finished yet.</p>'; }
   function ktcaCard(k) { return k ? `<div class="sx-stats">${stat("total earned", nf(k.allTot))}${stat("longest call", dur(k.best))}${stat("Legacy", nf(k.leg))}${stat("achievements", k.ach)}${stat("BAC cards", k.cards)}${stat("active time", hours(k.play))}</div>` : '<p class="sx-muted sx-sm">No cloud save yet.</p>'; }
   function friendBtns(p) {
     if (p.rel === "me") return '<p class="sx-muted sx-sm">This is you.</p>';
@@ -138,6 +140,7 @@ const BACSocial = (() => {
     show(`${back()}<div class="sx-head">${avatar(p, true)}<div><h2>${esc(p.name)}</h2>${prof.poly && prof.poly.title ? `<span class="sx-ttl">${esc(prof.poly.title)}</span> ` : ""}${p.d ? `<small class="sx-muted">Discord: @${esc(p.d)}</small>` : ""}</div></div>${friendBtns(p)}${msg ? `<p class="sx-msg">${esc(msg)}</p>` : ""}
       <div class="sx-card"><div class="sx-h">🎲 BACopoly</div>${polyCard(prof.poly)}</div>
       <div class="sx-card"><div class="sx-h">📞 Keep the Call Alive</div>${ktcaCard(prof.ktca)}</div>
+      <div class="sx-card"><div class="sx-h">🧬 BACLife</div>${lifeCard(prof.life)}</div>
       ${vsHTML(prof.vs, p.name)}`);
   }
 
@@ -163,7 +166,10 @@ const BACSocial = (() => {
     if (ka || kb) { const k = (f, d) => [ka ? ka[f] : null, kb ? kb[f] : null, d]; [["Total earned", "allTot", nf], ["Longest call", "best", dur], ["Legacy", "leg", nf], ["Achievements", "ach"], ["BAC cards", "cards"], ["Timrek defeats", "bossW"], ["Story events won", "evW"], ["Winters survived", "winters"], ["Active time", "play", hours]].forEach(([n, f, d]) => { const [a, b] = k(f); rows += line(n, a, b, d); }); }
     else rows += '<tr><td colspan="3" class="sx-muted">Neither of you has a cloud save yet.</td></tr>';
     const fg = t.vs && t.vs.fg || []; if (fg.length) { const s = fg.reduce((o, g) => ({ me: o.me + g.me, them: o.them + g.them }), { me: 0, them: 0 }); rows += line("Friend game wins (together)", s.me, s.them); }
-    show(`${back()}<h2>⚖️ You vs ${esc(p.name)}</h2><table class="sx-cmp"><thead><tr><th></th><th>You</th><th>${avatar(p)} ${esc(p.name)}</th></tr></thead><tbody>${rows}</tbody></table><p class="sx-muted sx-sm">Highlighted: whoever is ahead. BACopoly counts ranked online games.</p>`);
+    const la = A.life, lb = t.life; rows += `<tr class="sx-sec"><td colspan="3">🧬 BACLife</td></tr>`;
+    if (la || lb) [["Lives lived", "lives"], ["Longest life", "age", v => v + " yrs"], ["Richest life", "worth", money], ["Most followers", "fol", nf], ["Achievements", "nach"]].forEach(([n, f, d]) => { rows += line(n, la ? la[f] : null, lb ? lb[f] : null, d); });
+    else rows += '<tr><td colspan="3" class="sx-muted">Neither of you has finished a life yet.</td></tr>';
+    show(`${back()}<h2>⚖️ You vs ${esc(p.name)}</h2><table class="sx-cmp"><thead><tr><th></th><th>You</th><th>${avatar(p)} ${esc(p.name)}</th></tr></thead><tbody>${rows}</tbody></table><p class="sx-muted sx-sm">Highlighted: whoever is ahead. BACopoly counts ranked online games; BACLife counts lives finished while logged in.</p>`);
   }
 
   /* ---------- buttons ---------- */

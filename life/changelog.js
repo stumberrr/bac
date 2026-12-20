@@ -1,0 +1,18 @@
+/* ==========================================================================
+   life/changelog.js  |  BACLife's "What's new" notes (shown from the BACLife menu)
+   Every BAC game keeps its own notes: Keep the Call Alive's are in js/changelog.js, BACopoly's in poly/changelog.js.
+   TO ADD AN UPDATE: put a new entry at the TOP of the list with the next number (one higher than the entry below it).
+   Never change the number of an entry that is already live: players who haven't read it see a NEW badge
+   in the BACLife menu and on the hub (index.html reads just the newest number from this file).
+   ========================================================================== */
+const LIFE_CHANGELOG = [
+ {n:1, v:"1.0", date:"Dec 20, 2026", title:"Welcome in!", items:[
+  "🧬 BACLife is here: live a whole life in the BAC universe, one year at a time. Tap ➕ Age to grow up, and answer whatever life throws at you.",
+  "⛏️ Find Minecraft, (maybe) read the terms of service, escape WAC and get the invite to BAC. Then hop in the call, go to the meetups (Vanilla Gorilla, Home 2, Hersheypark), and keep the call alive.",
+  "😈 Timrek the Terrible shows up now and then. Beat him with the terms of service or the whole call behind you.",
+  "🎬 Make videos and get followers, go to college, climb a career (Utensils Minus CEO, anyone?), find golden bagels and buy Mortimer’s House.",
+  "🪦 Every life ends with an obituary and a ribbon. 🏅 35 achievements stay on your account across lives.",
+  "🏆 Leaderboards for the richest life, the longest life, the most followers and the most achievements. Log in with your BAC account (the same one as the other games) and every life you finish counts.",
+  "👥 Friends, 💡 suggestions and What’s new work just like in the other BAC games."
+ ]},
+];

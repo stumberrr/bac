@@ -9,6 +9,7 @@
 import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
+import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -115,6 +116,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
       ...POLY_SCHEMA.map(q => env.DB.prepare(q)),
+      ...LIFE_SCHEMA.map(q => env.DB.prepare(q)),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
       env.DB.prepare("UPDATE users SET discord_id = id, discord_display = name, discord_avatar = avatar WHERE discord_id IS NULL"),
@@ -124,7 +126,7 @@ function ensureSchema(env) {
     await polyUpgrade(env);
     const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
     if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
-    if (!scols.includes("game")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN game TEXT").run(); } catch { /* another request added it first */ } }   // 'poly' = BACopoly; empty = Keep the Call Alive
+    if (!scols.includes("game")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN game TEXT").run(); } catch { /* another request added it first */ } }   // 'poly' = BACopoly, 'life' = BACLife; empty = Keep the Call Alive
     await seedNotices(env);
   })().catch(e => { schemaReady = null; throw e; });
   return schemaReady;
@@ -149,9 +151,11 @@ async function seedNotices(env) {
     "INSERT OR IGNORE INTO notices (user_id, sug_id, kind, quote, msg, need, created) SELECT user_id, id, ?, substr(text, 1, 300), ?, ?, ? FROM suggestions WHERE id = ? AND user_id IS NOT NULL AND (? = '' OR user_id = ?) AND (? = '' OR lower(text) LIKE '%' || ? || '%')"
   ).bind(kind, msg, need, now, id, uid, uid, has, has)));
 }
+const GAMES_SUG = ["poly", "life"];   // the games (besides Keep the Call Alive) whose suggestions and replies are kept apart
+const GAME_NAME = { poly: "BACopoly", life: "BACLife" };
 async function noticesGet(req, env, url, user) {
   const lvl = Math.max(0, parseInt(url.searchParams.get("v"), 10) || 0);
-  const game = url.searchParams.get("game") === "poly" ? "poly" : "ktca";
+  const game = GAMES_SUG.includes(url.searchParams.get("game")) ? url.searchParams.get("game") : "ktca";
   const { results } = await env.DB.prepare("SELECT id, sug_id, kind, quote, msg, created FROM notices WHERE user_id = ? AND seen = 0 AND need <= ? AND COALESCE((SELECT s.game FROM suggestions s WHERE s.id = notices.sug_id), 'ktca') = ? ORDER BY id LIMIT 10").bind(user.id, lvl, game).all();
   return json(req, env, { notices: results.map(n => ({ id: n.id, sug: n.sug_id, kind: n.kind, label: NOTICE_KINDS[n.kind] || "Reply", quote: n.quote || "", msg: n.msg, created: n.created })) });
 }
@@ -168,6 +172,7 @@ async function adminSuggestions(req, env, user, url) {
 }
 async function adminPlayers(req, env, user, url) {      // when each player last synced their game (the closest thing we have to "last played")
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  if (url && url.searchParams.get("game") === "life") return json(req, env, await lifeAdminPlayers(env));   // BACLife: when they last opened it logged in (and which version), and their lives
   if (url && url.searchParams.get("game") === "poly") {   // BACopoly: when they last opened it logged in (and which version), and their online record
     const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.banned, ps.at, ps.v, p.games, p.wins, p.rating FROM users u LEFT JOIN poly_seen ps ON ps.user_id = u.id LEFT JOIN poly_stats p ON p.user_id = u.id WHERE ps.user_id IS NOT NULL OR p.user_id IS NOT NULL ORDER BY COALESCE(ps.at, p.updated, 0) DESC LIMIT 400").all();
     return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, last: r.at || 0, cv: r.v || 0, games: r.games || 0, wins: r.wins || 0, rating: r.rating || 0, banned: !!r.banned })) });
@@ -311,6 +316,7 @@ async function mergeAccounts(env, a, b) {
   if (!keep.name_custom && !keep.discord_id && drop.name_custom) st.push(env.DB.prepare("UPDATE users SET name = ?, name_custom = 1 WHERE id = ?").bind(drop.name, keep.id));
   st.push(env.DB.prepare("UPDATE identities SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
   st.push(env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
+  st.push(...await lifeMerge(env, keep.id, drop.id));   // BACLife lives and records move to the kept account
   st.push(env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(drop.id));
   st.push(env.DB.prepare("DELETE FROM users WHERE id = ?").bind(drop.id));
   await env.DB.batch(st);
@@ -385,7 +391,7 @@ async function rateHit(env, k, windowMs) {
    (everything is still saved in the table). The hit limit answers with a cooldown the page counts down. */
 const SUG_MAX = 5, SUG_WINDOW = 3600e3, SUG_GAP = 20e3, SUG_DAILY_EMAILS = 80;
 async function suggest(req, env, ctx) {
-  const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea", game = b.game === "poly" ? "poly" : null;
+  const b = await req.json().catch(() => ({})), text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea", game = GAMES_SUG.includes(b.game) ? b.game : null;
   if (b.website) return json(req, env, { ok: true });                     // honeypot: bots fill every field
   const user = await authUser(req, env);
   if (!user) return fail(req, env, 401, "Log in first, so I know who the suggestion is from.");
@@ -409,8 +415,8 @@ async function suggest(req, env, ctx) {
       const label = { idea: "Idea", bug: "Bug", other: "Other" }[kind], dc = user.discord_name ? " · Discord @" + user.discord_name : "";
       try {
         const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], subject: `[${game === "poly" ? "BACopoly" : "BAC"} ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
-            text: `${text}\n\n---\nGame: ${game === "poly" ? "BACopoly" : "Keep the Call Alive"}\nType: ${label}\nFrom: ${name}${dc} (account ${user.id})\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
+          body: JSON.stringify({ from: "BAC Suggestions <onboarding@resend.dev>", to: [env.SUGGEST_TO], subject: `[${GAME_NAME[game] || "BAC"} ${label}] ${text.replace(/\s+/g, " ").slice(0, 60)}`,
+            text: `${text}\n\n---\nGame: ${GAME_NAME[game] || "Keep the Call Alive"}\nType: ${label}\nFrom: ${name}${dc} (account ${user.id})\nSaved as suggestion #${res.meta && res.meta.last_row_id}` }) });
         emailed = r.ok ? 1 : 0;
       } catch (e) {}
       if (emailed && res.meta && res.meta.last_row_id) await env.DB.prepare("UPDATE suggestions SET emailed = 1 WHERE id = ?").bind(res.meta.last_row_id).run();
@@ -1203,11 +1209,11 @@ async function people(req, env, url, user, id) {
   if (!u || u.banned) return fail(req, env, 404, "That player isn’t available.");
   const rel = self ? "me" : await relOf(env, user.id, id);
   if (!self && rel !== "friend" && !(u.public && (u.name_custom || u.discord_id))) return fail(req, env, 404, "That profile is private.");
-  const out = { p: { ...fInfo(url.origin, u), joined: u.created, rel }, ktca: await ktcaCard(env, id), poly: await polyCard(env, id) };
+  const out = { p: { ...fInfo(url.origin, u), joined: u.created, rel }, ktca: await ktcaCard(env, id), poly: await polyCard(env, id), life: await lifeCard(env, id) };
   if (!self) {
     const [a, b] = pairKey(user.id, id), fg = (await env.DB.prepare("SELECT game, aw, bw, dr FROM frecord WHERE a = ? AND b = ?").bind(a, b).all()).results;
     out.vs = { poly: await polyVs(env, user.id, id), fg: fg.map(r => ({ game: r.game, name: (BACFG.GAMES[r.game] || {}).name || r.game, icon: (BACFG.GAMES[r.game] || {}).icon || "🎮", me: user.id === a ? r.aw : r.bw, them: user.id === a ? r.bw : r.aw, dr: r.dr })) };
-    out.mine = { ktca: await ktcaCard(env, user.id), poly: await polyCard(env, user.id) };
+    out.mine = { ktca: await ktcaCard(env, user.id), poly: await polyCard(env, user.id), life: await lifeCard(env, user.id) };
   }
   return json(req, env, out);
 }
@@ -1498,6 +1504,8 @@ async function gameMove(req, env, url, user, action) {
 
 /* ---------- BACopoly (server/src/poly.js) borrows these helpers ---------- */
 const polyHelpers = env => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit, isAdmin: id => isAdmin(env, id) });
+/* ---------- and so does BACLife (server/src/life.js), plus the name check (a life's name shows on the leaderboards) ---------- */
+const lifeHelpers = env => ({ ...polyHelpers(env), badName: n => BAD_WORDS.test(String(n).replace(/[\s._'\-0-9]/g, "")) });
 
 /* ---------- router ---------- */
 export default {
@@ -1527,9 +1535,11 @@ export default {
       if (pm && m === "GET") return profile(req, env, pm[1]);
 
       if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers(env));
+      if (path === "/life/board" && m === "GET") return lifeBoard(req, env, url, lifeHelpers(env));
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
       if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }
+      if (path.startsWith("/life/")) { const r = await lifeRoute(req, env, ctx, url, path, m, user, lifeHelpers(env)); if (r) return r; }
       { const pp = /^\/people\/(\d+)$/.exec(path); if (pp && m === "GET") return people(req, env, url, user, pp[1]); }
       if (path === "/people/rivals" && m === "GET") return rivals(req, env, url, user);
 
@@ -1608,6 +1618,7 @@ export default {
           env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+          ...lifeForget(env, user.id),
           env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
         ]);
         return json(req, env, { ok: true });
