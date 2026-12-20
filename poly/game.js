@@ -10,7 +10,7 @@ const Game = (() => {
   let mode = "", st = null, me = 0, G = null, lastN = 0, q = [], busy = false, pos = [], over = false, tab = "log", hl = -1, acting = false;
   let stage = -1, lastMsg = "", seenOffer = {}, chimed = "", botT = 0, pollOn = false, pollCtl = null, chatT = 0, gotAt = 0, logs = [], shownCash = [], doneShown = false, soloCfg = null, statsSaved = false;
   let pendingGo = null, spotKey = "", walking = null, setHint = {}, buyOpen = false, raiseKey = "";
-  let watching = false, openShown = 0;   // online: watching a public game (no seat), and the last "a seat just opened" offer shown
+  let watching = false, openShown = 0, soloSid = 0, rewarded = true;   // soloSid: the server's number for this solo game, so it can earn XP once (0 = logged out when it started)   // online: watching a public game (no seat), and the last "a seat just opened" offer shown
   const PACE = { relaxed: 1.35, normal: 1, quick: 0.55 };
   const paceF = () => PACE[PSet.pace] || 1;
   const gaveUp = () => !!(st && st.pl[me] && st.pl[me].left);   // solo: you gave up and a bot plays your seat
@@ -25,7 +25,7 @@ const Game = (() => {
   function start(o) {
     stop();
     mode = o.mode; st = o.state; me = o.me; VIEWER = me; G = o.game || null; soloCfg = o.cfg || soloCfg; over = st.ph === "over"; statsSaved = !!o.statsSaved;
-    watching = mode === "online" && me < 0; openShown = 0; if (G) gotAt = Date.now();   // watching = no seat in a public game; the move timer counts from when this copy of the game arrived
+    watching = mode === "online" && me < 0; openShown = 0; if (G) gotAt = Date.now(); soloSid = o.sid || 0;   // watching = no seat in a public game; the move timer counts from when this copy of the game arrived
     q = []; busy = false; acting = false; seenOffer = {}; chimed = ""; tab = "log"; logs = []; doneShown = false; hl = -1; lastMsg = ""; pendingGo = null; spotKey = ""; setHint = {}; raiseKey = "";
     chatT = G && G.chat.length ? G.chat[G.chat.length - 1].t : 0;
     Screens.show("game");
@@ -45,7 +45,7 @@ const Game = (() => {
   function stop() { pollOn = false; if (pollCtl) try { pollCtl.abort(); } catch (e) {} clearTimeout(botT); mode = ""; if (walking) walking.done(); Spot.close(); Cam.reset(0); bigMode(false); }
   function saveSolo() {
     if (mode !== "solo") return;
-    try { if (over) localStorage.removeItem("bacopoly-solo"); else localStorage.setItem("bacopoly-solo", JSON.stringify({ st, me, cfg: soloCfg, at: Date.now() })); } catch (e) {}
+    try { if (over) localStorage.removeItem("bacopoly-solo"); else localStorage.setItem("bacopoly-solo", JSON.stringify({ st, me, cfg: soloCfg, at: Date.now(), sid: soloSid })); } catch (e) {}
   }
   function setState(ns) { st = ns; enqueue(); saveSolo(); }
 
@@ -157,6 +157,7 @@ const Game = (() => {
     const mine = e.p === me && !gaveUp(), nm = i => esc(st.pl[i] ? st.pl[i].n : "?");
     switch (e.k) {
       case "roll": case "roll2": {
+        Dice3.skin(cosOf(e.p).dice);
         await Dice3.roll(e.d, isBot(e.p) ? (PSet.pace === "quick" ? 260 : 340) : e.k === "roll2"); Sfx.play("dice");
         if (e.k === "roll" && e.d[0] === e.d[1] && !(q[0] && (q[0].k === "free" || q[0].k === "speed"))) { Vox.play("runback"); if (mine) FX.pop("🎲🎲 <b>DOUBLES!</b><small>you go again after this</small>", "dbl", 1000); }
         await wait(260, e); break;
@@ -257,7 +258,7 @@ const Game = (() => {
   function centerOfSq(sq) { const c = $("c" + sq); if (!c) return null; const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
 
   /* ---------- drawing ---------- */
-  function render() { if (!$("pls")) return; renderPlayers(); Board.draw(st, hl); Board.tokens(st, pos, st.cur); renderCenter(); renderTabs(); renderPane(); }
+  function render() { if (!$("pls")) return; renderPlayers(); Board.draw(st, hl); Board.tokens(st, pos, st.cur); applyRings(); renderCenter(); renderTabs(); renderPane(); }
   function renderTurnBits(p) {
     const cur = st.pl[p === undefined ? st.cur : p];
     $("crd").textContent = over ? "Game over" : "Round " + Math.min(st.round, st.set.rounds || 999) + (st.set.rounds ? " of " + st.set.rounds : "");
@@ -267,9 +268,9 @@ const Game = (() => {
     const host = $("pls"); if (!host) return;
     host.innerHTML = st.pl.map((p, i) => {
       const seat = G && G.seats[i], icons = [p.jail ? "⛓️" : "", p.frz ? (p.frz === 2 ? "💤" : "❄️") : "", p.goo[0] + p.goo[1] ? "🎟️".repeat(p.goo[0] + p.goo[1]) : "", p.bot ? "🤖" : "", seat && seat.auto ? "💤" : "", p.out ? "💀" : "", st.win === i ? "🏆" : ""].join("");
-      const props = POLY.OWN.filter(x => st.own[x] === i), up = p.cash > (shownCash[i] ?? p.cash) ? " up" : p.cash < (shownCash[i] ?? p.cash) ? " dn" : "", free = watching && takeable().includes(i);
+      const props = POLY.OWN.filter(x => st.own[x] === i), up = p.cash > (shownCash[i] ?? p.cash) ? " up" : p.cash < (shownCash[i] ?? p.cash) ? " dn" : "", free = watching && takeable().includes(i), cs = cosOf(i), ttl = PolyProg.titleName(cs.title);
       const sets = GROUPS.map((g, gi) => POLY.groupFull(st.own, gi, i) ? `<i class="setdot" style="--gc:${g.col}" title="${esc(g.title)}"></i>` : "").join("");
-      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}${seat && seat.joined ? " · took over" : ""}${free ? ' · <b class="ok-t">🪑 take this seat</b>' : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span></div>`;
+      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}${cs.ring && cs.ring !== "none" ? " r-" + cs.ring : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}${ttl ? ` <span class="ttl sm">${esc(ttl)}</span>` : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}${seat && seat.joined ? " · took over" : ""}${free ? ' · <b class="ok-t">🪑 take this seat</b>' : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span></div>`;
     }).join("");
     shownCash = st.pl.map(p => p.cash);
   }
@@ -640,14 +641,20 @@ const Game = (() => {
     const iWon = st.win === me && !gaveUp();
     Music.scene(iWon ? "win" : "lose"); Cam.reset(); Spot.close();
     if (iWon) { Vox.play("wedidit", true); setTimeout(() => Stamp("guarantee"), 1500); }
-    if (mode === "solo" && !statsSaved) { statsSaved = true; try { const k = "bacopoly-local", s = JSON.parse(localStorage.getItem(k) || "{}"); s.games = (s.games || 0) + 1; if (iWon) s.wins = (s.wins || 0) + 1; s.best = Math.max(s.best || 0, nw[me] || 0); localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem("bacopoly-solo"); } catch (e) {} }
+    if (mode === "solo" && !statsSaved) { statsSaved = true; rewarded = false; try { const k = "bacopoly-local", s = JSON.parse(localStorage.getItem(k) || "{}"); s.games = (s.games || 0) + 1; if (iWon) s.wins = (s.wins || 0) + 1; s.best = Math.max(s.best || 0, nw[me] || 0); localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem("bacopoly-solo"); } catch (e) {} }
     await sleep(iWon ? 1600 : 600);
     const why = w && w.why === "rounds" ? "Time’s up: the richest player wins." : "Everyone else went bankrupt.";
     modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : st.win === me ? "🤖 The bot playing your seat won!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
       <div class="rank">${order.map(i => `<div class="li ${i === st.win ? "w" : ""}"><b style="width:22px">${st.pl[i].place || "–"}</b>${av(st.pl[i].tok, "md")}<div class="grow"><b>${esc(st.pl[i].n)}${i === me && st.pl[i].n !== "You" ? " (you)" : ""}</b><small>${st.pl[i].out ? "bankrupt" : "worth " + money(nw[i] ?? POLY.worth(st, i))} · biggest rent collected ${money(st.pl[i].st.big)}</small></div></div>`).join("")}</div>
-      <div class="row end" style="margin-top:12px">${mode === "solo" && soloCfg ? '<button data-g="again">🔁 Play again</button>' : ""}<button class="pri" data-g="menu">🏠 Menu</button></div>`, { kind: "over" });
+      <div id="rwd"></div><div class="row end" style="margin-top:12px">${mode === "solo" && soloCfg ? '<button data-g="again">🔁 Play again</button>' : ""}<button class="pri" data-g="menu">🏠 Menu</button></div>`, { kind: "over" });
     renderCenter(); renderPane();
+    if (mode === "solo" && st.pl[me] && !rewarded) { rewarded = true; const sid = soloSid; soloSid = 0; PolyProg.soloEnd(sid, POLY.PROG.summary(st, me, 0), $("rwd")); }
+    else if (mode === "online" && G && !watching && st.pl[me]) PolyProg.onlineEnd(G.id, $("rwd"));
   }
+
+  /* ---------- cosmetics (🎖️ shop): online seats carry what their player wears; in solo games only you wear anything ---------- */
+  const cosOf = i => (mode === "online" ? (G && G.seats[i] && G.seats[i].cos) || {} : i === me && !gaveUp() ? PolyProg.eq() || {} : {});
+  function applyRings() { st.pl.forEach((p, i) => { const t = $("t" + i); if (!t) return; [...t.classList].filter(c => c.startsWith("r-")).forEach(c => t.classList.remove(c)); const r = cosOf(i).ring; if (r && r !== "none") t.classList.add("r-" + r); }); }
 
   /* ---------- watching a public game: take over a seat a bot is playing (a seat someone just left pops up as an offer) ---------- */
   function takeable() {
@@ -780,5 +787,5 @@ const Game = (() => {
       <div class="list">${list.length ? list.map(x => `<div class="prop${st.mort[x] ? " m" : ""}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}" data-g="card-info" data-sq="${x}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${st.mort[x] ? "mortgaged" : st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> ${esc(SQ[x].u[st.lvl[x] - 1])}` : ""}</small></div></div>`).join("") : '<span class="muted small">No properties yet.</span>'}</div>
       <div class="row end" style="margin-top:10px">${takeable().includes(i) ? `<p class="small muted" style="flex-basis:100%;margin:0 0 6px">You’d take over everything this seat has and play the rest of the game. Games you join part-way don’t count for the leaderboards.</p><button class="pri" data-g="take" data-seat="${i}">🪑 Take over this seat</button>` : ""}${seat && seat.id && !seat.me && !seat.left && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
   }
-  return { start, stop, got, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; } };
+  return { start, stop, got, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; }, set sid(v) { soloSid = v || 0; saveSolo(); } };
 })();

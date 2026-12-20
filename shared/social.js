@@ -108,7 +108,10 @@ const BACSocial = (() => {
   }
   const stat = (n, v) => `<div class="sx-stat"><b>${v}</b><span>${n}</span></div>`;
   const ratingOf = p => (p.games >= (p.need || 3) ? String(p.rating) : "🔒 " + p.games + "/" + (p.need || 3));
-  function polyCard(p) { return p && p.games ? `<div class="sx-stats">${stat("online games", p.games)}${stat("wins", p.wins)}${stat("rating", ratingOf(p))}${stat("richest finish", money(p.best))}${stat("biggest rent", money(p.rent))}</div>` : '<p class="sx-muted sx-sm">No ranked online games yet.</p>'; }
+  function polyCard(p) {
+    const lv = p && p.level ? `${stat("level", p.level)}${stat("achievements", p.nach || 0)}` : "";
+    return p && p.games ? `<div class="sx-stats">${lv}${stat("online games", p.games)}${stat("wins", p.wins)}${stat("rating", ratingOf(p))}${stat("richest finish", money(p.best))}${stat("biggest rent", money(p.rent))}</div>` : lv ? `<div class="sx-stats">${lv}</div><p class="sx-muted sx-sm">No ranked online games yet.</p>` : '<p class="sx-muted sx-sm">No ranked online games yet.</p>';
+  }
   function ktcaCard(k) { return k ? `<div class="sx-stats">${stat("total earned", nf(k.allTot))}${stat("longest call", dur(k.best))}${stat("Legacy", nf(k.leg))}${stat("achievements", k.ach)}${stat("BAC cards", k.cards)}${stat("active time", hours(k.play))}</div>` : '<p class="sx-muted sx-sm">No cloud save yet.</p>'; }
   function friendBtns(p) {
     if (p.rel === "me") return '<p class="sx-muted sx-sm">This is you.</p>';
@@ -132,7 +135,7 @@ const BACSocial = (() => {
   function drawProfile() {
     if (!prof || prof.error) { show(`${back()}<p class="sx-muted">${esc((prof && prof.error) || "Couldn’t load that player.")}</p>`); return; }
     const p = prof.p;
-    show(`${back()}<div class="sx-head">${avatar(p, true)}<div><h2>${esc(p.name)}</h2>${p.d ? `<small class="sx-muted">Discord: @${esc(p.d)}</small>` : ""}</div></div>${friendBtns(p)}${msg ? `<p class="sx-msg">${esc(msg)}</p>` : ""}
+    show(`${back()}<div class="sx-head">${avatar(p, true)}<div><h2>${esc(p.name)}</h2>${prof.poly && prof.poly.title ? `<span class="sx-ttl">${esc(prof.poly.title)}</span> ` : ""}${p.d ? `<small class="sx-muted">Discord: @${esc(p.d)}</small>` : ""}</div></div>${friendBtns(p)}${msg ? `<p class="sx-msg">${esc(msg)}</p>` : ""}
       <div class="sx-card"><div class="sx-h">🎲 BACopoly</div>${polyCard(prof.poly)}</div>
       <div class="sx-card"><div class="sx-h">📞 Keep the Call Alive</div>${ktcaCard(prof.ktca)}</div>
       ${vsHTML(prof.vs, p.name)}`);
@@ -154,7 +157,7 @@ const BACSocial = (() => {
     const line = (label, a, b, fmt, show) => { const x = +a || 0, y = +b || 0, f = fmt || String, d = (v, s2) => (v === null ? (show ? show(s2) : "–") : f(v)); return `<tr><td>${label}</td><td class="${x > y ? "sx-win" : ""}">${d(a, A.poly)}</td><td class="${y > x ? "sx-win" : ""}">${d(b, B.poly)}</td></tr>`; };
     const pa = A.poly || {}, pb = B.poly || {}, ka = A.ktca, kb = B.ktca, rate = s => (s && s.games ? Math.round(s.wins / s.games * 100) : 0);
     const rated = s => s && s.games >= (s.need || 3) ? s.rating : null;
-    let rows = `<tr class="sx-sec"><td colspan="3">🎲 BACopoly</td></tr>${line("Online games", pa.games || 0, pb.games || 0)}${line("Wins", pa.wins || 0, pb.wins || 0)}${line("Win rate", rate(pa), rate(pb), v => v + "%")}${line("Rating", rated(pa), rated(pb), String, s2 => "🔒 " + ((s2 && s2.games) || 0) + "/" + ((s2 && s2.need) || 3))}${line("Richest finish", pa.best || 0, pb.best || 0, money)}${line("Biggest rent", pa.rent || 0, pb.rent || 0, money)}`;
+    let rows = `<tr class="sx-sec"><td colspan="3">🎲 BACopoly</td></tr>${line("Level", pa.level || 1, pb.level || 1)}${line("Achievements", pa.nach || 0, pb.nach || 0)}${line("Online games", pa.games || 0, pb.games || 0)}${line("Wins", pa.wins || 0, pb.wins || 0)}${line("Win rate", rate(pa), rate(pb), v => v + "%")}${line("Rating", rated(pa), rated(pb), String, s2 => "🔒 " + ((s2 && s2.games) || 0) + "/" + ((s2 && s2.need) || 3))}${line("Richest finish", pa.best || 0, pb.best || 0, money)}${line("Biggest rent", pa.rent || 0, pb.rent || 0, money)}`;
     const v = t.vs && t.vs.poly; if (v && v.games) rows += `${line("Finished ahead (together)", v.me, v.them)}${line("Wins (together)", v.myWins, v.theirWins)}`;
     rows += `<tr class="sx-sec"><td colspan="3">📞 Keep the Call Alive</td></tr>`;
     if (ka || kb) { const k = (f, d) => [ka ? ka[f] : null, kb ? kb[f] : null, d]; [["Total earned", "allTot", nf], ["Longest call", "best", dur], ["Legacy", "leg", nf], ["Achievements", "ach"], ["BAC cards", "cards"], ["Timrek defeats", "bossW"], ["Story events won", "evW"], ["Winters survived", "winters"], ["Active time", "play", hours]].forEach(([n, f, d]) => { const [a, b] = k(f); rows += line(n, a, b, d); }); }

@@ -186,12 +186,14 @@ async function adminNotice(req, env, user) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const b = await req.json().catch(() => ({})), id = parseInt(b.suggestion, 10), kind = String(b.status || "");
   if (!id || !NOTICE_KINDS[kind]) return fail(req, env, 400, "Need a suggestion number and a status (fixed, added, thanks or custom).");
-  const sg = await env.DB.prepare("SELECT id, user_id, text FROM suggestions WHERE id = ?").bind(id).first();
+  const sg = await env.DB.prepare("SELECT id, user_id, text, game FROM suggestions WHERE id = ?").bind(id).first();
   if (!sg || !sg.user_id) return fail(req, env, 404, "No suggestion with that number.");
   const note = String(b.note || "").replace(/\r/g, "").trim().slice(0, 500);
   if (kind === "custom" && !note) return fail(req, env, 400, "Write the reply first.");
   const msg = note || { fixed: "This has been fixed. Thank you for reporting it!", added: "This has been added to the game. Thank you for the idea!", thanks: "We read this and it’s on the list. Thank you!", declined: "We read this, and it isn’t something we’re going to add right now. Thank you for taking the time to send it!" }[kind];
-  const r = await env.DB.prepare("INSERT OR IGNORE INTO notices (user_id, sug_id, kind, quote, msg, need, created) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(sg.user_id, id, kind, sg.text.slice(0, 300), msg, Date.now()).run();
+  const gift = sg.game === "poly" && (kind === "added" || kind === "fixed") ? (kind === "added" ? 200 : 100) : 0;   // BACopoly says thanks in coins (Keep the Call Alive pays income when the pop-up is closed)
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO notices (user_id, sug_id, kind, quote, msg, need, created) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(sg.user_id, id, kind, sg.text.slice(0, 300), gift ? msg + " 🎁 +" + gift + " BACopoly coins as a thank-you." : msg, Date.now()).run();
+  if (gift && r.meta && r.meta.changes) await env.DB.prepare("INSERT INTO poly_prof (user_id, coins, updated) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins").bind(sg.user_id, gift, Date.now()).run();
   return json(req, env, { ok: true, sent: !!(r.meta && r.meta.changes), already: !(r.meta && r.meta.changes) });
 }
 

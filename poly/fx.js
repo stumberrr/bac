@@ -44,6 +44,7 @@ const Dice3 = (() => {
   return {
     html: () => cube() + cube(),
     show(d) { const h = host(); if (!h) return; h.classList.remove("shake", "one", "toss", "dbl"); set(0, d[0] || 1, 0, 0); set(1, d[1] || 1, 0, 0); },
+    skin(id) { const h = host(); if (!h) return; [...h.classList].filter(c => c.startsWith("sk-")).forEach(c => h.classList.remove(c)); if (id && id !== "classic") h.classList.add("sk-" + id); },   // the roller's dice skin (🎖️ shop)
     shake(on) { const h = host(); if (h) h.classList.toggle("shake", !!on); },
     async roll(d, fast) {   // tumble and land on the rolled faces
       const h = host(); if (!h) return;

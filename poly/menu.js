@@ -29,11 +29,13 @@ const Screens = (() => {
     const turns = home ? home.games.filter(g => g.turn).length : 0, inv = home ? home.invites.length : 0;
     $("scr-menu").innerHTML = `<div class="wrap">${head("BACopoly", "The BAC board game")}
       <div class="hero"><div class="t">BACopoly</div><p>Buy BAC’s best moments and inside jokes. Upgrade them. Bankrupt your friends.</p></div>
+      <div class="lvwrap">${PolyProg.menuCard(logged)}</div>
       <div class="menu">
         ${save && save.st && save.st.ph !== "over" ? `<button class="pri" data-m="continue"><i>▶</i><span>Continue your game<small>Round ${save.st.round}${save.st.set.rounds ? " of " + save.st.set.rounds : ""} · you have ${money(save.st.pl[save.me].cash)} · against ${save.st.pl.length - 1} bot${save.st.pl.length > 2 ? "s" : ""}</small></span></button>` : ""}
         <button class="${save ? "" : "pri"}" data-m="solo"><i>🤖</i><span>Play vs bots<small>You and up to 5 bots. No login needed.</small></span></button>
         <button data-m="online"><i>🌐</i><span>Play online${turns || inv ? ` <span class="badge" style="position:static;display:inline-block">${turns + inv}</span>` : ""}<small>${logged ? (turns ? `It’s your turn in ${turns} game${turns > 1 ? "s" : ""}. ` : "") + (inv ? inv + " invite" + (inv > 1 ? "s" : "") + " waiting." : "With friends, with bots, or both.") : "With friends, with bots, or both. Uses your BAC account."}</small></span></button>
-        <button data-m="board"><i>🏆</i><span>Leaderboards<small>Wins, rating and the richest finishes from online games</small></span></button>
+        <button data-pg="open"><i>🎖️</i><span>Levels, achievements and shop<small>${logged ? "Spend coins on dice, rings and titles. See what you’ve unlocked." : "Log in to earn XP and coins from every game."}</small></span></button>
+        <button data-m="board"><i>🏆</i><span>Leaderboards<small>Wins, rating, achievements and levels</small></span></button>
         <button data-m="help"><i>❓</i><span>How to play<small>The rules, the house rules and what’s on the board</small></span></button>
         <button data-m="friends"><i>👥</i><span>Friends${home && home.freq ? ` <span class="badge" style="position:static;display:inline-block">${home.freq}</span>` : ""}<small>${logged ? "Your friends and rivals, compare stats, add people. One list for every BAC game." : "Log in to add friends. One list for every BAC game."}</small></span></button>
         <button data-m="news"><i>📰</i><span>What’s new${newsUnread() ? ' <span class="badge" style="position:static;display:inline-block">NEW</span>' : ""}<small>BACopoly’s update notes</small></span></button>
@@ -48,7 +50,7 @@ const Screens = (() => {
   async function loadHome() {
     if (!Net.token()) { home = null; return null; }
     const r = await Net.api("/poly/home?v=" + newsTop()); homeAt = Date.now();
-    if (r.ok) { home = r.j; PolySocial.setAdmin(!!home.admin); } else if (r.status === 401) home = null;
+    if (r.ok) { home = r.j; PolySocial.setAdmin(!!home.admin); PolyProg.set(home.prof); } else if (r.status === 401) home = null;
     return home;
   }
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online" && !modalOpen()) online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
@@ -117,6 +119,7 @@ const Screens = (() => {
     cfg.bots.forEach(l => { const k = Math.floor(Math.random() * pool.length), t = pool.splice(k, 1)[0]; taken.push(t); seats.push({ n: CAL[t][0], tok: t, bot: l }); });
     const state = POLY.init(seats, cfg.set);
     Game.start({ mode: "solo", state, me: 0, cfg, replay: true });
+    PolyProg.soloStart(cfg.set, cfg.bots.length).then(sid => { if (sid && Game.mode === "solo") Game.sid = sid; });   // logged in: the server notes the game, so it can earn XP once when it ends
   }
 
   /* ---------- 🔎 Browse public games ---------- */
@@ -218,8 +221,9 @@ const Screens = (() => {
   async function board() {
     show("board");
     const el = $("scr-board");
-    const K = { wins: ["Wins", r => r.wins + " win" + (r.wins === 1 ? "" : "s"), r => r.games + " games"], rating: ["Rating", r => r.rating, r => r.games + " games · " + r.wins + " wins"], rich: ["Richest finish", r => money(r.best), r => r.wins + " wins"], rent: ["Biggest rent", r => money(r.rent), r => "in one go"] };
-    el.innerHTML = `<div class="wrap">${head("Leaderboards", "Online games only (at least 2 people, round 8 or later). Tap a player to see their page.", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
+    const K = { wins: ["Wins", r => r.wins + " win" + (r.wins === 1 ? "" : "s"), r => r.games + " games"], rating: ["Rating", r => r.rating, r => r.games + " games · " + r.wins + " wins"], rich: ["Richest finish", r => money(r.best), r => r.wins + " wins"], rent: ["Biggest rent", r => money(r.rent), r => "in one go"],
+      ach: ["Achievements", r => "🏅 " + r.nach, r => "Level " + r.level + (r.title ? " · " + r.title : "")], lvl: ["Level", r => "Lv " + r.level, r => r.xp.toLocaleString("en-US") + " XP · " + r.nach + " achievements" + (r.title ? " · " + r.title : "")] };
+    el.innerHTML = `<div class="wrap">${head("Leaderboards", "Wins, rating, richest and rent: online games with at least 2 people that reach round 8. Achievements and levels: every game. Tap a player to see their page.", "menu")}<div class="card" style="max-width:640px;margin:0 auto"><nav class="tabs lbtab">${Object.keys(K).map(k => `<button data-m="lbk" data-v="${k}" class="${k === lbKind ? "on" : ""}">${K[k][0]}</button>`).join("")}</nav><div id="lbl"><span class="spin"></span></div></div></div>`;
     if (lbKind === "rating" && Net.token() && !home) await loadHome();
     const r = await Net.api("/poly/board?kind=" + lbKind);
     if (cur !== "board") return;
@@ -261,6 +265,7 @@ const Screens = (() => {
         <li><b>Ways to play</b>: Quick, Standard, Long, Classic (the real board game rules, no round limit) and BAC chaos set all of these at once.</li>
       <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
       <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you’re back. Games count for the leaderboards once at least 2 people play and the game reaches round 8. Everyone’s rating starts at 1000 and shows on the leaderboard after 3 ranked games. A rating only drains after a long break: a month without a ranked game while lots of other games are played.</p>
+      <h3>Levels, coins and the shop 🎖️</h3><p>Logged in, every game you finish earns XP: more for longer games, a win, 2nd place and other people at the table. Solo games against bots give 60% (up to 8 a day), and a game you skip to the end of gives almost nothing. Coins come from XP, every new level and achievements: spend them in the 🛍️ Shop (🎖️ in the menu) on dice skins, a ring around your piece and a title. Other players see them in online games.</p>
       <h3>Public games</h3><p>Online games are public unless you turn off <b>🌐 Public game</b> in the rules. Public games show up in <b>🔎 Browse</b> (in Play online): anyone can join the lobby, or watch once it starts. While you watch, tap a 🤖 bot to take over its seat, and if someone leaves you get offered their seat (first to say yes gets it). Games you join part-way don’t count for the leaderboards.</p>
       <h3>What’s on the board</h3><div class="hsets">${sets}</div>
       <div class="hset"><div class="hsh" style="--gc:#d9ffff"><b>The BAC videos</b> <span class="muted small">railroads · ₵200</span></div>${POLY.RR.map(x => `<div class="hp">${thumb(SQ[x], "md")}<div><b>${esc(SQ[x].n)}</b><small>${esc(SQ[x].d)}</small></div></div>`).join("")}</div>
@@ -327,7 +332,7 @@ const Screens = (() => {
     if (m === "menu") { menu(); return; }
     if (m === "solo") { solo(); return; }
     if (m === "solostart") { soloStart(); return; }
-    if (m === "continue") { const s = J(LS.get("bacopoly-solo"), null); if (s && s.st) Game.start({ mode: "solo", state: s.st, me: s.me, cfg: s.cfg }); return; }
+    if (m === "continue") { const s = J(LS.get("bacopoly-solo"), null); if (s && s.st) Game.start({ mode: "solo", state: s.st, me: s.me, cfg: s.cfg, sid: s.sid || 0 }); return; }
     if (m === "online") { online(); return; }
     if (m === "board") { board(); return; }
     if (m === "lbk") { lbKind = b.dataset.v; board(); return; }

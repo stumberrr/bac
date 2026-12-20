@@ -6,6 +6,13 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:6, v:"1.5", date:"Dec 20, 2026", title:"Levels, coins and the shop", items:[
+  "🎖️ Levels: every game you finish earns XP, and your level bar sits at the top of the menu. Longer games, wins and playing against other people earn more. Solo games against bots count too (60%, up to 8 a day). Log in to start earning.",
+  "🪙 Coins come from XP, from every new level and from achievements. Spend them in the 🛍️ Shop on dice skins, a ring around your piece and a title under your name. Everyone sees them in online games, and some only unlock at a level or with an achievement.",
+  "🏅 27 achievements, from Full Set and Crowned to Timrek’s Nightmare and Wrecking Ball. The 🏆 Leaderboards have new Achievements and Level tabs.",
+  "Already played ranked online games? You start with 100 XP for each one, plus the achievements your record already earns.",
+  "💡 A suggestion that gets added now earns 200 coins as a thank-you (a bug report that gets fixed: 100)."
+ ]},
  {n:5, v:"1.4", date:"Dec 20, 2026", title:"Public games", items:[
   "🔎 Browse games: online games are public now (unless you switch off 🌐 Public game in the rules). 🌐 Play online lists open lobbies you can join and games you can watch.",
   "👀 Watch any public game live. While you watch, you can take over any seat a bot is playing, and if someone leaves you get first dibs on their seat (whoever says yes first gets it).",

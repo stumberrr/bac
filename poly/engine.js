@@ -252,7 +252,23 @@
   const groupFull = (own, g, i) => GSQ[g].every(x => own[x] === i);
   const unmortCost = sq => Math.ceil(SQ[sq].price / 2 * 1.1);
   const mortFee = sq => Math.ceil(SQ[sq].price / 20);   // 10% of the mortgage value, paid by whoever receives a mortgaged property in a trade
-  function ev(s, e) { e.n = s.evn++; s.evs.push(e); if (s.evs.length > 80) s.evs.splice(0, s.evs.length - 80); }
+  function ev(s, e) { e.n = s.evn++; s.evs.push(e); if (s.evs.length > 80) s.evs.splice(0, s.evs.length - 80); tally(s, e); }
+  // each player's running numbers for the game (pl[i].st): read at the end for XP and achievements (see 11. PROGRESS)
+  function tally(s, e) {
+    const inc = (i, k) => { const p = s.pl[i]; if (p && p.st) p.st[k] = (p.st[k] || 0) + 1; };
+    switch (e.k) {
+      case "set": inc(e.p, "sets"); break;
+      case "build": inc(e.p, "ups"); if (e.lvl === 5) inc(e.p, "crown"); break;
+      case "timbeat": inc(e.p, "tim"); break;
+      case "bagel": if (e.b === "gold" || e.b === "blessed") inc(e.p, "bagel"); break;
+      case "trade": inc(e.p, "trades"); inc(e.to, "trades"); break;
+      case "won": inc(e.p, "auc"); break;
+      case "jail": inc(e.p, "jail"); break;
+      case "roll": if (e.d && e.d[0] === e.d[1]) inc(e.p, "dbl"); break;
+      case "owe": if (s.pl[e.p] && s.pl[e.p].st) s.pl[e.p].st.owed = 1; break;
+      case "bankrupt": if (e.by >= 0) inc(e.by, "ko"); break;
+    }
+  }
   function worth(s, i) {
     let w = s.pl[i].cash;
     OWN.forEach(x => { if (s.own[x] === i) w += (s.mort[x] ? SQ[x].price / 2 : SQ[x].price) + (SQ[x].t === "p" ? s.lvl[x] * GROUPS[SQ[x].g].house : 0); });
@@ -444,7 +460,7 @@
     p.place = alive(s).length + 1;
     s.trades = s.trades.filter(t => t.from !== i && t.to !== i);
     if (s.debt && s.debt.p === i) s.debt = null;
-    ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt", bank: bank ? 1 : 0 });
+    ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt", bank: bank ? 1 : 0, by: why === "resign" ? -1 : cred });
     const al = alive(s);
     if (al.length === 1) { s.win = al[0]; s.pl[al[0]].place = 1; s.ph = "over"; s.auc = null; s.debt = null; s.trades = []; s.bagel = null; s.tim = null; ev(s, { k: "win", p: al[0], why: "last", nw: [[al[0], worth(s, al[0])]] }); return; }
     if (s.auc) {
@@ -842,8 +858,80 @@
     return null;
   }
 
+  /* ---------- 11. PROGRESS: levels, XP, coins, achievements and cosmetics ----------
+     The server hands these out (online games from its own copy of the game; solo games from the summary the page sends, with limits),
+     the page only shows them. summary(state, i) is what a finished game is worth to player i. */
+  const XP_NEED = l => 100 + 50 * (l - 1);   // XP to go from level l to l + 1
+  function levelOf(xp) { let l = 1, left = Math.max(0, Math.floor(xp || 0)); while (left >= XP_NEED(l) && l < 99) { left -= XP_NEED(l); l++; } return { level: l, into: left, need: XP_NEED(l) }; }
+  function summary(s, i, humans) {
+    const p = s.pl[i], st = p.st || {};
+    return { rounds: s.set.rounds ? Math.min(s.round, s.set.rounds) : s.round, len: s.set.len || "", win: s.win === i ? 1 : 0, place: p.place || 0, out: p.out ? 1 : 0, worth: p.out ? 0 : worth(s, i),
+      props: OWN.filter(x => s.own[x] === i).length, sets: st.sets || 0, crown: st.crown || 0, ups: st.ups || 0, big: st.big || 0, rent: st.rent || 0, tim: st.tim || 0, bagel: st.bagel || 0,
+      trades: st.trades || 0, auc: st.auc || 0, jail: st.jail || 0, dbl: st.dbl || 0, owed: st.owed || 0, ko: st.ko || 0, laps: st.laps || 0, players: s.pl.length, humans: humans || 0, gaveUp: p.left ? 1 : 0 };
+  }
+  // XP for a finished game: longer games and better finishes are worth more; games against people count extra. Solo games (vs bots, on your device) give 60%.
+  function gameXP(sum, online) {
+    let xp = 20 + 3 * Math.min(40, sum.rounds || 0) + (sum.win ? 60 : sum.place === 2 ? 25 : 0) + 10 * Math.min(4, sum.humans || 0);
+    if (!online) xp = Math.round(xp * 0.6);
+    return sum.gaveUp ? Math.min(xp, 15) : xp;
+  }
+  // t(sum, tot, level): sum = this game, tot = your totals including this game
+  const ACH = [
+    { id: "first", n: "First Roll", d: "Finish a game.", c: 25, t: (g, T) => T.games >= 1 },
+    { id: "win1", n: "Back And Committed", d: "Win a game.", c: 50, t: (g, T) => T.wins >= 1 },
+    { id: "games10", n: "Regular Caller", d: "Finish 10 games.", c: 100, t: (g, T) => T.games >= 10 },
+    { id: "win10", n: "Committed for Life", d: "Win 10 games.", c: 200, t: (g, T) => T.wins >= 10 },
+    { id: "games50", n: "Day 300", d: "Finish 50 games.", c: 300, t: (g, T) => T.games >= 50 },
+    { id: "set", n: "Full Set", d: "Own a whole set.", c: 30, t: g => g.sets >= 1 },
+    { id: "sets3", n: "Collector", d: "Complete 3 sets in one game.", c: 100, t: g => g.sets >= 3 },
+    { id: "crown", n: "Crowned", d: "Max out a property (👑).", c: 60, t: g => g.crown >= 1 },
+    { id: "landlord", n: "Landlord", d: "Finish a game owning 10 or more properties.", c: 80, t: g => !g.out && g.props >= 10 },
+    { id: "tycoon", n: "Tycoon", d: "Finish a game worth ₵10,000 or more.", c: 120, t: g => g.worth >= 10000 },
+    { id: "rent500", n: "Pay Up", d: "Collect ₵500 or more rent in one go.", c: 60, t: g => g.big >= 500 },
+    { id: "rent1500", n: "Highway Robbery", d: "Collect ₵1,500 or more rent in one go.", c: 150, t: g => g.big >= 1500 },
+    { id: "timrek", n: "Timrek Slayer", d: "Beat Timrek the Terrible.", c: 50, t: (g, T) => T.tim >= 1 },
+    { id: "timrek5", n: "Timrek’s Nightmare", d: "Beat Timrek 5 times.", c: 150, t: (g, T) => T.tim >= 5 },
+    { id: "bagel", n: "Bagel Baron", d: "Collect 3 good bagels in one game.", c: 40, t: g => g.bagel >= 3 },
+    { id: "trader", n: "Dealmaker", d: "Make 3 trades in one game.", c: 60, t: g => g.trades >= 3 },
+    { id: "auction", n: "Going Once", d: "Win an auction.", c: 30, t: g => g.auc >= 1 },
+    { id: "wac", n: "We Are Committed", d: "Get stuck in WAC 3 times in one game.", c: 30, t: g => g.jail >= 3 },
+    { id: "dbl", n: "Doubles Trouble", d: "Roll doubles 5 times in one game.", c: 30, t: g => g.dbl >= 5 },
+    { id: "laps", n: "Frequent Caller", d: "Pass Welcome In! 10 times in one game.", c: 50, t: g => g.laps >= 10 },
+    { id: "comeback", n: "Comeback Call", d: "Win a game after owing more than you had.", c: 100, t: g => g.win && g.owed },
+    { id: "ko3", n: "Wrecking Ball", d: "Bankrupt 3 players in one game.", c: 120, t: g => g.ko >= 3 },
+    { id: "classic", n: "Last One Standing", d: "Win a Classic game (no round limit).", c: 150, t: g => g.win && g.len === "classic" },
+    { id: "online", n: "Online", d: "Finish an online game with another person.", c: 40, t: (g, T) => T.online >= 1 },
+    { id: "beatfriend", n: "Beat a Friend", d: "Win an online game against another person.", c: 80, t: (g, T) => T.owins >= 1 },
+    { id: "lvl5", n: "Level 5", d: "Reach level 5.", c: 0, t: (g, T, L) => L >= 5 },
+    { id: "lvl10", n: "Level 10", d: "Reach level 10.", c: 0, t: (g, T, L) => L >= 10 },
+  ];
+  // cosmetics: bought with coins (price), unlocked at a level (lvl) or by an achievement (ach). Others see them in online games.
+  const COS = {
+    dice: [{ id: "classic", n: "Classic" }, { id: "bac", n: "BAC Blue", price: 150 }, { id: "bagel", n: "Bagel", price: 300 }, { id: "snow", n: "Winter Bagel", price: 400 }, { id: "gold", n: "Golden", price: 600 },
+      { id: "glitch", n: "Call Dropped", price: 800 }, { id: "timrek", n: "Timrek Green", lvl: 8 }, { id: "day300", n: "Day 300", ach: "games50" }],
+    ring: [{ id: "none", n: "No ring" }, { id: "glow", n: "Committed Glow", lvl: 5 }, { id: "gold", n: "Gold", price: 400 }, { id: "ice", n: "Frozen", price: 500 }, { id: "rainbow", n: "Rainbow", price: 900 },
+      { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }],
+    title: [{ id: "none", n: "No title" }, { id: "newcomer", n: "New Caller", lvl: 2 }, { id: "lurker", n: "Professional Lurker", price: 150 }, { id: "landlord", n: "The Landlord", price: 250 },
+      { id: "regular", n: "Regular", lvl: 4 }, { id: "chaos", n: "Agent of Chaos", price: 500 }, { id: "baron", n: "Bagel Baron", ach: "bagel" }, { id: "slayer", n: "Timrek Slayer", ach: "timrek" },
+      { id: "dealer", n: "Dealmaker", ach: "trader" }, { id: "tycoon", n: "Tycoon", ach: "tycoon" }, { id: "committed", n: "Back And Committed", ach: "win10" }, { id: "legend", n: "BAC Legend", lvl: 20 }],
+  };
+  const cosOf = (slot, id) => (COS[slot] || []).find(x => x.id === id) || null;
+  // prof: { xp, ach: [ids], owned: [ids like "dice:gold"] }
+  function cosUnlocked(prof, slot, id) { const c = cosOf(slot, id); if (!c) return false; if (c.price) return (prof.owned || []).includes(slot + ":" + id); if (c.lvl) return levelOf(prof.xp).level >= c.lvl; if (c.ach) return (prof.ach || []).includes(c.ach); return true; }
+  // a finished game's rewards. prof: { xp, coins, ach, tot }. Returns { xp, coins, ach (new ids), lv0, lv1, tot }
+  function award(prof, sum, online) {
+    const xp = gameXP(sum, online), lv0 = levelOf(prof.xp).level, lv1 = levelOf((prof.xp || 0) + xp).level, T = Object.assign({}, prof.tot || {});
+    const add = (k, v) => { T[k] = (T[k] || 0) + (v || 0); };
+    add("games", 1); add("wins", sum.win); add("tim", sum.tim); add("rounds", sum.rounds);
+    if (online && sum.humans) { add("online", 1); add("owins", sum.win); }
+    const have = new Set(prof.ach || []), fresh = sum.gaveUp ? ACH.filter(a => /^lvl/.test(a.id) && !have.has(a.id) && a.t(sum, T, lv1)) : ACH.filter(a => !have.has(a.id) && a.t(sum, T, lv1));
+    const coins = Math.floor(xp / 4) + 50 * (lv1 - lv0) + fresh.reduce((c, a) => c + a.c, 0);
+    return { xp, coins, ach: fresh.map(a => a.id), lv0, lv1, tot: T };
+  }
+  const PROG = { XP_NEED, levelOf, summary, gameXP, ACH, COS, cosOf, cosUnlocked, award };
+
   return {
-    VERSION, M, CALLERS, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
+    VERSION, M, CALLERS, PROG, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
     init(seats, set, rng) {
       rng = rng || Math.random; set = cleanSet(set);
       const n = Math.max(2, Math.min(6, (seats || []).length));

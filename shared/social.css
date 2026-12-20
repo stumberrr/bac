@@ -35,3 +35,4 @@
 .sx-cmp td+td{white-space:nowrap}.sx-cmp td.sx-win{color:#3ddc97}.sx-cmp td.sx-win::after{content:" ✓"}.sx-cmp tr.sx-sec td{background:none;color:#9aa0ba;font-size:12px;text-transform:uppercase;letter-spacing:.06em;padding:10px 2px 2px;text-align:left}
 .sx-spin{display:inline-block;width:14px;height:14px;border:2px solid #fff4;border-top-color:#fff;border-radius:50%;animation:sxsp .8s linear infinite;vertical-align:-2px}@keyframes sxsp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.sx-box{animation:none}}
+.sx-ttl{display:inline-block;font-size:12px;font-weight:800;color:#ffd84a;background:#ffd84a1a;border-radius:8px;padding:1px 7px;margin:2px 0}
