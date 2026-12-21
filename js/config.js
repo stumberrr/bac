@@ -81,7 +81,7 @@ const CALLERS = [
  {name:"Bagel",tag:"B",color:"#f0a04b",img:"bagel",desc:"Hey Look! It's Bagel.",up:[["Extra Crunchy Crackers","Pretty awesome."],["Sesame Seed Surplus","Seeds everywhere."],["Everything Bagel Everywhere","Everything. Everywhere."],["Cream Cheese Overflow","Spread it on thick."],["The Bagel Cracker Guarantee","Guaranteed crunch."]]},
  {name:"Jason",tag:"J",color:"#4aa3ff",img:"jason",desc:"Let's run that back. Fox boy.",up:[["Timeline Snap","Cuts land right on the beat."],["Color Correction Pass","Everything pops."],["Render Farm","Exports while he sleeps."],["All-Nighter Edit","Coffee for breakfast, lunch and dinner."],["Final Cut, Final Final","No, really, the last one."]]},
  {name:"BrandonMP611",tag:"M",color:"#e86bd0",img:"brandon",desc:"BAC owner. A sonic cheeseburger.",up:[["Sonic Cheeseburger","Fuel for inspirational words."],["Inspirational Quote Wall","So many words."],["Moon-Growing Kit","You could grow a moon."],["Two Birds, One Stone","Efficient wisdom."],["MS Paint Masterpiece","Owner of Paint, after all."]]},
- {name:"ValorVanquish",tag:"V",color:"#3ddc97",img:"val",desc:"RNGdle master. No more orVanquish.",up:[["Lucky Seven Charm","Rolls just a bit better."],["Horshad Badge","A badge nobody can pronounce."],["Quartet Streak","Four of a kind, every time."],["Liftoff Roll","The RNG ascends."],["Six Visions","The roll sees everything."]]},
+ {name:"Blocks",tag:"Bl",color:"#9b5de5",img:"blocks",desc:"The MCCI streamer of all time",up:[["Crown Cosmetic","Wears it everywhere."],["Parkour Warrior Run","No checkpoints needed."],["Battle Box Clutch","1v4. Won it."],["Sky Battle Bridge","Built mid-fight."],["Stream Raid","The whole chat came along."]]},
  {name:"Timer",tag:"T",color:"#ffc857",img:"timer",desc:"His name spelled backwards is Intel.",up:[["Stopwatch Upgrade","Tick, tick, tick."],["Director’s Chair","Wheels included."],["Megaphone","ACTION!"],["Slate Clapper","Scene one, take one."],["Time Is Relative","Especially on a call."]]},
  {name:"Mortimer",tag:"🐢",color:"#6aa84f",img:"mortimer",desc:"Founding BACer without a BACup.",up:[["Self-Recollection","Doing some, lately."],["Morning Coffee Routine","Best news over breakfast."],["Monumental Milestone Speech","Every milestone is monumental."],["The Mortimer Guarantee","Right next to the BAC guarantee."],["Tortoise Wisdom","Slow, steady, committed."]]},
  {name:"Peter from the Theatre",tag:"P",color:"#b07cff",img:"peter",desc:"Put his cat in the heater.",up:[["Dramatic Pause","…"],["Standing Ovation","For a Discord call."],["Velvet Curtain","Opens on cue."],["Spotlight Solo","All eyes on the call."],["Opening Night","Every night is opening night."]]},
@@ -128,15 +128,15 @@ const AUTO_UP_NAMES  = ["Rookie","Regular","Veteran","Master","Legend"];  // use
 
 /* ---------- 7. RANDOM EVENTS (the banners that pop up) ---------------- */
 const EVENTS = [
- {id:"crash",bad:1,t:"💻 Val’s PC crashed!",d:"Restart it before the call drops.",b:"Restart PC"},
+ {id:"crash",bad:1,t:"💻 Blocks’ PC crashed mid-stream!",d:"Restart it before the call drops.",b:"Restart PC"},
  {id:"tim",bad:1,t:TIMF+" Timrek the Terrible is reading the terms of service",d:"He wants to host. Distract him with a business card.",b:"Hand over a business card"},
  {id:"spoon",t:"🥄 Sponsor: Utensils Minus",d:"The handleless spoon! Not for soup. Batteries sold separately.",b:"Buy a handleless spoon"},
  {id:"octo",t:"🐙 BrandonMP611’s aquatic fact",d:"Octopi start with zero hearts and grow all three.",b:"Learn something"},
- {id:"rng",t:"🎲 Val’s RNGdle roll",d:"A bonus roll is ready!",b:"Roll the dice"},
+ {id:"rng",t:"🎲 Bonus RNGdle roll",d:"A bonus roll is ready!",b:"Roll the dice"},
  {id:"inc",t:"📣 Rate this on a scale from one to incredible",d:"There is no too incredible.",b:"Incredible!"}
 ];
 const QUIPS = ["I’ve been doing some self-recollection lately.","That’s the BAC guarantee and the Mortimer guarantee.","Hey, look. Hey, look. Hey, look.","Wabadable approved.","Never too incredible. Only incredible.","Enjoy the show.","Timrek the Terrible is definitely not reading the terms of service."];
-const BOT_LINES = ["🤖 Timer: those clicks are on a perfect beat. Even Mortimer isn’t that consistent.","🤖 Timrek the Terrible reported you for botting. Commitment confiscated.","🤖 Back And Committed means BY HAND. Commitment removed.","🤖 BrandonMP611 says your clicking has the rhythm of a metronome with no soul.","🤖 Val rolled to check for an autoclicker and got a critical hit.","🤖 Jason reviewed the footage: the cursor hasn’t budged in 20 clicks. Suspicious.","🤖 Mortimer: I’ve been doing some self-recollection, and I don’t recall humans clicking this evenly.","🤖 Autoclickers aren’t committed. They’re just clicking."];
+const BOT_LINES = ["🤖 Timer: those clicks are on a perfect beat. Even Mortimer isn’t that consistent.","🤖 Timrek the Terrible reported you for botting. Commitment confiscated.","🤖 Back And Committed means BY HAND. Commitment removed.","🤖 BrandonMP611 says your clicking has the rhythm of a metronome with no soul.","🤖 RNGdle rolled to check for an autoclicker and got a critical hit.","🤖 Jason reviewed the footage: the cursor hasn’t budged in 20 clicks. Suspicious.","🤖 Mortimer: I’ve been doing some self-recollection, and I don’t recall humans clicking this evenly.","🤖 Autoclickers aren’t committed. They’re just clicking."];
 
 /* ---------- 8. STORY CLIPS ----------------------------------------------
    [video number, start second, end second, title]. They cover the whole of all
@@ -149,9 +149,9 @@ const VIDEO_NAMES = {1:"BAC 1: The 4 Million Second Discord Call",2:"BAC 2: We S
 const BOSS_REEL = "Timrek the Terrible";   // finishing this reel the first time starts the first boss fight
 const PROLOGUE = "The old group, WAC, got way too toxic. So we dipped, regrouped, and came back as Back And Committed. The mission: one Discord call that lasts a very, very, very long time. Don’t let it end.";
 // Clips that play in the corner when a random event appears: [video, start, end]
-const EVENT_CLIPS = {crash:[3,684,700],tim:[3,114,130],spoon:[2,187,236],octo:[3,576,617],rng:[3,700,725],inc:[2,54,65]};
+const EVENT_CLIPS = {tim:[3,114,130],spoon:[2,187,236],octo:[3,576,617],inc:[2,54,65]};
 // Short sound effects played at random: [video, start, end]
-const SFX_CLIPS = [[2,56,62],[1,0,3],[1,3,8],[3,154,160],[3,684,688],[1,41,46],[2,40,46],[3,527,533],[3,560,566]];
+const SFX_CLIPS = [[2,56,62],[1,0,3],[1,3,8],[3,154,160],[1,41,46],[2,40,46],[3,527,533],[3,560,566]];
 
 /* ---------- 9. MINI STORY EVENTS -----------------------------------------
    Small challenges that trigger the first time you finish a reel.
@@ -165,7 +165,7 @@ const STORY_EVENTS = [
  {id:"spoonqa",after:"Utensils Minus",type:"mash",icon:"🥄",title:"Handleless Spoon Stress Test",text:"Mash Hey, look! to test the spoon!",goal:30,time:12},
  {id:"goober",after:"Goober",type:"catch",icon:"🤪",title:"Goober Whack",text:"Everyone is a goober. Click every goober!",emoji:"🤪",count:10,time:15},
  {id:"hearts",after:"Octopus Hearts",type:"catch",icon:"🐙",title:"Grow Three Hearts",text:"Octopi start with zero hearts. Catch them all!",emoji:"❤️",count:3,time:12},
- {id:"badgequiz",after:"RNG Roll",type:"pick",icon:"🎲",title:"Val’s Badge Quiz",text:"What does the Horshad badge mean?",options:[["Divisible by its own digit sum",1],["Contains a horse",0],["Ends in 800",0]]}
+ {id:"badgequiz",after:"RNG Roll",type:"pick",icon:"🎲",title:"RNGdle Badge Quiz",text:"What does the Horshad badge mean?",options:[["Divisible by its own digit sum",1],["Contains a horse",0],["Ends in 800",0]]}
 ];
 
 /* ---------- 9a. INTERRUPTIONS ---------------------------------------------
@@ -224,13 +224,13 @@ const MINIGAMES = [
  {id:"rhy",name:"Best Day Rhythm",icon:"🎵",after:"Best Day of My Life",tiers:[11000,19000,27000,33000],music:["best","rhy"],how:"Press D F J K (or tap the lanes) as the notes reach the line. Notes follow the real song."}
 ];
 
-/* ---------- 10. VAL’S RNGdle -------------------------------------------
+/* ---------- 10. RNGdle -------------------------------------------------
    Each roll is a random 10-digit number (like the real thing). Its size sets the
    rarity and its digits can earn badges. test(d, n): d = the 10 digits as text,
    n = the number. Return true to award the badge. Add your own badge any time! */
 const RARITIES = ["Common","Uncommon","Rare","Epic","Legendary"];
 const RARITY_CUTOFFS = [50,78,93,99];   // percent: below 50 = Common, below 78 = Uncommon, ...
-const RARITY_QUIPS = ["It was a common. It was always going to be a common.","Not bad. Not good. Uncommon.","A rare roll! Val nods approvingly.","EPIC! Val rolls his eyes and admits it’s epic.","LEGENDARY. Val has been waiting his whole life."];
+const RARITY_QUIPS = ["It was a common. It was always going to be a common.","Not bad. Not good. Uncommon.","A rare roll! Nice.","EPIC! Even the dice look surprised.","LEGENDARY. The whole call heard about it."];
 const digitSum = d => [...d].reduce((a,c)=>a+ +c,0);
 const count = (d,c) => d.split(c).length-1;
 const isPrime = n => { if(n<2)return false; for(let i=2;i*i<=n;i++) if(n%i===0) return false; return true; };
@@ -285,7 +285,7 @@ const FX_TEXT = {
  frz:v=>`Frenzy multiplier +${v}x`, wrath:v=>`${Math.round(-v*100)}% fewer counterfeit bagels`, lucky:v=>`Lucky bagels pay ${v+1}x`,
  cost:v=>`Callers cost ${Math.round(-v*100)}% less`, start:v=>`Every new call starts with ${v>=1e3?v.toLocaleString():v} commitment`,
  bhp:v=>`Timrek has ${Math.round(-v*100)}% less health`, bt:v=>`+${v}s to beat Timrek`, brw:v=>`Boss rewards ${v+1}x`,
- luck:v=>`Val’s rolls skew ${Math.round(v*100)}% luckier`, rwd:v=>`Val’s roll rewards ${v+1}x`,
+ luck:v=>`RNGdle rolls skew ${Math.round(v*100)}% luckier`, rwd:v=>`RNGdle roll rewards ${v+1}x`,
  gl:v=>`+${Math.round(v*100)}% to ALL income`, achb:v=>`Each achievement gives +${(v*100).toFixed(1)}% more income`, legb:v=>`Each Legacy point gives +${(v*100).toFixed(2)}% more income`,
  bless:v=>`Blessed counterfeit bagels are ${Math.round(v*100)}% more common`, wfreq:v=>`Winter bagels show up ${Math.round(v*100)}% more often`,
  evw:v=>`Each story event win gives +${(v*100).toFixed(1)}% more income`, bossb:v=>`Each Timrek defeat gives +${(v*100).toFixed(1)}% more income`,
@@ -313,8 +313,8 @@ const LEG_ARMS = [
  {id:"cl",name:"Callers",icon:"📞",
   main:[["Group Discount","🏷️","cost",-.04],["Bulk Invites","📨","cost",-.04],["Head Start","🏁","start",5e4],["Friend of a Friend","👥","cost",-.06],["Cheap Headsets","🔈","cost",-.06],["Free Trial","🎟️","start",5e7]],
   side1:[["Referral Bonus","📣","cost",-.04],["Group Chat","💬","start",5e5]], side2:[["Loyalty Program","💳","cost",-.06],["Everyone’s Invited","🎉","cost",-.08]]},
- {id:"tv",name:"Timrek and Val",icon:"🎩",
-  main:[["Timrek Repellent","🧴","bhp",-.08],["Extra Time","⏱️","bt",4],["Spoils of War","⚔️","brw",1],["Val’s Lucky Dice","🎲","luck",.1],["Timrek’s Weakness","🎯","bhp",-.12],["Victory Parade","🎺","brw",2]],
+ {id:"tv",name:"Timrek and RNGdle",icon:"🎩",
+  main:[["Timrek Repellent","🧴","bhp",-.08],["Extra Time","⏱️","bt",4],["Spoils of War","⚔️","brw",1],["Lucky Dice","🎲","luck",.1],["Timrek’s Weakness","🎯","bhp",-.12],["Victory Parade","🎺","brw",2]],
   side1:[["Pocket Sand","🏖️","bhp",-.05],["Boss Bonus","🏅","bossb",.01]], side2:[["Roll Jackpot","🎰","rwd",2],["Legendary Luck","🌈","luck",.2]]},
  {id:"ms",name:"Mastery",icon:"⭐",
   main:[["Veteran","🎖️","gl",.04],["Collector","🗃️","gl",.04],["Completionist","✅","achb",.004],["Old Reliable","🧰","gl",.08],["Legacy Echo","🔔","legb",.002],["Overachiever","🏆","achb",.004]],
@@ -331,7 +331,7 @@ const LEG_FAR = {
  ck:[["Autograph Fingers","✍️","click",4],["Lucky Strike","🎯","crit",.02],["Finger Gym","🏋️","click",6],["Critical Look","💢","crit",.03],["The Hand of God","🖐️","click",10]],
  lk:[["Bagel Magnet","🧲","gbf",.3],["Everlasting Bagels","🥖","gbd",8],["Frenzy Forever","♾️","frzt",15],["Hot Streak","🔥","frz",4],["Event Horizon","🕳️","gbf",.5]],
  cl:[["Mass Invite","📬","cost",-.06],["Call Center","☎️","dbn",5],["Wholesale","📦","cost",-.08],["Loyalty Gold","🏅","dbn",10],["Speed Dial","⚡","cost",-.1]],
- tv:[["Boss Rush","🏃","brw",3],["Timrek’s Nightmare","😱","bossb",.01],["Dice Mastery","🎲","luck",.25],["Val’s Casino","🎰","rwd",4],["The Final Showdown","🥊","bossb",.02]],
+ tv:[["Boss Rush","🏃","brw",3],["Timrek’s Nightmare","😱","bossb",.01],["Dice Mastery","🎲","luck",.25],["RNGdle Casino","🎰","rwd",4],["The Final Showdown","🥊","bossb",.02]],
  ms:[["Arcade Regular","🕹️","medb",.01],["Trophy Case","🏆","achb",.002],["Web Weaver","🕸️","nodeb",.002],["High Scorer","🎯","medb",.015],["Living Legend","🌟","legb",.002]]};
 const LEG_FAR_COSTS = [8, 12, 18, 27, 40];
 const LEG_MYTHIC = [["The Long Distance Call","🌌","legb",.002],["Golden Handshake","🤲","gl",.2],["Bagel Dynasty","🏯","cps",.25],["Hall of Fame","🏛️","nodeb",.004]];   // each needs the tips of two neighbouring chains
@@ -380,7 +380,7 @@ const TIPS = {
  upgrades:"One-time purchases. Caller upgrades double that caller’s output. Headsets make Hey, look! pay more. Time upgrades speed up the call. Hover for details, tap twice on phones to buy.",
  legacy:"Legacy is prestige. Starting a NEW CALL resets your callers, upgrades and commitment, and pays out the Legacy points your lifetime earnings have earned so far (so restarting over and over does not help, and points keep getting harder to earn). Every point gives a small permanent income bonus, spent or not, and you also spend points in the Legacy web.",
  tree:"The Legacy web. Start at the Midnight node in the center and grow outward along the arms. A node needs ANY node it is attached to; the far capstones need BOTH of theirs. Drag to pan, pinch or scroll to zoom, tap a node to read it, then press Buy. You can refund the whole web once per call.",
- val:"Val’s RNGdle! You get one roll a day, plus bonus rolls from Val’s random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",
+ val:"RNGdle! You get one roll a day, plus bonus rolls from a random event. Each roll is a 10-digit number. Its size sets the rarity and its digits can earn badges. Collect all 20 badges.",
  rarity:"Rarity depends on how big your number is out of 10 billion: bottom 50% is Common, up to 78% Uncommon, 93% Rare, 99% Epic, and the top 1% is Legendary.",
  streak:"Roll on consecutive real days to build a streak.",
  arc:"The Arcade: every minigame you have met in the story, any time you like. Each medal pays a small reward once, ever; after that it is high scores and leaderboards.",
@@ -391,7 +391,7 @@ const TIPS = {
  gold:"Golden bagels float across the screen. Click them quickly for frenzies, luck and more. Counterfeit red ones are Timrek’s and usually hurt you… usually.",
  real:"Our REAL Discord call, counted from January 1, 2026. This is separate from your in-game call.",
  playtime:"Time you are really playing: the page is open and you tapped, clicked or pressed a key in the last 10 minutes.",
- progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, Val’s badges and story events.",
+ progress:"Your overall completion, averaged across callers, upgrades, achievements, reels, the Legacy tree, RNGdle badges and story events.",
  events:"Little challenges that unlock when you finish certain reels. Finishing one adds +1% income forever."
 };
 
@@ -403,7 +403,7 @@ const MAYORS = [
  {title:"Everything Bagel",fx:{gbf:0.15,gbd:2,lucky:0.2}},
  {title:"Cut To The Beat",fx:{gl:0.03,spd:0.04,frzt:5}},
  {title:"Owner's Orders",fx:{gl:0.04,achb:0.001,cost:-0.02}},
- {title:"Lucky Roll",fx:{luck:0.1,rwd:0.25,crit:0.01}},
+ {title:"Crown Grind",fx:{crit:0.015,lucky:0.15,gl:0.03}},
  {title:"Time Lord",fx:{spd:0.05,frz:1,bt:2}},
  {title:"Founder's Patience",fx:{drain:-0.05,heal:0.5,kept:0.05}},
  {title:"Cat In The Heater",fx:{evw:0.005,wrath:-0.15,crit:0.01}},

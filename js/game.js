@@ -1,7 +1,7 @@
 /* ==========================================================================
    game.js  |  THE GAME ENGINE
    Saves, formulas, upgrades, achievements, clicking, random events, golden
-   and winter bagels, Val's RNGdle, Legacy (prestige), and the main
+   and winter bagels, RNGdle, Legacy (prestige), and the main
    tick() that runs once per second.
    Edit numbers in config.js. Only touch this file to change HOW things work.
    ========================================================================== */
@@ -46,7 +46,7 @@ function newSave(){ return {
   bq:1,                                    // buy amount for callers: 1, 10 or 100
   buys:0, cb:0, wr:0, cc:0, revN:0, ff:0, zen:0, qd:0, lc:0, l7:0, thm:0, sd:{}, seen:{},   // achievement counters: purchases, best clicks in 10s, counterfeit bagels, close calls, revives, fastest-call tier, hands-off, quick boss, last cent, 777 clicks, themes used, special days, things opened
   bots:0, ends:0, rv:0,                    // autoclick strikes, calls ended, revive used this call
-  rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // Val's RNGdle
+  rng:{lastDay:"",streak:0,rolls:0,best:-1,hist:[],badges:{}},   // RNGdle
   theme:"", vol:8, mute:0, cvol:60, vm:100, vs:80 }; }   // volumes: music, reels and videos (cvol), master, random clips
 let ptNote = "";                                                  // set by the one-time play-time correction in loadSave, shown once at start-up
 function loadSave(){
@@ -172,10 +172,10 @@ A("Bagels","bl1","Blessed Counterfeit","Click a counterfeit bagel that turns out
 L("Bagels","winter","Times frozen","❄️",()=>S.winters,nf,[[1,"Winter Is Coming","Get frozen by a winter bagel.",0],[5,"Winter Regular","Be frozen by winter 5 times.",0],[10,"Cold Blooded","Be frozen by winter 10 times.",1],[25,"Permafrost","Be frozen by winter 25 times.",1]].map(([n,nm,d,nw])=>({id:"wn"+n,n,o:nw?NW:undefined,name:nm,d})));
 A("Bagels","fth","Flash Freeze","Get frozen by a winter bagel and thaw out within a minute.",()=>S.fth>=1);
 L("Bagels","freeze","Longest freeze","🧊",()=>S.wlong,mins,[[1200,"wl20","Long Winter","Stay frozen for 20 minutes in a row."],[3600,"wl60","Endless Winter","Stay frozen for a full hour in a row."]].map(([n,id,nm,d])=>({id,n,name:nm,d})));
-L("Val’s RNGdle","rolls","RNGdle rolls","🎲",()=>S.rng.rolls,nf,[1,10,30,100].map(n=>({id:"rr"+n,n,name:n+" RNGdle rolls",d:`Make ${n} RNGdle roll${n>1?"s":""}.`})));
-L("Val’s RNGdle","badges","RNGdle badges","🏅",()=>Object.keys(S.rng.badges).length,v=>v+"/"+RNG_BADGES.length,[1,5,10,RNG_BADGES.length].map(n=>({id:"rb"+n,n,name:n+" badges",d:`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`})));
-A("Val’s RNGdle","rl","Legendary Roll","Roll a Legendary number.",()=>S.rng.best>=4);
-L("Val’s RNGdle","streak","RNGdle streak","🔥",()=>S.rng.streak,v=>v+" days",[[7,"rs7","Week-Long Streak",0],[14,"rs14","Fortnight Of Fate",1],[30,"rs30","Month Of Maybes",1]].map(([n,id,nm,nw])=>({id,n,o:nw?NW:undefined,name:nm,d:`Roll RNGdle ${n} days in a row.`})));
+L("RNGdle","rolls","RNGdle rolls","🎲",()=>S.rng.rolls,nf,[1,10,30,100].map(n=>({id:"rr"+n,n,name:n+" RNGdle rolls",d:`Make ${n} RNGdle roll${n>1?"s":""}.`})));
+L("RNGdle","badges","RNGdle badges","🏅",()=>Object.keys(S.rng.badges).length,v=>v+"/"+RNG_BADGES.length,[1,5,10,RNG_BADGES.length].map(n=>({id:"rb"+n,n,name:n+" badges",d:`Earn ${n} different RNGdle badge${n>1?"s":""}${n===RNG_BADGES.length?" (all of them)":""}.`})));
+A("RNGdle","rl","Legendary Roll","Roll a Legendary number.",()=>S.rng.best>=4);
+L("RNGdle","streak","RNGdle streak","🔥",()=>S.rng.streak,v=>v+" days",[[7,"rs7","Week-Long Streak",0],[14,"rs14","Fortnight Of Fate",1],[30,"rs30","Month Of Maybes",1]].map(([n,id,nm,nw])=>({id,n,o:nw?NW:undefined,name:nm,d:`Roll RNGdle ${n} days in a row.`})));
 L("Time","play","Active time","⏱️",()=>S.play,hrs,[[3600,"An Hour In"],[36000,"Ten Hours Deep"],[86400,"A Full Day"],[360000,"Hundred Hour Club"]].map(([n,nm])=>({id:"pl"+n,n,o:NW,name:nm,d:`Play for ${hrs(n)} in total (only counts while you are really playing: it pauses after 10 minutes with no tap or key).`})));
 const seenN = keys => keys.filter(k=>S.seen[k]).length;
 A("Little things","hello","Hello?","Click Hey, look! for the very first time.",()=>S.clicks>=1,{nw:1});
@@ -186,7 +186,7 @@ A("Little things","nest","Nest Egg","Have 10 unspent Legacy points.",()=>legFree
 A("Little things","spend","Spendthrift","Own 5 or more tree nodes and spend every last Legacy point.",()=>Object.keys(S.tree).length>=5&&legFree()===0,{nw:1});
 A("Little things","revive","Back From The Dead","Get saved by the Unending Call just as the call was ending.",()=>S.revN>=1,{nw:1});
 A("Little things","qd","Quick Draw","Beat Timrek by clicking an average of 7 times a second or more.",()=>S.qd>=1,{nw:1});
-A("Little things","tabs","Window Shopper","Open every tab: Callers, Legacy, Val’s RNGdle, Achievements and Reels.",()=>seenN(["shop","leg","val","ach","reels"])>=5,{nw:1,prog:()=>[seenN(["shop","leg","val","ach","reels"]),5]});
+A("Little things","tabs","Window Shopper","Open every tab: Callers, Legacy, RNGdle, Achievements and Reels.",()=>seenN(["shop","leg","val","ach","reels"])>=5,{nw:1,prog:()=>[seenN(["shop","leg","val","ach","reels"]),5]});
 A("Little things","nosy","Nosy Neighbor","Open Stats, the Legacy web, achievement progress, the leaderboards and your account.",()=>seenN(["stats","web","achp","lb","acct"])>=5,{nw:1,prog:()=>[seenN(["stats","web","achp","lb","acct"]),5]});
 A("Little things","both","Both Sides Now","Play in both light mode and dark mode.",()=>S.thm===3,{nw:1,prog:()=>[(S.thm&1?1:0)+(S.thm&2?1:0),2]});
 A("Little things","login","Making It Official","Log in so your save and name are on the leaderboards.",()=>!!S.seen.login,{nw:1});
@@ -295,7 +295,7 @@ function respecTree(){ if (S.respec || !Object.keys(S.tree).length) return false
 function spawnEv(){ const e = EVENTS[Math.random()*EVENTS.length|0]; ev = {id:e.id,e,t:10}; nextEv = 40 + Math.random()*50; showEv(); }
 function resolveEv(ok){
   const e = ev.e; ev = null; $("ev").hidden = true; Fx.hide(); if (ok) act();
-  if (e.id==="crash") { if (ok) say("Val: I’m back. My PC crashed.","🎮"); else { addStab(-30); say("Val’s PC stayed crashed.","💥"); } }
+  if (e.id==="crash") { if (ok) say("Blocks: I’m back. My PC crashed mid-stream.","🎮"); else { addStab(-30); say("Blocks’ PC stayed crashed.","💥"); } }
   if (e.id==="tim")   { if (ok) say("Timrek: Oh, that is just so funny.",TIMF); else { addStab(-20); S.commit *= .9; say("Timrek: I’ll be taking the position of BAC’s new host.",TIMF); } }
   if (e.id==="spoon" && ok) { buffs.sp = Date.now()+15000; say("Warning: do not use if glowing. Income x3!","🥄"); }
   if (e.id==="octo" && ok)  { const g = cps()*90+60; pay(g); say("Octopi grow all three hearts. +"+nf(g)+" commitment.","🐙"); }
@@ -338,7 +338,7 @@ function bagelEffect(kind, blessed){
 }
 function thaw(){ if (S.frostT < 60) S.fth = 1; S.frost = 0; S.wlong = Math.max(S.wlong, S.frostT); toast("🌤️ The ice begins to crack…"); }   // hidden dice roll decides WHEN this happens
 
-/* ---------- 10. VAL'S RNGdle ---------- */
+/* ---------- 10. RNGdle ---------- */
 function rngRoll(src){                                  // src: "daily" or "event"
   const u = Math.pow(Math.random(), 1/(1+fx("luck")*3));          // Legacy luck nudges rolls upward
   const n = Math.floor(u*1e10), d = String(n).padStart(10,"0"), pct = n/1e8;

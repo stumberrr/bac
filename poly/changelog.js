@@ -6,6 +6,10 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:9, v:"1.8", date:"Dec 20, 2026", title:"Blocks joins the board", items:[
+  "👑 Blocks, the MCCI streamer of all time, is a new piece! Blocks replaces a caller who left the games, in the same spot on the piece list.",
+  "🎲 The RNGdle cards and squares are still here, same as before."
+ ]},
  {n:8, v:"1.7", date:"Dec 20, 2026", title:"Going once, going twice", items:[
   "🔨 Auctions are out loud now: starting with whoever passed on the property, the bidding goes around the table. On your turn, raise by at least ₵10 or drop out. The last bidder standing buys it.",
   "Liked the old way? Pick Sealed bids under Auctions in the house rules. (Games already going keep the auctions they started with.)",

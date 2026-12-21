@@ -1,5 +1,5 @@
 /* mgames1.js | minigames 1-6: Bagel Cracker (Breakout), Whack-a-Caller, Run It Back (Simon), Name That Caller (Hangman), Mortimer's Chess, The Long Call (Snake) */
-const NC = CALLERS.length, PADS = ["Bagel","Jason","BrandonMP611","ValorVanquish"].map(CI);
+const NC = CALLERS.length, PADS = ["Bagel","Jason","BrandonMP611","Blocks"].map(CI);
 
 /* ---------- Bagel Cracker: Breakout, but the wall of callers keeps ADVANCING on you, and cracked callers drop pickups ---------- */
 MGI.brk = M => {

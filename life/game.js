@@ -31,7 +31,7 @@ const Life = (() => {
   function face(id, cls) {
     const c = CAL[id]; if (!c) return "";
     const ini = c[1].replace(/[^A-Za-z0-9]/g, "").slice(0, 2);
-    return `<span class="av ${cls || ""}" style="background:${c[2]}" title="${esc(c[1])}">${esc(ini)}<img src="img/callers/${c[0]}.png" alt="" loading="lazy" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/callers/${c[0]}.svg'}else this.remove()"></span>`;
+    return `<span class="av ${cls || ""}" style="background:${c[2]}" title="${esc(c[1])}">${esc(ini)}<img src="img/callers/${c[4] || c[0]}.png" alt="" loading="lazy" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/callers/${c[4] || c[0]}.svg'}else this.remove()"></span>`;
   }
   const famFace = (r, cls) => `<span class="av ${cls || ""}" style="background:${r.k === "mom" ? "#c86b98" : r.k === "dad" ? "#4a7fc8" : "#6aa84f"}">${r.k === "mom" ? "👩" : r.k === "dad" ? "👨" : "🧒"}</span>`;
   const stat = (n, v) => `<div class="stat"><b>${v}</b><span>${n}</span></div>`;
@@ -43,6 +43,8 @@ const Life = (() => {
   function load() {
     const J = k => { try { const o = JSON.parse(LS.get(k) || "null"); return o && typeof o === "object" ? o : null; } catch (e) { return null; } };
     const o = J(KEY) || {}, past = J(KEY + "-past");
+    // a caller who was renamed (ValorVanquish became Blocks) shows up under the new name in a life you're partway through
+    if (o.cur && o.cur.s && Array.isArray(o.cur.s.rel)) o.cur.s.rel.forEach(r => { const c = r && r.k === "bac" && LIFE.CALLERS.find(x => x[0] === r.c); if (c) r.n = c[1]; });
     return { cur: o.cur && o.cur.s ? o.cur : null, past: Array.isArray(past) ? past : [], ach: Array.isArray(o.ach) ? o.ach : [], lives: +o.lives || 0, pend: Array.isArray(o.pend) ? o.pend : [] };
   }
   function persist() {

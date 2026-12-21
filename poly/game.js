@@ -193,7 +193,7 @@ const Game = (() => {
         const cd = POLY.CARDS[e.deck][e.c] || {};
         if (Cam.zoomed) { Cam.reset(); await sleep(320); }   // the card needs the whole board
         showCard(e); Sfx.play("flip");
-        const shown = cd.clip ? Clips.play(cd.clip) : e.deck === "rng" ? Clips.play("rng") : false;
+        const shown = cd.clip ? Clips.play(cd.clip) : false;
         if (!shown && cd.vo) Vox.play(cd.vo);
         if (cd.mus) Music.bonus(cd.mus[0], cd.mus[1], cd.mus[2]);
         if (cd.stamp) Stamp(cd.stamp);
@@ -204,7 +204,7 @@ const Game = (() => {
         if (mine) FX.glitch("📵 CALL DROPPED"); if (!Clips.play("jail")) Vox.play("sadnews");
         await wait(mine ? 1400 : 900, e); if (el) el.classList.remove("jump"); break;
       }
-      case "free": if (e.how === "doubles") Clips.play("back"); Sfx.play("build"); if (mine) FX.chip("🔓 You’re out of <b>We Are Committed</b>!", 2000); await wait(400, e); break;
+      case "free": Sfx.play("build"); if (mine) FX.chip("🔓 You’re out of <b>We Are Committed</b>!", 2000); await wait(400, e); break;
       case "stay": case "jail3": case "speed": Sfx.play("bad"); await wait(600, e); break;
       case "set": {
         const g = GROUPS[e.g]; POLY.GSQ[e.g].forEach(x => Board.flash(x, g.col));

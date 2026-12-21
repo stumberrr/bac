@@ -1,7 +1,7 @@
 /* ==========================================================================
    ui.js  |  EVERYTHING YOU SEE
    Drawing the screen: portraits, call logo, shop, upgrades, tabs, Legacy tree,
-   Val's RNGdle card, hover tips, the Stats popup, light/dark theme.
+   RNGdle card, hover tips, the Stats popup, light/dark theme.
    ========================================================================== */
 const touchy = matchMedia("(hover:none)").matches;       // true on phones and tablets
 let upKey = "", achK = "", achN = -1, tcol = -1, selU = null, selN = null, botT = 0, statsTab = "stats", lastLogo = "", lastFit = "";
@@ -105,7 +105,7 @@ function tiles(){
   });
 }
 
-/* ---------- Val's RNGdle tab ---------- */
+/* ---------- RNGdle tab ---------- */
 const bigNum = n => n.toLocaleString();
 function renderRng(){
   const R = S.rng, last = R.hist[0], done = R.lastDay === todayKey();
@@ -154,7 +154,7 @@ function uiNow(){
     if (lp.textContent !== t) lp.textContent = t; }
   { const ab = document.querySelector('#tabs [data-t="arc"]'), f = arcFresh().length > 0;   // a dot on the Arcade tab while a minigame you have unlocked has never been played
     if (ab && ab.classList.contains("dotted") !== f) ab.classList.toggle("dotted", f); }
-  if (!$("p-leg").hidden) sH($("legt"), `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, Val’s badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`);
+  if (!$("p-leg").hidden) sH($("legt"), `Legacy: <b>${S.leg}</b> points (${legFree()} to spend). Each one gives +${((LEG_POINT_BONUS+fx("legb"))*100).toFixed(2)}% income, spent or not: <b>+${(lb*100).toFixed(1)}%</b> right now.<br>New call now: <b>+${legGain()} Legacy</b>. A new call resets callers, upgrades and commitment; it keeps story, achievements, RNGdle badges and your tree.<br>Legacy is based on everything you have ever earned, so it can’t be farmed by restarting. Next point at <b>${nf(L.at)}</b> earned in total: <b>${nf(L.need)}</b> to go, about <b>${etaStr(L.eta)}</b> at your current income.<span class="bar"><i style="width:${L.pct}%;background:var(--pri)"></i></span>`);
   $("pre").disabled = legGain() < 1;
   if ($("tree").classList.contains("show")) treeHead();
   if ($("stats").classList.contains("show")) statsRender();
@@ -238,7 +238,7 @@ function treeRender(){
   LEG_NODES.forEach(n => { if (!(seen.has(n.id) || fog.has(n.id))) return; n.req.forEach(rq => { if (!(seen.has(rq) || fog.has(rq))) return; const m = LEG_BY_ID[rq];
     lines.append(el("line", {x1:m.x, y1:m.y, x2:n.x, y2:n.y, class:"le"+(fog.has(n.id) || fog.has(rq) ? " fog" : S.tree[n.id] && S.tree[rq] ? " own" : S.tree[rq] ? " can" : "")})); }); });
   const NA = LEG_ARMS.length; LEG_ARMS.forEach((A,a) => { const ang = -Math.PI/2 + a*2*Math.PI/NA, r = 115+88*5+95, open = LEG_NODES.some(n => n.arm === A.name && seen.has(n.id)), t = el("text", {x:Math.cos(ang)*r, y:Math.sin(ang)*r, class:"arm"+(open ? "" : " dim")}), tim = open && A.id === "tv"; t.textContent = open ? (tim ? "" : A.icon+" ")+A.name : "?"; arms.append(t);
-    if (tim) arms.append(timSvg(Math.cos(ang)*r, Math.sin(ang)*r - 40, 19)); });   // the Timrek and Val arm shows Timrek's face above its name
+    if (tim) arms.append(timSvg(Math.cos(ang)*r, Math.sin(ang)*r - 40, 19)); });   // the Timrek and RNGdle arm shows Timrek's face above its name
   LEG_NODES.forEach(n => { const isFog = fog.has(n.id); if (!seen.has(n.id) && !isFog) return;
     const st = isFog ? "fogged" : nodeState(n), R = NR[n.kind] || 26, fresh = !first && !old.has(n.id) ? " fresh" : "";
     const c = el("g", {class:"nd "+n.kind+" "+st+(selN === n.id ? " sel" : "")+fresh, "data-n":n.id, transform:`translate(${n.x} ${n.y})`});
@@ -300,7 +300,7 @@ function statsHTML(){
     ${Head("Callers")}${Row("Callers owned",ownTotal())}${Row("Different callers",S.own.filter(n=>n>0).length+"/"+CALLERS.length)}
     ${Head("Bonuses")}${Row("Achievements ("+S.ach.length+")",bonus(1+achBoost()),"ach")}${Row("Legacy ("+S.leg+")",bonus(1+S.leg*(LEG_POINT_BONUS+fx("legb"))),"legacy")}${Row("Timrek wins",bonus(1+(.02+fx("bossb"))*S.bossW),"boss")}${Row("Story events",bonus(1+(.01+fx("evw"))*S.evW),"events")}${Row("Minigame clears ("+gCount()+")",bonus(1+GAME_WIN_BONUS*gCount()))}${Row("Platinum medals ("+platTot()+")",bonus(1+GAME_PLAT_BONUS*platTot()))}${fx("medb") ? Row("Minigame medals ("+medalsTot()+")",bonus(1+fx("medb")*medalsTot())) : ""}${fx("nodeb") ? Row("Legacy nodes ("+Object.keys(S.tree).length+")",bonus(1+fx("nodeb")*Object.keys(S.tree).length)) : ""}${Row("Legacy tree income",bonus((1+fx("cps"))*(1+fx("gl"))),"tree")}${Row("Total multiplier",bonus(glob()))}
     ${Head("Legacy")}${Row("Legacy earned",S.leg,"legacy")}${Row("Spent / free",legSpent()+" / "+legFree())}${Row("New calls started",S.resets)}${Row("New call would give","+"+legGain())}${Row("Next Legacy point in",etaStr(legNext().eta))}${Row("Lifetime needed for it",nf(legNext().at))}
-    ${Head("Val’s RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
+    ${Head("RNGdle")}${Row("Rolls made",S.rng.rolls,"val")}${Row("Best rarity",S.rng.best>=0?RARITIES[S.rng.best]:"none yet","rarity")}${Row("Daily streak",S.rng.streak,"streak")}`;
   if (statsTab === "progress") { const c = completion(), all = Math.floor(c.reduce((a,x)=>a+Math.min(1,x[1]/x[2]),0)/c.length*100);
     return `<div class="bigp" data-tip="progress"><b>${all}%</b><span>overall completion</span></div>` + c.map(x=>Prog(x[0],x[1],x[2],x[3])).join("") + `<p class="small">Earning every achievement means you’ve maxed out the whole game.</p>`; }
   if (statsTab === "real") { const wr = WR_HOURS*36e5, wd = new Date(REAL_START+wr).toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"}), d = realDays();

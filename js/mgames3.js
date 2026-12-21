@@ -2,10 +2,10 @@
 
 /* ---------- BAC Cards: Uno-style, with a DEAD-AIR TIMER (dither too long and you draw) and ECHOES (play a card identical to the top card and you go again) ---------- */
 MGI.uno = M => {
-  M.size(480,540); const COL = ["#e04b4b","#e8c13a","#3fb36b","#4a86e8"], EMB = [CI("Jason"),CI("Bagel"),CI("Brandon") >= 0 ? CI("Brandon") : CI("BrandonMP611"),CI("ValorVanquish")];
+  M.size(480,540); const COL = ["#e04b4b","#e8c13a","#3fb36b","#4a86e8"], EMB = [CI("Jason"),CI("Bagel"),CI("Brandon") >= 0 ? CI("Brandon") : CI("BrandonMP611"),CI("Blocks")];
   let deck = []; for (let c = 0; c < 4; c++) { deck.push({c,v:0}); for (let v = 1; v <= 9; v++) { deck.push({c,v},{c,v}); } for (const v of ["S","R","+"]) deck.push({c,v},{c,v}); } for (let i = 0; i < 4; i++) deck.push({c:-1,v:"W"},{c:-1,v:"4"});
   const shuffle = a => { for (let i = a.length-1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a; }; shuffle(deck);
-  const hands = [[],[],[]], names = ["You","Mortimer","Val"], faces = [CI("Jason"),CI("Mortimer"),CI("ValorVanquish")];
+  const hands = [[],[],[]], names = ["You","Mortimer","Blocks"], faces = [CI("Jason"),CI("Mortimer"),CI("Blocks")];
   const draw = () => { if (!deck.length) { const top = disc.pop(); deck = shuffle(disc.splice(0)); disc.push(top); for (const k of deck) if (k.c === -1 || k.w) k.c = -1; } return deck.pop(); };
   for (let i = 0; i < 7; i++) for (const h of hands) h.push(deck.pop());
   let disc = []; let top = deck.pop(); while (top.c < 0 || typeof top.v === "string") { deck.unshift(top); top = deck.pop(); } disc.push(top);

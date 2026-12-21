@@ -6,6 +6,9 @@
    in the BACLife menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const LIFE_CHANGELOG = [
+ {n:2, v:"1.1", date:"Dec 20, 2026", title:"Blocks joins the call", items:[
+  "👑 Blocks, the MCCI streamer of all time, replaces a caller who left the games. If that caller was your friend in a life you’re partway through, that friend is Blocks now, and your closeness carries over."
+ ]},
  {n:1, v:"1.0", date:"Dec 20, 2026", title:"Welcome in!", items:[
   "🧬 BACLife is here: live a whole life in the BAC universe, one year at a time. Tap ➕ Age to grow up, and answer whatever life throws at you.",
   "⛏️ Find Minecraft, (maybe) read the terms of service, escape WAC and get the invite to BAC. Then hop in the call, go to the meetups (Vanilla Gorilla, Home 2, Hersheypark), and keep the call alive.",

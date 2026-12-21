@@ -4,6 +4,11 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:64, v:"1.61", date:"Dec 20, 2026", title:"Blocks joins the call", items:[
+  "👑 Say hi to Blocks, the MCCI streamer of all time! Blocks replaces a caller who left the games, with his own picture and upgrades. Anything you had for that caller, callers, upgrades, cards and achievements, is Blocks now, so nothing is lost.",
+  "🎲 RNGdle stays exactly the same, it just goes by RNGdle now. Your rolls, badges and streak are untouched.",
+  "🗳️ Blocks’ mayor perk is \"Crown Grind\": more critical hits, more lucky bagels and a little extra income."
+ ]},
  {n:63, v:"1.60", date:"Dec 20, 2026", title:"Compare, and friends everywhere", items:[
   "⚖️ Compare: open anyone’s profile and tap ⚖️ Compare to see your stats side by side, including BACopoly and your friend game record against them.",
   "👥 Your friends list works everywhere now: the BAC home page has a 👥 Friends button next to your account, and BACopoly has one in its menu."

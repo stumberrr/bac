@@ -4,7 +4,7 @@ Every song is loudness-matched in the game, so quiet and loud songs sit at simil
   BACKGROUND (rotates, pool widens as the call gets longer)
   moon-men.mp3                     calm background
   best-day-of-my-life.mp3          calm background
-  mr-blue-sky.mp3                  calm background, new call at midnight, perfect connection, Val's RNGdle tab
+  mr-blue-sky.mp3                  calm background, new call at midnight, perfect connection, RNGdle tab
   sweet-caroline.mp3               calm background, lucky bagel, milestones, boss wins
   monkeys-spinning-monkeys.mp3     calm background, click frenzy, catch events, Stats window (call time)
   terry-and-june.mp3               calm background, Reels tab, quiz events

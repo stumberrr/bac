@@ -177,11 +177,10 @@ const Stamp = (() => {
 const CLIPS = {
   start: [1, 53.4, 59.3, "Welcome In, Mortimer", 1],
   jail: [3, 231, 240, "The Call Has Ended", 2],
-  back: [3, 684, 690, "I’m Back", 2],
   bac1: [1, 0, 8, "BAC 1", 1], bac2: [2, 0, 9, "BAC 2", 1], bac3: [3, 0, 9, "BAC 3", 1],
   spoon: [2, 191.5, 201.5, "Utensils Minus", 1], glow: [2, 259, 269, "Do Not Use If Glowing", 1],
   set: [1, 17, 29, "We Did It", 2], max: [1, 114, 124, "Enjoy the Show", 2],
-  rng: [3, 700, 708, "RNG Roll", 1], octo: [3, 576, 588, "Octopus Hearts", 1], inc: [2, 54, 65, "Too Incredible", 1],
+  octo: [3, 576, 588, "Octopus Hearts", 1], inc: [2, 54, 65, "Too Incredible", 1],
   welcome: [1, 45.4, 53.6, "Welcome In", 1], bac: [3, 53.6, 60.0, "We’re Back And Committed", 1],
   timlab: [3, 121.5, 126.4, "My Name’s Timrek", 1], sonic: [1, 197.0, 210.3, "A Sonic Cheeseburger", 1],
   hlspoon: [2, 205.0, 214.4, "The Handle-less Spoon", 1], illinois: [2, 280.6, 289.7, "Available in 17 States", 1],

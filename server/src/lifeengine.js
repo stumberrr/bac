@@ -38,12 +38,12 @@
   const clamp = v => Math.max(0, Math.min(100, Math.round(v)));
 
   /* ---------- 2. PEOPLE AND PLACES ---------- */
-  // the callers (the same people as Keep the Call Alive and BACopoly): [id (img/callers/<id>.png), name, color, things they do in a call]
+  // the callers (the same people as Keep the Call Alive and BACopoly): [id (img/callers/<id>.png), name, color, things they do in a call, optional picture name if it isn’t the id]
   const CALLERS = [
     ["bagel", "Bagel", "#f0a04b", ["Hey look! It’s Bagel.", "Bagel shows off his Everything Bagel collection.", "Bagel rates everyone’s breakfast. Bagel approved."]],
     ["jason", "Jason", "#4aa3ff", ["“Let’s run that back.”", "Jason edits a video live in the call: Timeline Snap, Color Correction Pass, Final Cut, Final Final.", "Jason asks if someone is Ironman. They are not."]],
     ["brandon", "BrandonMP611", "#e86bd0", ["“A Sonic cheeseburger.”", "Brandon shows everyone his pet alien.", "Brandon, the BAC owner, reads a quote off his inspirational quote wall."]],
-    ["val", "ValorVanquish", "#3ddc97", ["Val gets today’s RNGdle in one guess.", "“No more orVanquish.”"]],
+    ["val", "Blocks", "#9b5de5", ["Blocks streams MCC Island and takes the crown. Again.", "Blocks clutches a 1v4 in Battle Box while you watch."], "blocks"],
     ["timer", "Timer", "#ffc857", ["Timer reminds everyone his name backwards is Intel.", "Timer brings out the slate clapper for no reason."]],
     ["mortimer", "Mortimer", "#6aa84f", ["Mortimer gives a monumental milestone speech.", "Mortimer, founding BACer, still has no BACup."]],
     ["peter", "Peter from the Theatre", "#b07cff", ["Peter does a dramatic pause that lasts four minutes.", "Peter gets a standing ovation from the whole call."]],
