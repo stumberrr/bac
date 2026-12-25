@@ -73,13 +73,21 @@
 
   /* ---------------- summary ---------------- */
   M.summary = function (list, k) {
-    let page = 0;
+    let page = 0, sel = -1;   // sel: which move you're reading about on the MOVES page (A to start, B to stop)
     return M.push({
       update(I) {
+        const nm = list[k].moves.length;
+        if (sel >= 0) {
+          if (I.hit("up")) { sel = (sel + nm - 1) % nm; M.sfx && M.sfx("move"); }
+          if (I.hit("down")) { sel = (sel + 1) % nm; M.sfx && M.sfx("move"); }
+          if (I.hit("b") || I.hit("a")) { sel = -1; M.sfx && M.sfx("back"); }
+          return;
+        }
         if (I.hit("left")) { page = (page + 2) % 3; M.sfx && M.sfx("move"); }
         if (I.hit("right")) { page = (page + 1) % 3; M.sfx && M.sfx("move"); }
         if (I.hit("up") && list.length > 1) { k = (k + list.length - 1) % list.length; M.cry && M.cry(list[k].id); }
         if (I.hit("down") && list.length > 1) { k = (k + 1) % list.length; M.cry && M.cry(list[k].id); }
+        if (I.hit("a") && page === 2 && nm) { sel = 0; M.sfx && M.sfx("select"); return; }
         if (I.hit("b") || I.hit("a")) { M.sfx && M.sfx("back"); M.finish(this); }
       },
       draw() {
@@ -104,6 +112,16 @@
           M.rect(12, 149, 216, 3, "#506068"); M.rect(12, 149, Math.round(216 * Math.max(0, Math.min(1, (m.exp - D.expFor(s.grow, m.lv)) / Math.max(1, lo - D.expFor(s.grow, m.lv))))), 3, "#48a8f0");
         } else {
           M.box(96, 22, 140, 136);
+          if (sel >= 0 && m.moves[sel]) {   // reading about one move: its details replace the picture
+            const mv = D.MOVES[m.moves[sel].id];
+            M.box(4, 22, 88, 136, { fill: "#f8f8f8" });
+            M.text(mv.cat === "t" ? "STATUS" : mv.cat === "p" ? "PHYSICAL" : "SPECIAL", 10, 28, "#8a6a4a");
+            M.text("POW", 10, 41); M.rtext(mv.cat === "t" ? "-" : mv.fx && mv.fx.fixed ? "LV" : String(mv.pow), 86, 41);
+            M.text("ACC", 10, 53); M.rtext(mv.acc ? String(mv.acc) : "-", 86, 53);
+            M.rect(10, 66, 76, 1, "#d0d0d8");
+            M.wrap(M.moveDesc ? M.moveDesc(mv) : "", 76).slice(0, 7).forEach((ln, j) => M.text(ln, 10, 72 + j * 12));
+            M.cursor(99, 28 + sel * 32);
+          } else if (m.moves.length) { M.box(4, 130, 88, 28); M.ctext("A: MOVE INFO", 48, 139, "#6080a0"); }
           m.moves.forEach((x, j) => { const mv = D.MOVES[x.id], y = 28 + j * 32; M.text(mv.name, 104, y); M.typeBadge(mv.type, 104, y + 12); M.rtext("PP " + x.pp + "/" + x.max, 228, y + 13); M.rtext(mv.cat === "t" ? "STATUS" : (mv.cat === "p" ? "PHYS " : "SPEC ") + (mv.pow || "?"), 228, y); });
         }
       },
@@ -176,7 +194,16 @@
     const cy = 12 + (list.length - top) * 14; if (list.length - top < 7) { M.text("CLOSE BAG", 106, cy); if (i === list.length) M.cursor(97, cy); }
     M.box(4, 118, 234, 40, { fill: "#f8f8f8" });
     const it = list[i] ? D.ITEMS[list[i]] : null;
-    M.wrap(it ? it.desc : o.battle ? "Choose an item to use." : "Close the bag.", 218).slice(0, 2).forEach((ln, j) => M.text(ln, 12, 126 + j * 14));
+    const tm = it && it.pocket === "disc" && it.fx && D.MOVES[it.fx.teach];
+    if (tm) {   // a disc: what its move is like
+      M.typeBadge(tm.type, 12, 124); M.text(M.moveFacts ? M.moveFacts(tm) : "", 52, 124, "#8a6a4a");
+      const d = M.wrap(M.moveDesc ? M.moveDesc(tm) : it.desc, 218); M.text(d[0] + (d.length > 1 ? "..." : ""), 12, 140);
+    } else {
+      let d = it ? it.desc : o.battle ? "Choose an item to use." : "Close the bag.";
+      if (it && it.fx && it.fx.toggle === "group") d += M.G.group ? " It's ON." : " It's OFF.";
+      if (it && it.fx && it.fx.use === "callback") { const left = 100 - ((M.G.steps || 0) - (M.G.cbAt === undefined ? -1000 : M.G.cbAt)); d = d.replace(" Recharges as you walk.", "") + (left > 0 ? " Charging: " + left + " more steps." : " Charged and ready!"); }
+      M.wrap(d, 218).slice(0, 2).forEach((ln, j) => M.text(ln, 12, 126 + j * 14));
+    }
   }
   async function useItem(id) {
     const it = D.ITEMS[id], fx = it.fx, G = M.G;
@@ -263,12 +290,49 @@
       await M.dexPage(D.DEX[r]);
     }
   };
+  // where a BACemon lives in the wild, straight from the maps
+  const HOW = { grass: "grass", water: "surfing", fish: "fishing", cave: "cave" };
+  const areasOf = id => {
+    const out = {};
+    for (const m of Object.values(M.MAPS || {})) for (const [kind, w] of Object.entries(m.wild || {})) for (const e of w.mons || []) {
+      if (e[0] !== id) continue;
+      const k = (m.name || "?") + ", " + (HOW[kind] || kind), lo = e[2] || w.lv[0], hi = e[3] || w.lv[1];
+      out[k] = out[k] ? [Math.min(out[k][0], lo), Math.max(out[k][1], hi)] : [lo, hi];
+    }
+    return Object.entries(out).sort((a, b) => a[1][0] - b[1][0]);
+  };
+  // no spoilers: an evolution only shows once you've caught what it evolves into
+  const evoText = (s, full) => {
+    const ev = (s.evo || []).filter(e => M.G.dex.caught[e.to]);
+    if (!ev.length) return "";
+    const how = e => e.lv ? "Lv " + e.lv : D.ITEMS[e.item].name;
+    if (ev.length > 1) return full ? "Evolves: " + ev.map(e => how(e) + " into " + D.SPECIES[e.to].name).join(", ") + "." : "Evolves with items";
+    return (ev[0].lv ? "Evolves at Lv " + ev[0].lv : "Evolves with " + D.ITEMS[ev[0].item].name) + (full ? " into " + D.SPECIES[ev[0].to].name : "");
+  };
   M.dexPage = function (id, o) {
     o = o || {}; const s = D.SPECIES[id], caught = !!M.G.dex.caught[id];
-    let gold = false; M.cry && M.cry(id);
+    let gold = false, page = 0; M.cry && M.cry(id);
+    const areas = areasOf(id);
     return M.push({
-      update(I) { if (I.hit("a") || I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this); } if (I.hit("select") && M.G.dex.gold[id]) { gold = !gold; M.sfx && M.sfx("shiny"); } },
+      update(I) {
+        if (I.hit("a") || I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this); }
+        if (I.hit("select") && M.G.dex.gold[id]) { gold = !gold; M.sfx && M.sfx("shiny"); }
+        if (I.hit("left") || I.hit("right")) { page ^= 1; M.sfx && M.sfx("move"); }
+      },
       draw() {
+        if (page === 1) {   // AREA: where to find it
+          M.rect(0, 0, 240, 160, "#c83838");
+          M.box(4, 4, 232, 152, { fill: "#fbf6ea" });
+          M.ctx().drawImage(M.monC(id, { gold }), 14, 14);
+          M.text("No." + String(s.no).padStart(3, "0") + "  " + s.name, 90, 16);
+          M.text("AREA", 90, 30, "#8a6a4a"); M.rtext("← INFO", 226, 30, "#8a6a4a");
+          M.wrap(evoText(s, true), 136).slice(0, 3).forEach((ln, j) => M.text(ln, 90, 46 + j * 12));
+          M.rect(12, 84, 216, 1, "#d8c8a8");
+          if (!areas.length) M.wrap("Not found in the wild. It comes from evolving, a gift or somewhere special.", 210).forEach((ln, j) => M.text(ln, 14, 92 + j * 14));
+          else areas.slice(0, 5).forEach(([k, lv], j) => { M.text(k, 14, 90 + j * 12); M.rtext("Lv " + (lv[0] === lv[1] ? lv[0] : lv[0] + "-" + lv[1]), 226, 90 + j * 12); });
+          if (areas.length > 5) M.rtext("and " + (areas.length - 5) + " more", 226, 142, "#8a6a4a");
+          return;
+        }
         M.rect(0, 0, 240, 160, "#c83838");
         M.box(4, 4, 232, 152, { fill: "#fbf6ea" });
         M.ctx().drawImage(M.monC(id, { gold }), 14, 14);
@@ -279,8 +343,10 @@
         M.text("WT", 160, 62); M.text(caught ? s.wt.toFixed(1) + " kg" : "?.? kg", 182, 62);
         M.rect(12, 84, 216, 1, "#d8c8a8");
         M.wrap(caught ? s.dex : "This BACemon hasn't been caught yet, so there's no data.", 210).slice(0, 4).forEach((ln, j) => M.text(ln, 14, 92 + j * 14));
+        M.text(caught ? evoText(s) : "", 90, 72, "#6a5a4a");
         if (o.fresh) M.rtext("NEW!", 226, 140, "#e04848");
         else if (M.G.dex.gold[id]) M.rtext("SELECT: Golden", 226, 140, "#d09020");
+        M.text("→ AREA", 14, 146, "#8a6a4a");
       },
     });
   };
@@ -368,7 +434,15 @@
     const G = M.G;
     for (;;) {
       const money = () => { M.box(4, 4, 90, 30); M.text("MONEY", 12, 10); M.rtext("₵" + G.money.toLocaleString("en-US"), 86, 21); };
-      const k = await M.menu(stock.map(id => ({ t: D.ITEMS[id].name, r: "₵" + D.ITEMS[id].price })).concat([{ t: "CANCEL" }]), { x: 96, y: 4, w: 140, rows: 7, under: money });
+      const info = i => {   // what it does, and how many you already have
+        const id = stock[i], it = id && D.ITEMS[id]; M.box(4, 120, 234, 38, { fill: "#f8f8f8" });
+        if (!it) { M.text("Done shopping.", 12, 127); return; }
+        const tm = it.pocket === "disc" && it.fx && D.MOVES[it.fx.teach];
+        const lines = M.wrap(tm && M.moveDesc ? D.MOVES[it.fx.teach].name + ": " + M.moveDesc(tm) : it.desc, 160).slice(0, 2);
+        lines.forEach((ln, j) => M.text(ln, 12, 127 + j * 14));
+        M.rtext("IN BAG", 230, 127, "#8a6a4a"); M.rtext(String(G.bag[id] || 0), 230, 141);
+      };
+      const k = await M.menu(stock.map(id => ({ t: D.ITEMS[id].name, r: "₵" + D.ITEMS[id].price })).concat([{ t: "CANCEL" }]), { x: 96, y: 4, w: 140, rows: 7, under: money, info });
       if (k < 0 || k >= stock.length) return;
       const it = D.ITEMS[stock[k]], max = Math.min(99, Math.floor(G.money / it.price));
       if (max < 1) { await M.say("You don't have enough money."); continue; }
@@ -401,7 +475,7 @@
     let i = 0;
     await M.push({
       update(I) {
-        const rows = 8;
+        const rows = 9;
         if (I.hitR("up")) i = (i + rows - 1) % rows; if (I.hitR("down")) i = (i + 1) % rows;
         const d = I.hitR("left") ? -1 : I.hitR("right") ? 1 : 0;
         if (d) {
@@ -414,15 +488,16 @@
           if (i === 6) o.frame = ((o.frame || 0) + d + M.FRAMES.length) % M.FRAMES.length;
           M.sfx && i !== 3 && M.sfx("move");
         }
-        if (I.hit("b") || I.hit("start") || (I.hit("a") && i === 7)) { M.save && G.name && M.save(true); M.finish(this); }
+        if (I.hit("a") && i === 7 && M.showControls) { M.sfx && M.sfx("select"); M.showControls(); return; }
+        if (I.hit("b") || I.hit("start") || (I.hit("a") && i === 8)) { M.save && G.name && M.save(true); M.finish(this); }
       },
       draw() {
         M.rect(0, 0, 240, 160, "#3a6a8a");
         M.box(4, 4, 232, 20); M.text("OPTIONS", 14, 10);
         M.box(4, 26, 232, 130);
-        const rows = [["TEXT SPEED", ["SLOW", "MID", "FAST", "INSTANT"][o.text]], ["BATTLE SCENE", o.anim ? "ON" : "OFF"], ["MUSIC", "■".repeat(o.music) + "□".repeat(10 - o.music)], ["SOUND", "■".repeat(o.sfx) + "□".repeat(10 - o.sfx)], ["VOICE LINES", o.vo === 0 ? "OFF" : "ON"], ["RADIO MOMENTS", o.amb === 0 ? "OFF" : "ON"], ["FRAME", M.FRAMES[o.frame || 0].name], ["DONE", ""]];
+        const rows = [["TEXT SPEED", ["SLOW", "MID", "FAST", "INSTANT"][o.text]], ["BATTLE SCENE", o.anim ? "ON" : "OFF"], ["MUSIC", "■".repeat(o.music) + "□".repeat(10 - o.music)], ["SOUND", "■".repeat(o.sfx) + "□".repeat(10 - o.sfx)], ["VOICE LINES", o.vo === 0 ? "OFF" : "ON"], ["RADIO MOMENTS", o.amb === 0 ? "OFF" : "ON"], ["FRAME", M.FRAMES[o.frame || 0].name], ["CONTROLS", "SHOW"], ["DONE", ""]];
         rows.forEach(([a, b], k) => { const y = 32 + k * 13; M.text(a, 22, y); M.rtext(b.replace(/■/g, "|").replace(/□/g, "."), 226, y, k === i ? "#e04848" : M.TEXT); if (k === i) M.cursor(12, y); });
-        M.text("Keys: arrows move  Z/Space = A  X = B", 12, 141, "#6080a0", null);
+        M.text("Z = A   X = B   Enter = START", 12, 147, "#6080a0", null);
       },
     });
   };

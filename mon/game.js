@@ -108,6 +108,7 @@
       M.ctext("Back And Committed", 120, 54, "#ffffff", "#28408a");
       if (!this.menu && Math.floor(t / 30) % 2 === 0) M.ctext("PRESS START", 120, 142, "#ffffff", "#204020");
       M.text("v" + (window.MON_CHANGELOG ? MON_CHANGELOG[0].v : "1.0"), 3, 151, "#d8f0d0", null);
+      if (!this.menu && !matchMedia("(pointer: coarse)").matches) M.rtext("Z = A  X = B  ENTER = START", 237, 151, "#d8f0d0", null);
     },
   };
   async function title() {

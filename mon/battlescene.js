@@ -15,7 +15,7 @@
   function view() {
     return {
       bg: "grass", t: 0, msg: null, enemy: null, player: null, eHP: 0, pHP: 0, pEXP: 0, eShow: false, pShow: false,
-      eDy: 0, pDy: 0, eDx: 0, pDx: 0, eA: 1, pA: 1, eFlash: 0, pFlash: 0, ball: null, trainer: null, trX: 240, meX: -80, parts: [], shake: 0, sc: 1, eSc: 1, pSc: 1,
+      eDy: 0, pDy: 0, eDx: 0, pDx: 0, eA: 1, pA: 1, eFlash: 0, pFlash: 0, ball: null, trainer: null, trX: 240, meX: -80, parts: [], shake: 0, sc: 1, eSc: 1, pSc: 1, gone: new Set(), bars: 0, isTrainer: false,
       ebox: 0, pbox: 0, ease: null,
     };
   }
@@ -60,6 +60,7 @@
     for (const p of V.parts) drawPart(p);
     if (V.ball) drawBallObj(V.ball);
     ctx.restore();
+    partyBars();
     if (V.ebox && V.enemy) enemyBox(V.ebox);
     if (V.pbox && V.player) playerBox(V.pbox);
     if (V.msg) { M.textBoxFrame(); V.msg.forEach((ln, k) => M.text(ln, 12, 121 + k * 16)); }
@@ -104,6 +105,19 @@
     if (!stc) return; const col = { psn: "#a040a0", tox: "#702070", brn: "#f08030", par: "#d8b020", slp: "#8890a0", frz: "#68c8d8" }[stc];
     M.rect(x, y, 22, 9, "#283040"); M.rect(x + 1, y + 1, 20, 7, col); M.ctext({ psn: "PSN", tox: "PSN", brn: "BRN", par: "PAR", slp: "SLP", frz: "FRZ" }[stc], x + 11, y, "#ffffff", null);
   }
+  // the party balls: red = ready, orange = has a status, grey = fainted (only once you've seen it faint)
+  const BALLS = ["#e04848", "#e8a030", "#a0a8b0"];
+  function ballIcon(x, y, k) { M.ctx().drawImage(M.getc("pball" + k, () => ART.fromRows(["..kkk..", ".kRRRk.", "kkkkkkk", ".kWWWk.", "..kkk.."], { k: k === 2 ? "#687078" : "#28303c", R: BALLS[k], W: k === 2 ? "#c8ccd0" : "#f8f8f8" })), x, y); }
+  function partyBalls(side, x, y, right) {
+    const party = st.sides[side].party, n = party.length;
+    party.forEach((m, k) => ballIcon(right ? x - (n - k) * 9 : x + k * 9, y, V.gone.has(m) ? 2 : m.st ? 1 : 0));
+  }
+  function partyBars() {
+    if (!V.bars) return;
+    const fx = Math.round(-130 * (1 - V.bars)), px = Math.round(130 * (1 - V.bars));
+    M.rect(fx, 40, 120, 11, "#20283480"); partyBalls(1, fx + 8, 43);
+    M.rect(120 + px, 96, 120, 11, "#20283480"); partyBalls(0, 232 + px, 99, true);
+  }
   function enemyBox(t) {
     const m = V.enemy, x = 6 - (t < 1 ? Math.round((1 - t) * 120) : 0), y = 8;
     M.box(x, y, 108, 32, { fill: "#f8f4e8" });
@@ -111,6 +125,7 @@
     if (M.G.dex.caught[m.id]) M.ctx().drawImage(M.getc("caughtIcon", () => ART.fromRows(["..kkk..", ".kRWRk.", "kkkkkkk", ".kWWWk.", "..kkk.."], { k: "#28303c", R: "#e04848", W: "#f8f8f8" })), x + 9 + M.textW(B.name(m)) + 3, y + 7);
     M.text("HP", x + 9, y + 19, "#f0a020", "#a06010"); M.bar(x + 24, y + 21, 74, V.eHP / B.maxHp(m));
     stBadge(m.st, x + 76 - 50, y + 26);
+    if (V.isTrainer && t >= 1) partyBalls(1, x + 8, y + 35);
   }
   function playerBox(t) {
     const m = V.player, x = 124 + (t < 1 ? Math.round((1 - t) * 130) : 0), y = 70, mx = B.maxHp(m);
@@ -240,7 +255,8 @@
   /* ---------------- the battle itself ---------------- */
   async function play(o) {
     const G = M.G, foe = o.foe[0];
-    V.enemy = foe; V.eHP = foe.hp; V.player = null;
+    V.enemy = foe; V.eHP = foe.hp; V.player = null; V.isTrainer = o.kind === "trainer";
+    for (const sd of st.sides) for (const m of sd.party) if (m.hp <= 0) V.gone.add(m);
     // intro: the foe slides in from the left, you from the right
     if (o.kind === "trainer") V.trainer = o.trainer;
     V.trX = o.kind === "trainer" ? -70 : 240; V.meX = 240; V.eShow = o.kind === "wild"; V.eDx = -200;
@@ -251,9 +267,11 @@
       V.ebox = 0; await tween(16, k => { V.ebox = k; });
       await msg((foe.gold ? "Whoa! A Golden " : o.legendary ? "" : "A wild ") + B.name(foe) + " appeared!" + (foe.gold ? " It's shining!" : ""));
     } else {
+      const showBars = tween(12, k => { V.bars = k; });
       await msg(o.trainer.cls === "rival" ? o.trainer.name + " wants to battle!" : (D.CLASSES[o.trainer.cls] || "") + " " + o.trainer.name + " would like to battle!");
-      await tween(20, k => { V.trX = 160 + 90 * k; });
-      V.trainer = null;
+      await showBars;
+      await tween(20, k => { V.trX = 160 + 90 * k; V.bars = 1 - k; });
+      V.trainer = null; V.bars = 0;
       await sendOut(1, 0, o);
     }
     // you send out your first BACemon
@@ -283,10 +301,10 @@
     } else if (st.over === "run") { M.sfx && M.sfx("run"); await wait(10); }
     return st.over;
   }
-  async function sendOut(side, idx, o) {
-    const m = st.sides[side].party[idx];
+  async function sendOut(side, idx, o, hp) {
+    const m = st.sides[side].party[idx], hp0 = hp === undefined ? m.hp : hp;   // the HP it came out with; this turn's hits play out after
     if (side === 0) {
-      V.player = m; V.pHP = m.hp; V.pEXP = m.exp; V.pShow = false; V.pbox = 0;
+      V.player = m; V.pHP = hp0; V.pEXP = m.exp; V.pShow = false; V.pbox = 0;
       // the ball arcs out, pops, and out comes your BACemon
       V.ball = { item: m.ball || "callball", x: 20, y: 70, rot: 0 };
       await tween(22, k => { V.ball.x = 20 + 40 * k; V.ball.y = 70 - Math.sin(k * Math.PI) * 30 + k * 30; V.ball.rot = k * 8; });
@@ -295,7 +313,7 @@
       M.cry && M.cry(m.id);
       await tween(14, k => { V.pbox = k; });
     } else {
-      V.enemy = m; V.eHP = m.hp; V.eShow = false; V.ebox = 0; V.eDx = 0;
+      V.enemy = m; V.eHP = hp0; V.eShow = false; V.ebox = 0; V.eDx = 0;
       M.sfx && M.sfx("ballPop");
       V.eShow = true; V.eSc = 0.1; await tween(10, k => { V.eSc = 0.1 + 0.9 * k; });
       M.seen(m.id); M.cry && M.cry(m.id);
@@ -353,6 +371,63 @@
       },
     });
   }
+  /* ---------------- move info: what a move does, in plain words (also used by the summary, the bag and the shop) ---------------- */
+  const ST_DO = { par: "paralyze", brn: "burn", slp: "put to sleep", frz: "freeze", psn: "poison", tox: "badly poison" };
+  const ST_DID = { par: "Paralyzes", brn: "Burns", slp: "Puts to sleep", frz: "Freezes", psn: "Poisons", tox: "Badly poisons" };
+  const STAT_N = { atk: "Attack", def: "Defense", spa: "Sp. Atk", spd: "Sp. Def", spe: "Speed", acc: "accuracy", eva: "evasion" };
+  function statWords(list, whose) {
+    if (list.length >= 5 && list.every(([, n]) => n === list[0][1])) return (Math.abs(list[0][1]) > 1 ? "Sharply " + (list[0][1] > 0 ? "raises" : "lowers") : list[0][1] > 0 ? "Raises" : "Lowers") + " all " + (whose === "its own" ? "its" : whose) + " stats";
+    const groups = {}; for (const [k, n] of list) (groups[n] = groups[n] || []).push(STAT_N[k] || k);
+    return Object.entries(groups).map(([n, ks]) => (Math.abs(n) > 1 ? "Sharply " + (n > 0 ? "raises" : "lowers") : n > 0 ? "Raises" : "Lowers") + " " + whose + " " + ks.join(" and ")).join(". ");
+  }
+  M.moveDesc = function (mv) {
+    const f = mv.fx || {}, out = [], dmg = mv.cat !== "t";
+    if (f.random) out.push("Uses a random attack.");
+    if (f.nothing) out.push("Does nothing. Yet.");
+    if (f.protect) out.push("Blocks attacks this turn.");
+    if (f.endure) out.push("Holds on with 1 HP this turn.");
+    if (f.rest) out.push("Sleeps 2 turns to fully heal.");
+    if (f.heal && !f.rest) out.push("Heals half its HP." + (f.cure ? " Also cures status." : ""));
+    if (f.roar) out.push("Wild ones run away. Trainers must switch.");
+    if (f.fixed === "lv") out.push("Damage equals the user's level.");
+    if (f.multi) out.push(f.multi[1] === 2 ? "Hits twice." : "Hits 2 to 5 times.");
+    if (f.reversal) out.push("Stronger at low HP.");
+    if (f.acrit) out.push("Always a critical hit.");
+    else if (f.crit) out.push("Often a critical hit.");
+    if (f.fakeout) out.push("First turn out only. Flinches.");
+    else if (f.flinch) out.push(f.flinch + "% chance to flinch.");
+    if (f.st) out.push(dmg && (f.ch || 100) < 100 ? (f.ch || 100) + "% chance to " + ST_DO[f.st] + "." : ST_DID[f.st] + " the foe.");
+    if (f.conf) out.push(dmg && f.conf < 100 ? f.conf + "% chance to confuse." : "Confuses the foe.");
+    if (f.stat) out.push((dmg && (f.ch || 100) < 100 ? (f.ch || 100) + "% chance: " : "") + statWords(f.stat, "the foe's").replace(/^S/, dmg && (f.ch || 100) < 100 ? "s" : "S") + ".");
+    if (f.self) out.push(((f.sch || 100) < 100 ? (f.sch || 100) + "% chance: " : "") + statWords(f.self, "its own") + ".");
+    if (f.drain) out.push("Heals " + Math.round(f.drain * 100) + "% of the damage.");
+    if (f.recoil) out.push("It takes " + (f.recoil < 0.3 ? "1/4" : f.recoil < 0.4 ? "1/3" : "1/2") + " of the damage too.");
+    if (mv.prio > 0) out.push("Goes first.");
+    if (mv.prio < 0) out.push("Goes last.");
+    if (!out.length) out.push(dmg ? "A plain attack." : "No extra effect.");
+    return out.join(" ").replace(/\. ([a-z])/g, (x, c) => ". " + c.toUpperCase());
+  };
+  // a box along the bottom of the screen with a move's type, numbers and effect
+  M.moveInfoBox = function (mv) {
+    if (!mv) return;
+    M.box(2, 104, 236, 54, { fill: "#f8f4e8" });
+    M.typeBadge(mv.type, 10, 111); M.text(M.moveFacts(mv), 50, 111, "#8a6a4a");
+    M.wrap(M.moveDesc(mv), 218).slice(0, 3).forEach((ln, j) => M.text(ln, 10, 124 + j * 11));
+  };
+  M.moveFacts = mv => (mv.cat === "t" ? "STATUS" : mv.cat === "p" ? "PHYSICAL" : "SPECIAL") + "  POW " + (mv.cat === "t" ? "-" : mv.fx && mv.fx.fixed ? "LV" : mv.pow || "?") + "  ACC " + (mv.acc ? mv.acc : "-");
+  // how well a move would do against the BACemon you're facing right now
+  function effOn(mv, foe) {
+    if (!foe || mv.cat === "t" || mv.type === "none" || (mv.fx && mv.fx.fixed)) return null;
+    const m = D.eff(mv.type, D.SPECIES[foe.id].types);
+    return m === 0 ? ["NO EFFECT", "#8890a0", 2] : m > 1 ? ["SUPER EFFECTIVE", "#d04030", 0] : m < 1 ? ["NOT VERY EFFECTIVE", "#4070c0", 1] : null;
+  }
+  // a tiny pixel mark: up arrow = super effective, down arrow = not very effective, x = no effect
+  function effMark(x, y, e) {
+    const r = (dx, dy, w) => M.rect(x + dx, y + dy, w, 1, e[1]);
+    if (e[2] === 0) { r(2, 0, 1); r(1, 1, 3); r(0, 2, 5); r(2, 3, 1); r(2, 4, 1); r(2, 5, 1); }
+    else if (e[2] === 1) { r(2, 0, 1); r(2, 1, 1); r(2, 2, 1); r(0, 3, 5); r(1, 4, 3); r(2, 5, 1); }
+    else for (let i = 0; i < 5; i++) { r(i, i, 1); r(4 - i, i, 1); }
+  }
   function moveMenu(me) {
     return M.push({
       i: Math.min(M._lastMove || 0, me.moves.length - 1),
@@ -366,11 +441,18 @@
       draw() {
         M.box(2, 112, 160, 46);
         me.moves.forEach((x, k) => { const mv = D.MOVES[x.id], tx = 16 + (k % 2) * 74, ty = 122 + Math.floor(k / 2) * 16; M.text(mv.name.length > 12 ? mv.name.slice(0, 11) + "." : mv.name, tx, ty, x.pp ? M.TEXT : "#b0b0b8"); if (k === this.i) M.cursor(tx - 9, ty); });
+        me.moves.forEach((x, k) => { const mv = D.MOVES[x.id], e = effOn(mv, V.enemy); if (e) { const nm = mv.name.length > 12 ? mv.name.slice(0, 11) + "." : mv.name; effMark(16 + (k % 2) * 74 + Math.min(66, M.textW(nm) + 3), 123 + Math.floor(k / 2) * 16, e); } });
         for (let k = me.moves.length; k < 4; k++) M.text("-", 16 + (k % 2) * 74, 122 + Math.floor(k / 2) * 16);
         M.box(164, 112, 74, 46);
         const x = me.moves[this.i]; if (!x) return; const mv = D.MOVES[x.id];
         M.text("PP", 172, 121); M.rtext(x.pp + "/" + x.max, 230, 121, x.pp <= x.max / 4 ? "#e04848" : M.TEXT);
         M.typeBadge(mv.type, 172, 136); M.rtext(mv.cat === "t" ? "-" : mv.pow ? String(mv.pow) : "?", 230, 137);
+        // what it does, right above the menu
+        const e = effOn(mv, V.enemy), lines = M.wrap(M.moveDesc(mv), 108).slice(0, 3);
+        M.box(2, 49, 122, 62, { fill: "#f8f4e8" });
+        M.text(mv.cat === "t" ? "STATUS" : mv.cat === "p" ? "PHYSICAL" : "SPECIAL", 9, 55, "#8a6a4a"); M.rtext("ACC " + (mv.acc ? mv.acc : "-"), 117, 55, "#8a6a4a");
+        lines.forEach((ln, j) => M.text(ln, 9, 66 + j * 11));
+        if (e) M.text(e[0], 9, 99, e[1]);
       },
     });
   }
@@ -386,7 +468,7 @@
         case "status": break;
         case "stat": await statFx(e); break;
         case "faint": await faint(e); break;
-        case "send": await sendOut(e.side, e.idx, o); break;
+        case "send": await sendOut(e.side, e.idx, o, e.hp); break;
         case "recall": await recall(e); break;
         case "exp": await expBar(e); break;
         case "level": await levelUp(e); break;
@@ -439,6 +521,7 @@
   }
   async function faint(e) {
     const m = B.act(st, e.side);
+    V.gone.add(e.side === 1 ? V.enemy || m : V.player || m);
     M.cry && M.cry(m.id, true);
     await tween(18, k => { if (e.side === 1) V.eDy = 64 * k; else V.pDy = 64 * k; });
     if (e.side === 1) { V.eShow = false; V.eDy = 0; V.ebox = 0; } else { V.pShow = false; V.pDy = 0; V.pbox = 0; }
@@ -484,7 +567,8 @@
       const ok = await M.yesno("Forget a move to make room for " + mv.name + "?");
       if (ok) {
         const items = m.moves.map(x => ({ t: D.MOVES[x.id].name, r: x.pp + "/" + x.max })).concat([{ t: mv.name, r: "NEW" }]);
-        const k = await M.menu(items, { x: 60, y: 10, w: 150 });
+        const ids = m.moves.map(x => x.id).concat([mid]);
+        const k = await M.menu(items, { x: 60, y: 10, w: 150, info: i => M.moveInfoBox(D.MOVES[ids[i]]) });
         if (k >= 0 && k < 4) {
           const old = D.MOVES[m.moves[k].id].name;
           m.moves[k] = { id: mid, pp: mv.pp, max: mv.pp };

@@ -295,6 +295,9 @@
     if (it) { await pickUp(it); return; }
     const hid = (cur.def.hidden || []).find(o => o.x === x && o.y === y && !M.flag("it:" + cur.id + ":" + x + ":" + y));
     if (hid) { await pickUp(hid); return; }
+    // standing right on top of a hidden item counts too (the Bagel Detector says "under your feet")
+    const hidHere = (cur.def.hidden || []).find(o => o.x === P.x && o.y === P.y && !M.flag("it:" + cur.id + ":" + P.x + ":" + P.y));
+    if (hidHere) { await pickUp(hidHere); return; }
     const sg = cur.signs[x + "," + y];
     if (sg) { if (typeof sg.text === "function") await sg.text(); else await S.say(sg.text); return; }
     if (L && L.say) { const t = typeof L.say === "function" ? L.say(x, y) : L.say; for (const line of [].concat(t)) await S.say(line); return; }

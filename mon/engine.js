@@ -298,6 +298,7 @@
         }
         if (this.top > 0) M.text("↑", x + w - 12, y + 2, "#e04848", null);
         if (this.top + vis < rows.length) M.text("↓", x + w - 12, y + h - 11, "#e04848", null);
+        if (o.info) o.info(this.i);   // extra details about the row under the cursor
         if (o.draw) o.draw(this.i);
       },
     };
@@ -351,6 +352,33 @@
 
   /* ---------------- the loop ---------------- */
   M.scene = null;   // { update(in), draw() }
+  M.huds = [];      // little extra drawings on top of the scene and menus (the starter picture, ...)
+  // toasts: small banners that slide in at the top and go away by themselves. They never stop the game,
+  // and wait while a battle, an evolution or the title screen is up
+  const toasts = [];
+  M.toast = function (text, o) {
+    o = o || {}; if (!text) return;
+    if (toasts.some(t => t.text === text)) return;
+    toasts.push({ text: String(text), col: o.col || "#2a6a46", t: 0, life: o.life || 170, sfx: o.sfx === undefined ? "item" : o.sfx });
+    if (toasts.length > 8) toasts.splice(1, toasts.length - 8);
+  };
+  // shown once you're back in control: in the overworld, with no text box or menu open
+  M.toastQueue = () => toasts.map(t => t.text);
+  const toastOK = () => M.overworld && M.scene === M.overworld && !layers.some(L => !L.passthrough && !L.invisible) && !(M.busy > 1);
+  function toastStep() {
+    const t = toasts[0]; if (!t || !toastOK()) return;
+    if (t.t === 0 && t.sfx && M.sfx) M.sfx(t.sfx);
+    if (++t.t > t.life) toasts.shift();
+  }
+  function toastDraw() {
+    const t = toasts[0]; if (!t || !toastOK() || !t.t) return;
+    const lines = M.wrap(t.text, 196).slice(0, 2), h = 10 + lines.length * 12;
+    const k = t.t < 10 ? t.t / 10 : t.t > t.life - 10 ? (t.life - t.t) / 10 : 1, y = Math.round(-h + (h + 4) * k);
+    ctx.fillStyle = "#101820"; ctx.fillRect(18, y, 204, h + 2);
+    ctx.fillStyle = t.col; ctx.fillRect(19, y + 1, 202, h);
+    ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fillRect(19, y + 1, 202, 1);
+    lines.forEach((ln, j) => M.ctext(ln, 120, y + 5 + j * 12, "#ffffff", "#00000080"));
+  }
   let last = 0, acc = 0;
   function loop(ts) {
     requestAnimationFrame(loop);
@@ -369,14 +397,17 @@
     const solid = [...layers].reverse().find(L => !L.passthrough);
     if (solid) solid.update(M.in);
     if (M.scene && M.scene.update) M.scene.update(solid ? null : M.in);
+    toastStep();
     void top;
   }
   function draw() {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     if (M.scene && M.scene.draw) M.scene.draw();
     for (const L of layers) if (!L.invisible) L.draw();
+    for (const f of M.huds) f();
     if (M.fadeA > 0) { ctx.globalAlpha = M.fadeA; ctx.fillStyle = M.fadeC; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     if (M.overlay) M.overlay();
+    else toastDraw();
   }
   M.start = function (canvas) {
     cv = canvas; ctx = cv.getContext("2d"); ctx.imageSmoothingEnabled = false;

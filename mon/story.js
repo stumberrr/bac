@@ -2409,7 +2409,7 @@
     if (!best || bd > 10) { await say("{p} used the Bagel Detector..."); M.vo && M.vo("nothing", { chance: 0.7, cool: 60 }); await say("...Nothing. Not even a bagel."); return; }
     for (let k = 0; k < 3; k++) { M.sfx && M.sfx("spot"); await M.wait(12); }
     const dx = best.x - P.x, dy = best.y - P.y;
-    if (bd === 0) { await say("BEEP BEEP BEEP! Something is hidden right under your feet!"); return; }
+    if (bd === 0) { await say("BEEP BEEP BEEP! Something is hidden right under your feet! Press A to dig it up."); return; }
     P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
     await say(bd <= 1 ? "BEEPBEEPBEEP! It's right in front of you!" : bd <= 4 ? "BEEP! BEEP! Something's hidden close by, this way!" : "beep... beep... There's something hidden somewhere this way.");
   };
@@ -4790,9 +4790,19 @@
     Q("cape", "Donovan's Cape", "Somebody really likes Donovan's 2013 MineCon cape. Tell him.", f("askedDonovan"), f("capeGiven")),
     Q("top7", "The Top 7 Revival", "It was promised. It never happened. Maybe it finally will.", () => M.has("invite") || M.flag("revCaught"), f("revCaught")),
   ];
+  // the main story's next step, so nobody gets lost (it never names anything you haven't reached)
+  const GYM_AT = ["Vanilla Gorilla City", "Illinois", "MCC Island", "Home 2", "Harpy Hollow", "Chocolatetown", "SkyBlock", "PVPHQ"];
+  M.storyGoal = function () {
+    const G = M.G, b = G.badges || [];
+    if (!M.flag("gotStarter")) return ["Pick your first BACemon", "Prof. Mortimer's House is in Lobby Town. He has three BACemon waiting for you."];
+    if (M.flag("champion")) return ["Go for 100%", "You're the Champion! Fill every row of your Trainer Card. Pick your name on the menu to see it."];
+    if (b.length >= 8) return ["Head for The Call", "All 8 badges! The WAC Road leads to The Call, where the Elite Four are waiting."];
+    const next = [0, 1, 2, 3, 4, 5, 6, 7].find(k => !b.includes(k));
+    return ["Next Gym: " + GYM_AT[next], "Your next badge is at the Gym in " + GYM_AT[next] + ". Stuck? Talk to people around town and check your map."];
+  };
   M.questMenu = async function () {
-    const list = M.QUESTS.filter(q => q.start() || q.done()), total = M.QUESTS.length, doneN = M.QUESTS.filter(q => q.done()).length;
-    if (!list.length) { await M.say("No side quests yet. Talk to people! Everybody in the BAC region needs something."); return; }
+    const goal = M.storyGoal(), story = { name: "Story: " + goal[0], hint: goal[1], story: true, done: () => false };
+    const list = [story].concat(M.QUESTS.filter(q => q.start() || q.done())), total = M.QUESTS.length, doneN = M.QUESTS.filter(q => q.done()).length;
     await M.push({
       i: 0, top: 0,
       update(I) {
@@ -4808,10 +4818,10 @@
         for (let k = 0; k < 6; k++) {
           const q = list[this.top + k]; if (!q) break;
           const y = 24 + k * 11, d = q.done();
-          M.text(q.name, 22, y, d ? "#68a068" : M.TEXT); M.rtext(d ? "DONE" : "...", 226, y, d ? "#68a068" : "#a0a8b0");
+          M.text(q.name, 22, y, q.story ? "#3a5ab0" : d ? "#68a068" : M.TEXT); M.rtext(q.story ? "NOW" : d ? "DONE" : "...", 226, y, q.story ? "#3a5ab0" : d ? "#68a068" : "#a0a8b0");
           if (this.top + k === this.i) M.cursor(13, y);
         }
-        if (list.length < total) M.text((total - list.length) + " more to find...", 22, 90, "#a0a8b0");
+        if (list.length - 1 < total) M.text((total - list.length + 1) + " more side quests to find", 22, 90, "#a0a8b0");
         M.box(4, 106, 232, 50);
         M.wrap(list[this.i].hint, 214).slice(0, 3).forEach((ln, k) => M.text(ln, 12, 112 + k * 14));
       },
@@ -5071,4 +5081,50 @@
     await say("Use it near trainers you've already beaten. Anyone who wants a rematch will pick up. They'll be stronger, though. Everybody's training these days.", "Callback Rep");
     await say("It needs 100 steps to recharge after each call. You can register it to SELECT, too.", "Callback Rep");
   } });
+  /* ================= toasts: new quests, finished quests, Aide rewards, Trainer Card progress ================= */
+  // compares a snapshot every half second; a new save file just sets the starting point, so loading never toasts
+  {
+    let snap = null, snapFor = null;
+    const ROWS = ["Gym badges", "Champion", "BACedex", "Move discs", "Side quests", "Post-game"];
+    const take = () => {
+      const c = M.completion(); if (!c) return null;
+      const q = {}; for (const x of M.QUESTS) q[x.id] = x.done() ? 2 : x.start() ? 1 : 0;
+      const caught = Object.keys(M.G.dex.caught || {}).length;
+      const mile = (MILES.find(([n]) => caught >= n && !M.flag("mile" + n)) || [0])[0];
+      const cb = M.has("callback") && (M.G.steps || 0) - (M.G.cbAt === undefined ? -1000 : M.G.cbAt) >= 100;
+      return { c, q, mile, cb };
+    };
+    const check = () => {
+      if (!M.G || !M.G.name || !M.overworld || M.scene === M.titleScene) { snap = null; snapFor = null; return; }
+      let s; try { s = take(); } catch (e) { return; } if (!s) return;
+      if (!snap || snapFor !== M.G) { snap = s; snapFor = M.G; return; }
+      const pct = " (" + s.c.pct + "% complete)";
+      for (const x of M.QUESTS) {
+        const a = snap.q[x.id], b = s.q[x.id];
+        if (b === 2 && a !== 2) { const r = s.c.rows[4]; M.toast("Quest complete: " + x.name + "! Side quests " + Math.min(r[1], r[2]) + "/" + r[2], { col: "#8a5a10" }); }
+        else if (b === 1 && a === 0) M.toast("New quest: " + x.name + ". Check QUESTS on the menu.", { col: "#2a4a8a" });
+      }
+      s.c.rows.forEach((r, k) => {
+        if (k === 4 || k === 5 || r[1] <= snap.c.rows[k][1]) return;   // quests have their own toast, the post-game is listed one by one below
+        const nextGym = k === 0 && r[1] < 8 ? ". " + M.storyGoal()[0] + "." : "";
+        M.toast((r[2] === 1 ? ROWS[k] + ": done!" + pct : ROWS[k] + " " + Math.min(r[1], r[2]) + "/" + r[2] + pct) + nextGym);
+      });
+      s.c.post.forEach((r, k) => { if (r[1] > snap.c.post[k][1]) M.toast(r[0] + (r[2] === 1 ? ": done!" : " " + Math.min(r[1], r[2]) + "/" + r[2]) + pct); });
+      if (s.c.pct >= 100 && snap.c.pct < 100) M.toast("100% complete! Show Prof. Mortimer your Trainer Card.", { col: "#a07010", life: 260 });
+      if (s.mile && s.mile !== snap.mile) M.toast("You've caught " + s.mile + " kinds of BACemon! Mortimer's Aide has a reward for you in Lobby Town.", { col: "#2a4a8a", life: 220 });
+      if (s.cb && !snap.cb) M.toast("The Callback is charged. Trainers you've beaten might want a rematch!", { col: "#2a4a8a", sfx: null });
+      snap = s;
+    };
+    if (typeof document !== "undefined" && document.body) setInterval(check, 500);   // only in the real game (not the test tools)
+  }
+
+  /* ================= the starter picture: see each one before you pick ================= */
+  (M.huds = M.huds || []).push(() => {
+    if (!M.showMon) return;
+    const id = M.showMon, s = DATA.SPECIES[id];
+    M.box(80, 6, 80, 96, { fill: "#f8f8f0" });
+    M.ctx().drawImage(M.monC(id), 88, 12);
+    M.ctext(s.name, 120, 78);
+    s.types.forEach((t, j) => M.typeBadge(t, 120 - s.types.length * 17 + j * 34, 89));
+  });
 })();

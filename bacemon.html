@@ -14,7 +14,7 @@
     <div class="ab"><button data-b="b" class="bb">B</button><button data-b="a" class="ba">A</button></div>
     <div class="ss"><button data-b="select">SELECT</button><button data-b="start">START</button></div>
   </div>
-  <div id="bar"><a href="index.html" title="All BAC games">BAC</a><span id="hint">Arrows/WASD move · Z = A · X = B · Enter = Start</span><button id="padtog" title="Show or hide the touch buttons">🎮</button></div>
+  <div id="bar"><a href="index.html" title="All BAC games">BAC</a><span id="hint">Arrows/WASD move · Z = A · X = B (hold to run) · Enter = Start · Shift = Select</span><button id="keyhelp" title="Controls">⌨️</button><button id="fstog" title="Full screen (F)">⛶</button><button id="padtog" title="Show or hide the touch buttons">🎮</button></div>
 </div>
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
 <div class="toast" id="toast" role="status"></div>
@@ -61,6 +61,32 @@
     sc.style.width = Math.floor(240 * s) + "px"; sc.style.height = Math.floor(160 * s) + "px";
   }
   addEventListener("resize", fit); apply();
+  // controls: a window listing every button, for keyboards, touch and controllers
+  const modal = document.getElementById("modal"), mbox = document.getElementById("mbox");
+  const row = (k, v) => '<tr><td style="padding:4px 12px 4px 0;white-space:nowrap"><b>' + k + '</b></td><td style="padding:4px 0">' + v + '</td></tr>';
+  function controls() {
+    mbox.innerHTML = '<h2>Controls</h2><table style="border-collapse:collapse;font-size:15px">' +
+      row("Move", "Arrow keys or WASD") + row("A", "Z, Space or J: talk, check, confirm") + row("B", "X, Backspace or K: back, cancel. Hold it to run once you have the Running Shoes") +
+      row("START", "Enter or M: the menu (BACemon, bag, quests, save...)") + row("SELECT", "Shift or C: use the item you registered in the bag") + row("Full screen", "F, or the ⛶ button") +
+      '</table><p>On a phone or tablet, tap 🎮 for touch buttons. A game controller works too: plug it in and press a button.</p><p>Text speed, battle animations, music and sound are in OPTIONS on the menu.</p><div class="row end"><button class="pri" id="keysok">Got it</button></div>';
+    modal.dataset.kind = "keys"; modal.dataset.lock = ""; modal.classList.add("on"); M.inputLocked = true;
+    document.getElementById("keysok").onclick = () => { modal.classList.remove("on"); modal.dataset.kind = ""; M.inputLocked = false; };
+  }
+  document.getElementById("keyhelp").onclick = controls;
+  // full screen (iPhones can't do it in the browser: add the page to the Home Screen instead)
+  const root = document.documentElement, canFs = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  function fullscreen() {
+    const on = document.fullscreenElement || document.webkitFullscreenElement;
+    if (on) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    if (canFs) { const r = (root.requestFullscreen || root.webkitRequestFullscreen).call(root); if (r && r.catch) r.catch(() => {}); return; }
+    mbox.innerHTML = '<h2>Full screen</h2><p>This browser can\'t go full screen. On an iPhone or iPad, tap Share, then <b>Add to Home Screen</b>, and open BACemon from there: it plays full screen.</p><div class="row end"><button class="pri" id="fsok">OK</button></div>';
+    modal.dataset.kind = "fs"; modal.classList.add("on"); M.inputLocked = true;
+    document.getElementById("fsok").onclick = () => { modal.classList.remove("on"); modal.dataset.kind = ""; M.inputLocked = false; };
+  }
+  document.getElementById("fstog").onclick = fullscreen;
+  addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !M.inputLocked && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || "")) fullscreen(); });
+  document.addEventListener("fullscreenchange", fit); document.addEventListener("webkitfullscreenchange", fit);
+  M.showControls = controls;
   M.boot();
 })();
 </script>

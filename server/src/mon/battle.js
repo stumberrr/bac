@@ -287,8 +287,8 @@
     s.act = to; s.v = vol(); const m = s.party[to];
     if (i === 0 && st.took) st.took.add(to);
     if (st.pvp) ev.push(text(st.names[i] + " sent out " + name(m) + "!"), { t: "send", side: i, idx: to, hp: m.hp });
-    else if (i === 0) ev.push(text("Go! " + name(m) + "!"), { t: "send", side: 0, idx: to });
-    else ev.push(text((st.trainer ? st.trainer.name + " sent out " : "") + name(m) + "!"), { t: "send", side: 1, idx: to });
+    else if (i === 0) ev.push(text("Go! " + name(m) + "!"), { t: "send", side: 0, idx: to, hp: m.hp });   // hp as it comes out, before this turn's hits
+    else ev.push(text((st.trainer ? st.trainer.name + " sent out " : "") + name(m) + "!"), { t: "send", side: 1, idx: to, hp: m.hp });
     void forced;
   }
   // after a faint, your pick (no turn passes)

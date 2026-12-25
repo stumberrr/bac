@@ -1,5 +1,18 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:2, v:"1.0.1", date:"Dec 2026", title:"Less guessing", items:[
+  "See each starter before you pick it.",
+  "Battles show how many BACemon each trainer has, with balls that go grey when one faints.",
+  "Before you use a move, see its category, accuracy, what it does, and whether it's super effective.",
+  "Move details also show in the summary (press A on MOVES), when learning a new move, for discs in the bag, and in shops (with how many you already have).",
+  "BACedex entries have an AREA page showing where each BACemon lives. Evolutions show up once you've caught what it evolves into.",
+  "Little pop-ups for new quests, finished quests, Trainer Card progress, rewards waiting at Mortimer's Aide, and the Callback recharging.",
+  "QUESTS now shows the next step of the story, so you always know where to go.",
+  "Controls: a ⌨️ button, CONTROLS in OPTIONS, and the keys on the title screen. Plus a full screen button (or press F).",
+  "The bag shows if the Group Call is on and how charged the Callback is.",
+  "Hidden items: pressing A while standing right on top of one picks it up now.",
+  "Fixed: a BACemon you switch in no longer shows its damage before it's actually hit.",
+ ]},
  {n:1, v:"1.0", date:"Dec 2026", title:"A new BAC adventure", items:[
   "Welcome in! A brand-new BAC game: pick your first BACemon, battle trainers, earn badges and fill the BACedex.",
   "Over 100 BACemon to catch, a whole region to explore, and plenty to do once you've seen the credits.",
