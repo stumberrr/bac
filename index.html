@@ -39,7 +39,7 @@
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);font-family:var(--cs);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 18px #0008}
 h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}header .sub{color:var(--muted);font-size:14px}.sp{flex:1}
 .acct{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:4px 12px 4px 4px;font-size:13px}.acct img{width:28px;height:28px;border-radius:50%;object-fit:cover;background:#444}[hidden]{display:none!important}
-.games{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:22px}@media(min-width:760px){.games{grid-template-columns:1fr 1fr}.games .game:nth-child(3):last-child{grid-column:1/-1}}@media(min-width:1040px){.games{grid-template-columns:1fr 1fr 1fr}.games .game:nth-child(3):last-child{grid-column:auto}}
+.games{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:22px}@media(min-width:760px){.games{grid-template-columns:1fr 1fr}.games .game:nth-child(3):last-child{grid-column:1/-1}}@media(min-width:1040px){.games{grid-template-columns:1fr 1fr 1fr}.games .game:nth-child(3):last-child{grid-column:auto}.games .game:nth-child(4):last-child{grid-column:1/-1}}
 .game{position:relative;background:var(--card);border-radius:22px;padding:18px;box-shadow:0 10px 30px #0007;display:flex;flex-direction:column;gap:10px;overflow:hidden;text-decoration:none;color:inherit;transition:transform .15s}
 .game:hover{transform:translateY(-3px)}.game:active{transform:scale(.98)}
 .art{height:150px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:10px;position:relative;overflow:hidden}
@@ -53,6 +53,11 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 .a3{background:radial-gradient(circle at 30% 30%,#1f7a55,#16324a 55%,#1b1d3a)}
 .a3 .big{background:linear-gradient(90deg,#3ddc97,#d9ffff,#8f8dff,#ffc857,#ff70a6,#3ddc97);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:allday 16s linear infinite}
 @media(prefers-reduced-motion:reduce){.a3 .big{animation:none}}
+/* BACemon */
+.a4{background:linear-gradient(180deg,#78c8f8 0%,#a8e0f8 55%,#58b048 55%,#3a8a3a 100%)}
+.a4 .mons{height:80px;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 3px 0 #0005)}
+.a4 .big{color:#f8d038;-webkit-text-stroke:2px #3a2a8a;text-shadow:0 4px 0 #3a2a8a}
+@media(max-width:600px){.a4{flex-direction:column;gap:4px}.a4 .mons{height:64px}}
 .game h2{font-family:var(--cs);margin:0;font-size:24px}.game p{margin:0;color:var(--muted);line-height:1.4}
 .play{align-self:flex-start;font:inherit;font-weight:800;font-size:17px;border:0;border-radius:14px;padding:12px 20px;background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt);cursor:pointer;margin-top:auto}
 .tag{position:absolute;top:14px;right:14px;background:#ff5d73;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;z-index:2}.tag.new{background:#ffc857;color:#222}.tag.upd{background:#3ddc97;color:#06281a}
@@ -69,6 +74,8 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   <h2>🎲 BACopoly</h2><p>The BAC board game. Buy BAC’s best moments and inside jokes, upgrade them and bankrupt your friends. Play against bots, or online with friends.</p><span class="play" id="p2">Play</span></a>
  <a class="game" href="life.html" id="g3"><span class="tag new" id="t3">NEW</span><div class="art a3"><span class="pt"><img src="img/callers/bagel.png" alt=""></span><span class="big">BACLife</span><span class="dice">🧬</span></div>
   <h2>🧬 BACLife</h2><p>BitLife, but BAC. Live a whole life one year at a time: find Minecraft, join the call, go to the meetups, beat Timrek, find golden bagels and see how your story ends.</p><span class="play" id="p3">Play</span></a>
+ <a class="game" href="bacemon.html" id="g4"><span class="tag new" id="t4">NEW</span><div class="art a4"><span class="big">BACemon</span><img class="mons" src="img/bacemon-card.png" alt=""></div>
+  <h2>🐾 BACemon</h2><p>A new BAC adventure. A retro monster-catching game: pick your first BACemon, battle trainers, earn badges and fill the BACedex.</p><span class="play" id="p4">Play</span></a>
 </div>
 <p class="note">One BAC account works in every game, and so does your friends list (👥 Friends, up top, once you’re logged in). The games are separate otherwise: progress and rewards don’t carry over between them.<br>Fan-made for the BAC community · <a href="privacy.html">Privacy</a></p>
 </div>
@@ -78,11 +85,12 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var API = "https://bac-api.stumberrr.workers.dev", tok = get("bac-token");
-  var played1 = false, played2 = !!(get("bacopoly-solo") || get("bacopoly-local")), played3 = !!get("baclife"), turnTag = false;
+  var played1 = false, played2 = !!(get("bacopoly-solo") || get("bacopoly-local")), played3 = !!get("baclife"), played4 = !!(get("bacemon-save") || get("bacemon-save-2") || get("bacemon-save-3")), turnTag = false;
   try { for (var i = 0; i < localStorage.length; i++) if (/^bac-save-v/.test(localStorage.key(i))) { played1 = true; document.getElementById("p1").textContent = "Continue"; } } catch (e) {}
   if (played2) { document.getElementById("t2").hidden = true; if (get("bacopoly-solo")) document.getElementById("p2").textContent = "Continue"; }
+  if (played4) { document.getElementById("t4").hidden = true; document.getElementById("p4").textContent = "Continue"; }
   if (played3) { document.getElementById("t3").hidden = true; try { if ((JSON.parse(get("baclife")) || {}).cur) document.getElementById("p3").textContent = "Continue"; } catch (e) {} }
-  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js, life/changelog.js). Only the newest entry's number is read here,
+  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js, life/changelog.js, mon/changelog.js). Only the newest entry's number is read here,
   // and compared with what that game's What's new window remembers you reading.
   function newsTag(file, key, played, tagId) {
     if (!played || !window.fetch) return;
@@ -95,6 +103,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   newsTag("js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
   newsTag("poly/changelog.js", "bacopoly-seen-news", played2, "t2");
   newsTag("life/changelog.js", "baclife-seen-news", played3, "t3");
+  newsTag("mon/changelog.js", "bacemon-news", played4, "t4");
   if (!tok) return;
   var h = { Authorization: "Bearer " + tok };
   fetch(API + "/poly/home", { headers: h }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {

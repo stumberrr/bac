@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>BACemon</title>
+<meta name="description" content="BACemon: a retro monster-catching adventure in the BAC universe. Catch them, battle them, fill the BACedex.">
+<meta name="theme-color" content="#14151d">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="BACemon">
+<link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png"><link rel="apple-touch-icon" href="img/icons/apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="mon/mon.css"><link rel="stylesheet" href="shared/social.css"></head><body>
+<div id="game">
+  <div id="screen"><canvas id="scr" width="240" height="160"></canvas></div>
+  <div id="pad" aria-hidden="true">
+    <div class="dpad"><button data-b="up" class="u"></button><button data-b="left" class="l"></button><button data-b="right" class="r"></button><button data-b="down" class="d"></button><span class="mid"></span></div>
+    <div class="ab"><button data-b="b" class="bb">B</button><button data-b="a" class="ba">A</button></div>
+    <div class="ss"><button data-b="select">SELECT</button><button data-b="start">START</button></div>
+  </div>
+  <div id="bar"><a href="index.html" title="All BAC games">BAC</a><span id="hint">Arrows/WASD move · Z = A · X = B · Enter = Start</span><button id="padtog" title="Show or hide the touch buttons">🎮</button></div>
+</div>
+<div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>window.BAC_AUDIO_KEY = "bacemon-set";</script>
+<script src="mon/art.js"></script>
+<script src="mon/pix.js"></script>
+<script src="mon/tiles.js"></script>
+<script src="mon/decor.js"></script>
+<script src="mon/sprites.js"></script>
+<script src="mon/handsprites.js"></script>
+<script src="mon/data.js"></script>
+<script src="mon/battle.js"></script>
+<script src="mon/engine.js"></script>
+<script src="mon/audio.js"></script>
+<script src="mon/world.js"></script>
+<script src="mon/battlescene.js"></script>
+<script src="mon/menus.js"></script>
+<script src="mon/game.js"></script>
+<script src="mon/story.js"></script>
+<script src="mon/changelog.js"></script>
+<script src="poly/net.js"></script>
+<script src="shared/social.js"></script>
+<script src="mon/net.js"></script>
+<script>
+(function () {
+  // touch buttons: slide your thumb between d-pad directions
+  const pad = document.getElementById("pad"), down = new Map();
+  function hitBtn(x, y) { const el = document.elementFromPoint(x, y); return el && el.dataset && el.dataset.b ? el.dataset.b : null; }
+  pad.addEventListener("pointerdown", e => { const b = hitBtn(e.clientX, e.clientY); if (!b) return; e.preventDefault(); pad.setPointerCapture(e.pointerId); down.set(e.pointerId, b); M.touch(b, true); });
+  pad.addEventListener("pointermove", e => { if (!down.has(e.pointerId)) return; const b = hitBtn(e.clientX, e.clientY), was = down.get(e.pointerId); if (b && b !== was && ["up", "down", "left", "right"].includes(b) && ["up", "down", "left", "right"].includes(was)) { M.touch(was, false); M.touch(b, true); down.set(e.pointerId, b); } });
+  const up = e => { const b = down.get(e.pointerId); if (b) { M.touch(b, false); down.delete(e.pointerId); } };
+  pad.addEventListener("pointerup", up); pad.addEventListener("pointercancel", up);
+  document.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("#pad,#screen")) e.preventDefault(); });
+  // show the touch buttons on phones and tablets (or when asked)
+  const key = "bacemon-pad", touch = matchMedia("(pointer: coarse)").matches;
+  let on = (() => { try { const v = localStorage.getItem(key); return v === null ? touch : v === "1"; } catch (e) { return touch; } })();
+  const apply = () => { document.body.classList.toggle("padon", on); fit(); };
+  document.getElementById("padtog").onclick = () => { on = !on; try { localStorage.setItem(key, on ? "1" : "0"); } catch (e) {} apply(); };
+  // scale the screen: whole steps when there's room, so the pixels stay even
+  function fit() {
+    const sc = document.getElementById("screen"), bar = 30, padH = on ? (innerWidth > innerHeight * 1.2 ? 0 : 210) : 0;
+    const aw = innerWidth - (on && innerWidth > innerHeight * 1.2 ? 330 : 0), ah = innerHeight - bar - padH - 8;
+    let s = Math.min(aw / 240, ah / 160); if (s >= 2) s = Math.floor(s);
+    sc.style.width = Math.floor(240 * s) + "px"; sc.style.height = Math.floor(160 * s) + "px";
+  }
+  addEventListener("resize", fit); apply();
+  M.boot();
+})();
+</script>
+</body></html>

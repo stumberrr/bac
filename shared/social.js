@@ -114,6 +114,7 @@ const BACSocial = (() => {
     return p && p.games ? `<div class="sx-stats">${lv}${stat("online games", p.games)}${stat("wins", p.wins)}${stat("rating", ratingOf(p))}${stat("richest finish", money(p.best))}${stat("biggest rent", money(p.rent))}</div>` : lv ? `<div class="sx-stats">${lv}</div><p class="sx-muted sx-sm">No ranked online games yet.</p>` : '<p class="sx-muted sx-sm">No ranked online games yet.</p>';
   }
   function lifeCard(l) { return l ? `<div class="sx-stats">${stat("lives lived", l.lives)}${stat("longest life", l.age + " yrs")}${stat("richest life", money(l.worth))}${stat("most followers", nf(l.fol))}${stat("achievements", l.nach + "/" + (l.total || 35))}</div>` : '<p class="sx-muted sx-sm">No lives finished yet.</p>'; }
+  function monCard(m) { return m ? `<div class="sx-stats">${stat("BACedex", m.dex + "/" + (m.total || 114))}${stat("complete", (m.pct || 0) + "%")}${stat("badges", m.badges)}${stat("first Champion", m.champ ? hours(m.champ / 1000) : "–")}${stat("Ranked streak", m.ranked)}${stat("Golden", m.golden)}</div>` : '<p class="sx-muted sx-sm">No cloud save yet.</p>'; }
   function ktcaCard(k) { return k ? `<div class="sx-stats">${stat("total earned", nf(k.allTot))}${stat("longest call", dur(k.best))}${stat("Legacy", nf(k.leg))}${stat("achievements", k.ach)}${stat("BAC cards", k.cards)}${stat("active time", hours(k.play))}</div>` : '<p class="sx-muted sx-sm">No cloud save yet.</p>'; }
   function friendBtns(p) {
     if (p.rel === "me") return '<p class="sx-muted sx-sm">This is you.</p>';
@@ -141,6 +142,7 @@ const BACSocial = (() => {
       <div class="sx-card"><div class="sx-h">🎲 BACopoly</div>${polyCard(prof.poly)}</div>
       <div class="sx-card"><div class="sx-h">📞 Keep the Call Alive</div>${ktcaCard(prof.ktca)}</div>
       <div class="sx-card"><div class="sx-h">🧬 BACLife</div>${lifeCard(prof.life)}</div>
+      <div class="sx-card"><div class="sx-h">🐾 BACemon</div>${monCard(prof.mon)}</div>
       ${vsHTML(prof.vs, p.name)}`);
   }
 
