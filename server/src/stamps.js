@@ -14,6 +14,8 @@
      GET  /stamps/news       BAC News: real highlights from every game (fixed sentences + leaderboard names only)
      GET  /stamps/live       for the "live nods": KtCA's #1, BACopoly's last online winner, this week's longest BACLife
      GET  /stamps/top        🏆 the stamp leaderboard (most stamps; a tie goes to whoever got there first) + your place if you're logged in
+     GET  /stamps/stats      how many players have each stamp (the % on every stamp, like Keep the Call Alive's achievements)
+     GET  /stamps/who?id=    who has one stamp (first to stamp it first)
      GET  /stamps/admin/news            admins: every headline (newest first), who it's about and whether it's in the public feed
      POST /stamps/admin/hide  { id, hidden }  admins: take a headline out of the public feed (or put it back)
 
@@ -204,6 +206,50 @@ async function stampTop(req, env, url, H, ctx, user) {
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
 }
 
+/* ---------- how rare each stamp is: n = players (on the leaderboards) with at least one stamp, c = how many of them have each ---------- */
+async function stampStats(req, env, url, H, ctx) {
+  const cache = caches.default, key = new Request(url.origin + "/stamps/stats");
+  let payload = null;
+  try { const hit = await cache.match(key); if (hit) payload = await hit.text(); } catch (e) {}
+  if (!payload) {
+    const n = num(((await env.DB.prepare(`SELECT COUNT(DISTINCT s.user_id) AS n FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id IN (${ALL_IDS})`).first()) || {}).n);
+    const rows = (await env.DB.prepare(`SELECT s.id, COUNT(*) AS c FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id IN (${ALL_IDS}) GROUP BY s.id`).all()).results;
+    const c = {}; rows.forEach(r => { c[r.id] = r.c; });
+    payload = JSON.stringify({ n, c, t: Date.now() });
+    try { ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } }))); } catch (e) {}
+  }
+  return new Response(payload, { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
+}
+async function stampWho(req, env, url, H, ctx) {
+  const id = String(url.searchParams.get("id") || "");
+  if (!SD.BY_ID[id]) return H.fail(req, env, 400, "No such stamp.");
+  const cache = caches.default, key = new Request(url.origin + "/stamps/who?id=" + id);
+  let payload = null;
+  try { const hit = await cache.match(key); if (hit) payload = await hit.text(); } catch (e) {}
+  if (!payload) {
+    const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, s.at FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id = ? ORDER BY s.at ASC LIMIT 100`).bind(id).all()).results;
+    payload = JSON.stringify({ id, rows: rows.map(r => ({ id: r.id, name: r.name, av: H.avUrl ? H.avUrl(url.origin, r.id, r.avatar) : "", at: r.at })) });
+    try { ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=120" } }))); } catch (e) {}
+  }
+  return new Response(payload, { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
+}
+// a player's stamps for their BAC profile (index.js /people/:id): which ones and when, gold/holo counts, and their stamp leaderboard place
+export async function stampCard(env, uid) {
+  try {
+    const rows = (await env.DB.prepare(`SELECT id, at FROM stamps WHERE user_id = ? AND id IN (${ALL_IDS})`).bind(uid).all()).results;
+    const have = {}; let gold = 0, holo = 0, last = 0;
+    rows.forEach(r => { have[r.id] = r.at; if (SD.BY_ID[r.id].r === 1) gold++; if (SD.BY_ID[r.id].r === 2) holo++; last = Math.max(last, num(r.at)); });
+    const out = { have, n: rows.length, total: SD.LIST.length, gold, holo, rank: null, of: 0 };
+    const vis = await env.DB.prepare(`SELECT 1 AS y FROM users u WHERE u.id = ? AND ${VISIBLE}`).bind(uid).first().catch(() => null);
+    if (vis && rows.length) {
+      const r = await env.DB.prepare(`WITH t AS (SELECT s.user_id, COUNT(*) AS n, MAX(s.at) AS last FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id IN (${ALL_IDS}) GROUP BY s.user_id)
+        SELECT (SELECT COUNT(*) FROM t WHERE t.n > ? OR (t.n = ? AND t.last < ?)) AS above, (SELECT COUNT(*) FROM t) AS of`).bind(rows.length, rows.length, last).first().catch(() => null);
+      if (r) { out.rank = num(r.above) + 1; out.of = num(r.of); }
+    }
+    return out;
+  } catch (e) { return null; }
+}
+
 /* ---------- the live nods (BACemon's arcade cabinet, board game and TV) ---------- */
 export async function stampLive(env, key, val) { try { await env.DB.prepare("INSERT OR REPLACE INTO live_meta (k, v) VALUES (?, ?)").bind(key, JSON.stringify(val)).run(); } catch (e) {} }
 async function liveData(req, env, url, H, ctx) {
@@ -246,6 +292,8 @@ export async function stampRoute(req, env, ctx, url, path, m, user, H) {
   if (path === "/stamps/news" && m === "GET") return newsList(req, env, url, H, ctx);
   if (path === "/stamps/live" && m === "GET") return liveData(req, env, url, H, ctx);
   if (path === "/stamps/top" && m === "GET") return stampTop(req, env, url, H, ctx, user && !user.banned ? user : null);
+  if (path === "/stamps/stats" && m === "GET") return stampStats(req, env, url, H, ctx);
+  if (path === "/stamps/who" && m === "GET") return stampWho(req, env, url, H, ctx);
   if (!user) return H.fail(req, env, 401, "Log in to collect stamps.");
   if (user.banned) return H.fail(req, env, 403, "This account can’t collect stamps.");
   const adm = !!(H.isAdmin && H.isAdmin(env, user.id)), A = o => (adm ? Object.assign(o || {}, { admin: 1, newsTop: newsTop }) : o);

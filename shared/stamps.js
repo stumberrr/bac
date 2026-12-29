@@ -19,6 +19,7 @@
      BACStamps.icon(key, ink, px)     one of the pixel icons as an <svg> string
      BACStamps.on("state", fn)        fn(state) whenever the server answers
      BACStamps.count()                { got, total, unseen }
+     BACStamps.rarity() / rarTag(id)  how many players have each stamp (a promise for { n, c }) / a colored "12%" tag (once loaded)
    ========================================================================== */
 const BACStamps = (() => {
   const D = window.BAC_STAMPS; if (!D) return null;
@@ -208,6 +209,7 @@ const BACStamps = (() => {
     root.classList.add("on", "was"); document.documentElement.classList.add("bs-lock");
     if (opts.lock) try { opts.lock(true); } catch (e) {}
     draw(true);
+    rarity();
     if (token()) { check(true).then(() => { if (isOpen()) draw(false); }); if (!have().bac_hello) claim("bac_hello"); }
   }
   // the ‹ › arrows on the tab row and the "▼ More" button on the page show only when there's more that way
@@ -238,6 +240,9 @@ const BACStamps = (() => {
     const ad = e.target.closest("[data-adm]"); if (ad) { admAct(ad); return; }
     if (e.target.closest(".bs-sw")) return;   // the on/off switches (handled on change)
     const c = e.target.closest("[data-st]"); if (c) { openDetail(c.dataset.st); return; }
+    const wb = e.target.closest("[data-who]"); if (wb) { e.stopPropagation(); whoList(wb.dataset.who, wb); return; }
+    const pf = e.target.closest("[data-prof]"); if (pf) { e.stopPropagation(); if (window.BACSocial) { const id = pf.dataset.prof; close(); BACSocial.profile(id); } return; }
+    if (e.target.closest(".bs-wholist")) return;
     if (e.target.closest(".bs-detail")) { closeDetail(); return; }
   }
   function drawHead() {
@@ -277,7 +282,7 @@ const BACStamps = (() => {
     const cells = list.map(s => {
       const got = !!h[s.id], hide = s.hide && !got, isNew = got && !seen.has(s.id);
       return `<button class="bs-cell${got ? " got" : ""}${s.r ? " r" + s.r : ""}" data-st="${s.id}" style="--r:${tilt(s.id)}" aria-label="${esc(hide ? "Hidden stamp" : s.n)}${got ? " (collected)" : ""}">
-        <span class="bs-st">${stampSVG(s, got ? "got" : hide ? "hidden" : "empty")}</span>${isNew ? '<em class="bs-newtag">NEW</em>' : ""}${s.x ? '<em class="bs-gift" title="Unlocks something in another BAC game">🎁</em>' : ""}
+        <span class="bs-st">${stampSVG(s, got ? "got" : hide ? "hidden" : "empty")}${rarTag(s.id)}</span>${isNew ? '<em class="bs-newtag">NEW</em>' : ""}${s.x ? '<em class="bs-gift" title="Unlocks something in another BAC game">🎁</em>' : ""}
         <b>${esc(hide ? "???" : s.n)}</b><small>${got ? when(h[s.id]) : hide ? "Keep playing…" : esc(progText(s) || "")}</small></button>`;
     }).join("");
     return head + (token() ? hint : loginNote()) + `<div class="bs-grid">${cells}</div>`;
@@ -336,7 +341,7 @@ const BACStamps = (() => {
     const mine = me ? (me.hidden ? `<div class="bs-note">🙈 Your profile is hidden from leaderboards, so you aren’t on this one. You have <b>${me.n}</b> stamps.</div>`
       : me.rank ? `<div class="bs-me">You’re <b>#${me.rank}</b>${me.of ? " of " + me.of : ""} with <b>${me.n}</b> stamps${me.rank > 1 && rows[me.rank - 2] ? ` · ${rows[me.rank - 2].n - me.n + 1} more to pass ${esc(rows[me.rank - 2].name)}` : me.rank === 1 ? " · the most in BAC! 👑" : ""}</div>` : `<div class="bs-note">Collect a stamp to get on the board!</div>`) : (token() ? "" : loginNote());
     const medal = k => (k < 3 ? ["🥇", "🥈", "🥉"][k] : "#" + (k + 1));
-    const list = rows.length ? rows.map((r, k) => `<div class="bs-lb${me && r.id === me.id ? " me" : ""}${k < 3 ? " t" + (k + 1) : ""}"><span class="bs-lbr">${medal(k)}</span>
+    const list = rows.length ? rows.map((r, k) => `<div class="bs-lb${me && r.id === me.id ? " me" : ""}${k < 3 ? " t" + (k + 1) : ""}"${window.BACSocial ? ` data-prof="${esc(r.id)}" role="button" tabindex="0" title="See ${esc(r.name)}’s profile"` : ""}><span class="bs-lbr">${medal(k)}</span>
         <span class="bs-lbav" data-l="${esc((r.name || "?").slice(0, 1).toUpperCase())}">${r.av ? `<img src="${esc(r.av)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
         <div class="bs-lbn"><b>${esc(r.name)}</b><div class="bs-bar"><i style="width:${Math.round(r.n / tot * 100)}%"></i></div></div>
         <span class="bs-lbc"><b>${r.n}</b><small>/ ${tot}</small>${r.gold || r.holo ? `<em>${r.gold ? "✨" + r.gold : ""}${r.holo ? " 🌈" + r.holo : ""}</em>` : ""}</span></div>`).join("")
@@ -412,12 +417,25 @@ const BACStamps = (() => {
       <p>${esc(hide ? "A secret stamp. Keep playing " + (PAGE[s.g] || {}).n + " to find out." : s.d)}</p>
       ${got ? `<p class="bs-when">✅ Stamped ${when(h[id])}</p>` : p ? `<div class="bs-bar bs-dprog"><i style="width:${Math.round(p[0] / p[1] * 100)}%"></i></div><p class="bs-when">${esc(fmtPair(s, p))}</p>` : ""}
       ${s.r === 1 ? '<p class="bs-rare">✨ Gold stamp</p>' : s.r === 2 ? '<p class="bs-rare holo">🌈 Holographic stamp</p>' : ""}
+      ${RS.n ? `<div class="bs-rarline">👥 ${esc(rarSay(id).replace(/ \([^)]*\)$/, ""))} ${rarTag(id)}${RS.c[id] ? ` <button class="bs-who" data-who="${id}">See who</button>` : ""}</div><div class="bs-wholist" id="bs-wholist"></div>` : ""}
       ${crs.length && !hide ? crs.map(cr => `<div class="bs-cross">${cr.e || "🎁"} <b>${got ? "Unlocked" : "Unlocks"}: ${esc(cr.n)}</b><br><small>${esc(cr.d)}</small></div>`).join("") : ""}
       <small class="bs-tap">Tap anywhere to close</small></div>`;
     box.hidden = false; box.classList.remove("in"); void box.offsetWidth; box.classList.add("in");
     if (window.BACScroll) { BACScroll.attach(box.querySelector(".bs-dcard"), { color: "#3533cd", track: "#5b4a2a26" }); setTimeout(BACScroll.refresh, 340); }
   }
   function closeDetail() { detail = null; if (root) { const b = root.querySelector("#bs-detail"); b.hidden = true; b.innerHTML = ""; } }
+  // who has a stamp (first to stamp it first). Tap a name for their BAC profile
+  async function whoList(id, btn) {
+    const box = root && root.querySelector("#bs-wholist"); if (!box) return;
+    btn.disabled = true; box.innerHTML = '<p class="bs-load sm">Loading…</p>';
+    const r = await api("/stamps/who?id=" + encodeURIComponent(id));
+    if (detail !== id) return;
+    btn.remove();
+    if (!r.ok) { box.innerHTML = `<p class="bs-load sm">${esc(r.j.error || "Couldn’t load that list.")}</p>`; return; }
+    const rows = r.j.rows || [];
+    box.innerHTML = rows.length ? rows.map((p, k) => `<button class="bs-wrow" data-prof="${esc(p.id)}"${window.BACSocial ? "" : " disabled"}><span class="bs-lbav" data-l="${esc((p.name || "?").slice(0, 1).toUpperCase())}">${p.av ? `<img src="${esc(p.av)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span><b>${esc(p.name)}</b><small>${k === 0 ? "🥇 first · " : ""}${when(p.at)}</small></button>`).join("") : '<p class="bs-load sm">Nobody on the leaderboards has it yet.</p>';
+    if (window.BACScroll) BACScroll.refresh();
+  }
 
   /* ---------- the bagel page: today's four, your streak, and a calendar ---------- */
   const GAME_IC = { ktca: "phone", poly: "die", life: "baby", mon: "sprout" };
@@ -530,6 +548,18 @@ const BACStamps = (() => {
   }
   document.addEventListener("click", e => { const l = e.target.closest && e.target.closest(".bs-tick-l.adm"); if (l) open("admin"); });
 
+  /* ---------- how rare each stamp is (the % of players on the leaderboards who have it, like Keep the Call Alive's achievements) ---------- */
+  const RS = { n: 0, c: {}, at: 0, p: null };
+  function rarity(force) {
+    if (!RS.p || force || Date.now() - RS.at > 300000) { RS.at = Date.now(); RS.p = api("/stamps/stats").then(r => { if (r.ok && r.j && r.j.c) { RS.n = r.j.n || 0; RS.c = r.j.c; if (isOpen()) draw(false); } return RS; }); }
+    return RS.p;
+  }
+  const rarPct = id => (RS.n > 0 ? (RS.c[id] || 0) / RS.n * 100 : null);
+  const rarTxt = p => (p === null ? "" : p === 0 ? "0%" : RS.n < 100 ? Math.round(p) + "%" : p < 0.1 ? "<0.1%" : p < 10 ? p.toFixed(1) + "%" : Math.round(p) + "%");   // few players: no fake decimals
+  const rarCls = p => (p === null ? "" : p === 0 ? "r0" : p < 10 ? "r4" : p < 25 ? "r3" : p < 50 ? "r2" : "r1");   // under 10% = the rarest
+  const rarSay = id => { const k = RS.c[id] || 0, n = RS.n; return k === 0 ? `Nobody has this one yet (of ${n} player${n === 1 ? "" : "s"}). Be the first!` : `${k} of ${n} player${n === 1 ? "" : "s"} ${k === 1 ? "has" : "have"} this stamp (${rarTxt(rarPct(id))})`; };
+  const rarTag = id => { const p = rarPct(id); return p === null ? "" : `<i class="bs-rar ${rarCls(p)}" title="${esc(rarSay(id))}">${rarTxt(p)}</i>`; };
+
   /* ---------- buttons that open the book (each page makes its own; they get a count and a NEW dot) ---------- */
   function refreshButtons() {
     const c = count();
@@ -549,7 +579,8 @@ const BACStamps = (() => {
     addEventListener("storage", e => { if (e.key === "bac-token") check(true); });
     addEventListener("bac-login", () => check(true));
   }
-  return { init, open, close, isOpen, check, bagel, found, cross, xOn, claim, news, live, ticker, icon, on: (k, f) => { (subs[k] = subs[k] || []).push(f); }, count, stampSVG: (id, mode) => stampSVG(D.BY_ID[id], mode || "got"), today, refresh: refreshButtons, isAdmin };
+  return { init, open, close, isOpen, check, bagel, found, cross, xOn, claim, news, live, ticker, icon, on: (k, f) => { (subs[k] = subs[k] || []).push(f); }, count, stampSVG: (id, mode) => { ensureDefs(); return stampSVG(D.BY_ID[id], mode || "got"); }, today, refresh: refreshButtons, isAdmin,
+    rarity, rarTag, rarPct, rarTxt, rarSay };
 })();
 
 window.BACStamps = BACStamps;   // pages check window.BACStamps before using it

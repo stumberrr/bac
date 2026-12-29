@@ -4,7 +4,7 @@
    so any page can use it: the hub (👥 next to your account), BACopoly (👥 Friends, tapping a player), BACLife (👥 Friends, the leaderboards)
    and Keep the Call Alive (⚖️ Compare on a profile).
      BACSocial.open()          the friends window: your friends and rivals, requests, and ➕ Add (search everyone)
-     BACSocial.profile(id)     a player's page: both games' stats, your record against them, ⚖️ Compare
+     BACSocial.profile(id)     a player's page: their stamps (with how rare each is), every game's stats, your record against them, ⚖️ Compare
      BACSocial.compare(id)     you and them side by side, row by row
    Uses the login token every BAC page shares (localStorage "bac-token"). Keep the Call Alive's own friends window is js/friends.js
    (it has the gifts, challenges and friend games); this one is the lighter version for everywhere else.
@@ -135,15 +135,56 @@ const BACSocial = (() => {
     if (v.fg && v.fg.length) h += `<div class="sx-h">🎮 Friend games (Keep the Call Alive)</div>${v.fg.map(g => `<div class="sx-fg"><span>${esc(g.icon)} ${esc(g.name)}</span><b>${g.me}–${g.them}${g.dr ? ` <small>(${g.dr} draw${g.dr === 1 ? "" : "s"})</small>` : ""}</b></div>`).join("")}`;
     return h + "</div>";
   }
+  /* ---------- 📮 their stamps (drawn by shared/stamps.js; the % is how many players have each one, like Keep the Call Alive's achievements) ---------- */
+  let stOpen = false, stPick = "", stFor = "";
+  const D = () => window.BAC_STAMPS, BS = () => window.BACStamps;
+  const day = t => new Date(t).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  function stampsCard(st, name) {
+    const SD = D(), B = BS(); if (!SD || !B) return "";
+    if (!st) return '<div class="sx-card"><div class="sx-h">📮 Stamp Book</div><p class="sx-muted sx-sm">Can’t show stamps right now.</p></div>';
+    const have = st.have || {}, ids = Object.keys(have).filter(id => SD.BY_ID[id]), tot = st.total || SD.LIST.length, pct = Math.round(ids.length / tot * 100);
+    if (!ids.length) return `<div class="sx-card"><div class="sx-h">📮 Stamp Book</div><p class="sx-muted sx-sm">${esc(name)} hasn’t collected any stamps yet.</p></div>`;
+    const rp = id => { const v = B.rarPct ? B.rarPct(id) : null; return v === null ? 101 : v; };
+    const rare = ids.slice().sort((a, b) => rp(a) - rp(b) || (SD.BY_ID[b].r || 0) - (SD.BY_ID[a].r || 0)).slice(0, 6);
+    const cell = (id, sm) => { const x = SD.BY_ID[id], got = !!have[id]; return `<button class="sx-stp${got ? " got" : ""}${x.r ? " r" + x.r : ""}${stPick === id ? " pick" : ""}${sm ? " sm" : ""}" data-sx="stp" data-id="${id}" title="${esc(x.n)}" aria-label="${esc(x.n)}${got ? " (stamped)" : ""}"><span class="sx-stsvg">${B.stampSVG(id, got ? "got" : "empty")}</span>${sm ? "" : `<b>${esc(x.n)}</b>`}${B.rarTag(id) || ""}</button>`; };
+    const per = SD.PAGES.map(pg => { const l = SD.LIST.filter(x => x.g === pg.id), g = l.filter(x => have[x.id]).length; return `<span class="sx-pg${g === l.length ? " full" : ""}" style="--pc:${pg.col}">${pg.e} ${esc(pg.id === "ktca" ? "KtCA" : pg.n)} <b>${g}/${l.length}</b>${g === l.length ? " ✔" : ""}</span>`; }).join("");
+    const x = stPick && SD.BY_ID[stPick], info = x ? `<div class="sx-stinfo"><b>${esc(x.n)}</b> ${B.rarTag(stPick) || ""}<p>${esc(x.d)}</p><small>${have[stPick] ? "✅ " + esc(name) + " stamped it " + day(have[stPick]) : "Not stamped yet"}${B.rarSay && B.rarPct(stPick) !== null ? " · 👥 " + esc(B.rarSay(stPick)) : ""}</small></div>` : "";
+    const grid = stOpen ? SD.PAGES.map(pg => `<div class="sx-gph">${pg.e} ${esc(pg.n)}</div><div class="sx-sgrid">${SD.LIST.filter(y => y.g === pg.id).map(y => cell(y.id, true)).join("")}</div>`).join("") : "";
+    return `<div class="sx-card sx-stc"><div class="sx-h">📮 Stamp Book</div>
+      <div class="sx-stsum"><div class="sx-stbig"><b>${ids.length}</b><span>of ${tot}</span></div><div class="sx-grow"><div class="sx-bar"><i style="width:${pct}%"></i></div>
+        <small class="sx-muted">${pct}% of the book${st.gold ? " · ✨ " + st.gold + " gold" : ""}${st.holo ? " · 🌈 " + st.holo + " holo" : ""}</small>${st.rank ? `<small class="sx-rk">🏆 #${st.rank} of ${st.of} on the stamp leaderboard</small>` : ""}</div></div>
+      <div class="sx-h2">Rarest stamps <span class="sx-muted">· the % is how many players have it</span></div><div class="sx-rare">${rare.map(id => cell(id)).join("")}</div>
+      <div class="sx-pgs">${per}</div>${info}
+      <button class="sx-wide" data-sx="stall">${stOpen ? "▲ Hide the whole book" : "▼ See every stamp"}</button>${grid}</div>`;
+  }
+  // the top of a profile: picture, name, title, and a few highlights from every game
+  function heroHTML(p) {
+    const st = prof.stamps, k = prof.ktca, po = prof.poly, m = prof.mon, l = prof.life, chips = [];
+    if (st && st.n) chips.push(`📮 ${st.n} stamp${st.n === 1 ? "" : "s"}${st.rank ? " · #" + st.rank : ""}`);
+    if (k) chips.push(`📞 ${nf(k.allTot)} committed`);
+    if (po && po.wins) chips.push(`🎲 ${po.wins} BACopoly win${po.wins === 1 ? "" : "s"}`);
+    if (m && m.champ) chips.push("🏆 BACemon Champion"); else if (m && m.badges) chips.push(`🏅 ${m.badges} BACemon badge${m.badges === 1 ? "" : "s"}`);
+    if (l && l.lives) chips.push(`🧬 ${l.lives} li${l.lives === 1 ? "fe" : "ves"}`);
+    const joined = p.joined ? new Date(p.joined).toLocaleDateString([], { month: "long", year: "numeric" }) : "";
+    return `<div class="sx-hero">${avatar(p, true)}<div class="sx-grow"><h2>${esc(p.name)}</h2>${po && po.title ? `<span class="sx-ttl">${esc(po.title)}</span>` : ""}<small class="sx-muted">${p.d ? "@" + esc(p.d) + " · " : ""}${joined ? "BAC since " + joined : ""}</small></div></div>${chips.length ? `<div class="sx-chips">${chips.map(c => `<span>${c}</span>`).join("")}</div>` : ""}`;
+  }
   function drawProfile() {
     if (!prof || prof.error) { show(`${back()}<p class="sx-muted">${esc((prof && prof.error) || "Couldn’t load that player.")}</p>`); return; }
-    const p = prof.p;
-    show(`${back()}<div class="sx-head">${avatar(p, true)}<div><h2>${esc(p.name)}</h2>${prof.poly && prof.poly.title ? `<span class="sx-ttl">${esc(prof.poly.title)}</span> ` : ""}${p.d ? `<small class="sx-muted">Discord: @${esc(p.d)}</small>` : ""}</div></div>${friendBtns(p)}${msg ? `<p class="sx-msg">${esc(msg)}</p>` : ""}
-      <div class="sx-card"><div class="sx-h">🎲 BACopoly</div>${polyCard(prof.poly)}</div>
+    const p = prof.p, keepY = root ? root.scrollTop : 0;
+    if (stFor !== p.id) { stFor = p.id; stOpen = false; stPick = ""; }
+    show(`${back()}${heroHTML(p)}${friendBtns(p)}${msg ? `<p class="sx-msg">${esc(msg)}</p>` : ""}
+      ${stampsCard(prof.stamps, p.name)}
+      <div class="sx-games">
       <div class="sx-card"><div class="sx-h">📞 Keep the Call Alive</div>${ktcaCard(prof.ktca)}</div>
+      <div class="sx-card"><div class="sx-h">🎲 BACopoly</div>${polyCard(prof.poly)}</div>
       <div class="sx-card"><div class="sx-h">🧬 BACLife</div>${lifeCard(prof.life)}</div>
       <div class="sx-card"><div class="sx-h">🐾 BACemon</div>${monCard(prof.mon)}</div>
+      </div>
       ${vsHTML(prof.vs, p.name)}`);
+    if (root) root.scrollTop = keepY;
+    // the % tags need the stamp numbers: when they arrive (once), draw again
+    const B = BS(), loaded = () => !!(B && B.rarPct && B.rarPct("bac_hello") !== null);
+    if (B && B.rarity && !loaded()) B.rarity().then(() => { const top = stack[stack.length - 1]; if (loaded() && isOpen() && top && top.v === "prof" && prof && prof.p && prof.p.id === p.id) drawProfile(); });
   }
 
   /* ---------- ⚖️ compare: you and them, row by row (the better number is highlighted) ---------- */
@@ -171,6 +212,12 @@ const BACSocial = (() => {
     const la = A.life, lb = t.life; rows += `<tr class="sx-sec"><td colspan="3">🧬 BACLife</td></tr>`;
     if (la || lb) [["Lives lived", "lives"], ["Longest life", "age", v => v + " yrs"], ["Richest life", "worth", money], ["Most followers", "fol", nf], ["Achievements", "nach"]].forEach(([n, f, d]) => { rows += line(n, la ? la[f] : null, lb ? lb[f] : null, d); });
     else rows += '<tr><td colspan="3" class="sx-muted">Neither of you has finished a life yet.</td></tr>';
+    const ma = A.mon, mb = t.mon; rows += `<tr class="sx-sec"><td colspan="3">🐾 BACemon</td></tr>`;
+    if (ma || mb) [["BACedex", "dex"], ["Complete", "pct", v => v + "%"], ["Badges", "badges"], ["Golden BACemon", "golden"], ["Ranked streak", "ranked"]].forEach(([n, f, d]) => { rows += line(n, ma ? ma[f] || 0 : null, mb ? mb[f] || 0 : null, d); });
+    else rows += '<tr><td colspan="3" class="sx-muted">Neither of you has a BACemon save on your account yet.</td></tr>';
+    const sa = A.stamps, sb = t.stamps; rows += `<tr class="sx-sec"><td colspan="3">📮 Stamp Book</td></tr>`;
+    if (sa || sb) [["Stamps", "n"], ["Gold stamps", "gold"], ["Holographic stamps", "holo"]].forEach(([n, f]) => { rows += line(n, sa ? sa[f] || 0 : null, sb ? sb[f] || 0 : null); });
+    if (sa && sb && sa.rank && sb.rank) rows += `<tr><td>Stamp leaderboard</td><td class="${sa.rank < sb.rank ? "sx-win" : ""}">#${sa.rank}</td><td class="${sb.rank < sa.rank ? "sx-win" : ""}">#${sb.rank}</td></tr>`;
     show(`${back()}<h2>⚖️ You vs ${esc(p.name)}</h2><table class="sx-cmp"><thead><tr><th></th><th>You</th><th>${avatar(p)} ${esc(p.name)}</th></tr></thead><tbody>${rows}</tbody></table><p class="sx-muted sx-sm">Highlighted: whoever is ahead. BACopoly counts ranked online games; BACLife counts lives finished while logged in.</p>`);
   }
 
@@ -200,6 +247,8 @@ const BACSocial = (() => {
     if (k === "dec") { friendAct("decline", id, b); return; }
     if (k === "rm") { if (arm !== id) { arm = id; drawProfile(); return; } arm = ""; friendAct("remove", id, b); return; }
     if (k === "cmp") { compare(id); return; }
+    if (k === "stp") { stPick = stPick === id ? "" : id; drawProfile(); return; }
+    if (k === "stall") { stOpen = !stOpen; drawProfile(); return; }
   }
   return {
     init(o) { opts = Object.assign(opts, o || {}); },

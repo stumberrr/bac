@@ -4,14 +4,19 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:67, v:"1.64", date:"Dec 28, 2026", title:"Stamp rarity, new profiles and scrollbars", items:[
+  "👥 Every stamp shows what % of players have it, just like achievements here. Tap a stamp to see how many players have it, and who.",
+  "🌐 BAC profiles got a makeover: highlights from every game, their Stamp Book with their rarest stamps, and their place on the stamp leaderboard. Open one with 🌐 BAC profile on a leaderboard profile, or tap someone on the stamp leaderboard.",
+  "📜 New scrollbars everywhere: always visible (phones too), so you can tell when there’s more to scroll. You can drag them, too.",
+  "📮 In the Stamp Book, ‹ › arrows show when there are more tabs, and ▼ More stamps shows when a page keeps going."
+ ]},
  {n:66, v:"1.63", date:"Dec 28, 2026", title:"More stamps and a stamp leaderboard", items:[
   "📮 22 new stamps (75 in all), with a few new shapes. Everything you’ve already done counts, so check your book: you might have new ones waiting.",
   "🏆 A stamp leaderboard: the 🏆 tab in the Stamp Book. The most stamps wins, and a tie goes to whoever got there first.",
   "🐾 Call Buddy: earn a Gym badge in BACemon and a BACemon hangs out next to your call. Tap it to meet another one.",
   "✨ Have a Bagel Day seven days in a row and your Hey, look! button turns gold.",
   "🎁 A new Unlocks page in the Stamp Book shows everything stamps unlock in each BAC game, with switches to turn things off.",
-  "🧭 Each page shows the stamp you’re closest to, a finished page gets a postmark, and the book itself gets fancier as it fills up. ‹ › arrows show there are more tabs, and ▼ More stamps shows there’s more below.",
-  "📜 New scrollbars everywhere: they’re always visible (phones too), so you can tell when a window has more in it. Drag them, too.",
+  "🧭 Each page shows the stamp you’re closest to, a finished page gets a postmark, and the book itself gets fancier as it fills up.",
   "Stamps are still just for fun: they don’t change your income or anything else in the game."
  ]},
  {n:65, v:"1.62", date:"Dec 28, 2026", title:"Stamps, bagels and visitors", items:[

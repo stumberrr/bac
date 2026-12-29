@@ -6,9 +6,12 @@
    in the BACLife menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const LIFE_CHANGELOG = [
+ {n:5, v:"1.2.2", date:"Dec 28, 2026", title:"New profiles and scrollbars", items:[
+  "🌐 Player profiles got a makeover, with their stamps (and how rare each one is) and highlights from every BAC game.",
+  "📜 New scrollbars: always visible (phones too), so you can tell when your year’s story keeps going."
+ ]},
  {n:4, v:"1.2.1", date:"Dec 28, 2026", title:"More stamps", items:[
-  "📮 The Stamp Book has 22 new stamps (two of them for BACLife), a 🏆 stamp leaderboard, and an 🎁 Unlocks page where you can turn the headset off.",
-  "📜 New scrollbars: always visible (phones too), so you can tell when there’s more to scroll."
+  "📮 The Stamp Book has 22 new stamps (two of them for BACLife), a 🏆 stamp leaderboard, and an 🎁 Unlocks page where you can turn the headset off."
  ]},
  {n:3, v:"1.2", date:"Dec 28, 2026", title:"Stamps and golden bagels", items:[
   "📮 The BAC Stamp Book: one stamp collection for every BAC game. It’s in the menu.",

@@ -36,3 +36,47 @@
 .sx-spin{display:inline-block;width:14px;height:14px;border:2px solid #fff4;border-top-color:#fff;border-radius:50%;animation:sxsp .8s linear infinite;vertical-align:-2px}@keyframes sxsp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.sx-box{animation:none}}
 .sx-ttl{display:inline-block;font-size:12px;font-weight:800;color:#ffd84a;background:#ffd84a1a;border-radius:8px;padding:1px 7px;margin:2px 0}
+
+/* ---------- the revamped profile: a header with highlights, the 📮 Stamp Book card (with how rare each stamp is), game cards in a grid ---------- */
+.sx-hero{display:flex;align-items:center;gap:14px;margin:2px 0 8px;padding:14px;border-radius:16px;background:linear-gradient(120deg,#16154f,#3533cd 62%,#2a1f6e);box-shadow:inset 0 0 0 1px #ffffff1f}
+.sx-hero h2{margin:0 0 3px;color:#fff;overflow-wrap:anywhere}
+.sx-hero .sx-av.big{width:72px;height:72px;font-size:28px;box-shadow:0 0 0 3px #d9ffff59}
+.sx-hero small{display:block;margin-top:4px;color:#c9cdf0}
+.sx-ttl{display:inline-block;font-size:12px;font-weight:800;color:#ffd84a;background:#00000045;border-radius:8px;padding:1px 8px}
+.sx-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.sx-chips span{font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;background:#2a2d3d;color:#e8ebf7}
+.sx-games{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 10px}
+.sx-games .sx-stats{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
+.sx-stc{background:linear-gradient(160deg,#2f2820,#1f212d 72%);box-shadow:inset 0 0 0 1px #ffc85738}
+.sx-stsum{display:flex;align-items:center;gap:12px;margin-top:2px}
+.sx-stbig{flex:none;text-align:center;line-height:1}
+.sx-stbig b{display:block;font-family:var(--cs,"Comic Sans MS","Comic Relief",cursive);font-size:36px;color:#ffd84a}
+.sx-stbig span{font-size:11px;color:#9aa0ba}
+.sx-bar{height:8px;border-radius:5px;background:#ffffff14;overflow:hidden;margin-bottom:5px}
+.sx-bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#3ddc97,#ffc857,#ff5d73)}
+.sx-stsum small{display:block}
+.sx-rk{margin-top:3px;font-size:12px;font-weight:800;color:#ffd84a}
+.sx-h2{font-size:12px;font-weight:800;color:#c8ccdf;margin:12px 0 6px}
+.sx-h2 .sx-muted{font-weight:600}
+.sx-rare{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.sx .sx-stp{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px 6px;background:#fffaf0;color:#2b261d;border-radius:12px;white-space:normal}
+.sx .sx-stp:not(.got){background:#f3ecdc}
+.sx-stp .sx-stsvg{display:block;width:56px;height:56px}
+.sx-stp .sx-stsvg svg{display:block;width:100%;height:100%;overflow:visible}
+.sx-stp.got .sx-stsvg svg{mix-blend-mode:multiply}
+.sx-stp.r1.got .sx-stsvg svg,.sx-stp.r2.got .sx-stsvg svg{mix-blend-mode:normal;filter:drop-shadow(0 1px 2px #0004)}
+.sx-stp b{font-size:11px;line-height:1.15;text-align:center;font-weight:800}
+.sx .sx-stp.pick{box-shadow:0 0 0 3px #ffd84a}
+.sx .sx-stp.sm{padding:4px 2px}
+.sx-stp.sm .sx-stsvg{width:42px;height:42px}
+.sx-stp.sm .bs-rar{font-size:9px;line-height:13px;padding:0 4px}
+.sx .sx-stp.sm:not(.got) .sx-stsvg{opacity:.6}
+.sx-pgs{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 6px}
+.sx-pg{font-size:12px;font-weight:700;padding:3px 9px 3px 10px;border-radius:999px;background:#2a2d3d;box-shadow:inset 3px 0 0 var(--pc)}
+.sx-pg b{font-weight:900}
+.sx-pg.full{background:#1f7a5540;color:#a5f3cd}
+.sx-stinfo{margin:8px 0;padding:9px 11px;border-radius:12px;background:#fffaf0;color:#2b261d;font-size:13px}
+.sx-stinfo p{margin:3px 0}
+.sx-stinfo small{color:#6d6454}
+.sx-gph{font-size:12px;font-weight:800;color:#c8ccdf;margin:12px 0 5px}
+.sx-sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:5px}

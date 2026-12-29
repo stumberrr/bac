@@ -269,13 +269,14 @@ function profExtra(s) {
   h += `<h3 class="ah">Achievements · ${x.ach.filter(id => ACHID[id]).length}/${ACH.length}</h3><p class="small">Secret achievements this player hasn’t found are hidden, and so are callers they haven’t met.</p>` + cats.map(c => achBlock(x, c, met)).join("");
   return h;
 }
+const bacProfBtn = id => (user && window.BACSocial ? `<button data-a="bacprof" data-id="${id}">🌐 BAC profile &amp; stamps</button>` : "");   // their page in every BAC game (shared/social.js)
 function friendBtn() {
-  if (!user || !window.BACFriends || prof.id === user.id) return user && prof.id === user.id ? `<p class="small">This is you.</p>` : "";
+  if (!user || !window.BACFriends || prof.id === user.id) return user && prof.id === user.id ? `<div class="mrow"><span class="small">This is you.</span> ${bacProfBtn(esc(prof.id))}</div>` : "";
   const r = BACFriends.rel(prof.id), id = esc(prof.id);
   const b = r === "friend" ? `<span class="small">✓ Friends</span> <button data-a="fplay" data-id="${id}">🎮 Play a game</button> <button data-a="frm" data-id="${id}" class="${frArm === prof.id ? "bad" : ""}">${frArm === prof.id ? "Really remove?" : "Remove friend"}</button>`
     : r === "sent" ? `<button data-a="fcancel" data-id="${id}">Request sent · Cancel</button>` : r === "incoming" ? `<button class="ok" data-a="faccept" data-id="${id}">✔ Accept friend request</button>`
     : `<button class="big" data-a="fadd" data-id="${id}">➕ Add friend</button>`;
-  return `<div class="mrow">${b}${window.BACSocial ? ` <button data-a="cmp" data-id="${id}">⚖️ Compare</button>` : ""}</div>${frMsg ? `<p class="small" style="color:var(--bad)">${esc(frMsg)}</p>` : ""}`;
+  return `<div class="mrow">${b}${window.BACSocial ? ` <button data-a="cmp" data-id="${id}">⚖️ Compare</button> ${bacProfBtn(id)}` : ""}</div>${frMsg ? `<p class="small" style="color:var(--bad)">${esc(frMsg)}</p>` : ""}`;
 }
 function profHTML() {
   if (prof === "loading") return `<p class="small">Loading…</p>`;
@@ -327,7 +328,8 @@ $("aclose").onclick = () => { $("acct").classList.remove("show"); note = note ==
 $("lclose").onclick = () => $("lbd").classList.remove("show");
 $("lbody").onclick = async e => {
   const p = e.target.closest("[data-p]"); if (p) { e.preventDefault(); openProfile(p.dataset.p, view === "who" ? "who" : "lb"); return; }
-  const cm = e.target.closest("[data-a='cmp']"); if (cm && window.BACSocial) { e.preventDefault(); BACSocial.compare(cm.dataset.id); return; }   // ⚖️ you and them side by side, in both games (shared/social.js)
+  const cm = e.target.closest("[data-a='cmp']"); if (cm && window.BACSocial) { e.preventDefault(); BACSocial.compare(cm.dataset.id); return; }
+  const bp = e.target.closest("[data-a='bacprof']"); if (bp && window.BACSocial) { e.preventDefault(); BACSocial.profile(bp.dataset.id); return; }   // ⚖️ you and them side by side, in both games (shared/social.js)
   const fb = e.target.closest("[data-a^='f']"); if (fb && view === "prof" && window.BACFriends) { e.preventDefault(); const a = fb.dataset.a, id = fb.dataset.id; frMsg = "";
     if (a === "fadd") { const r = await BACFriends.add(id); if (!r.ok) frMsg = r.j.error || "Couldn’t send that request."; }
     else if (a === "faccept") await BACFriends.accept(id); else if (a === "fcancel") await BACFriends.cancel(id);

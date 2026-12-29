@@ -6,13 +6,17 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:12, v:"1.11", date:"Dec 28, 2026", title:"New profiles and scrollbars", items:[
+  "🌐 Player profiles got a makeover: highlights from every BAC game, their stamps (with how rare each one is) and their place on the stamp leaderboard.",
+  "📜 New scrollbars: always visible (phones too), so you can tell when there’s more to scroll, like in the For sale card or the game log.",
+  "👥 Every stamp in the Stamp Book shows what % of players have it."
+ ]},
  {n:11, v:"1.10", date:"Dec 28, 2026", title:"Mortgage to buy", items:[
   "🏦 The Mortgage for auctions rule is now Mortgage to buy or bid (still on by default). Land on a property you can’t afford and you can mortgage right in its For sale card and buy it, so it never goes to auction. 🏦 Mortgage & buy does it in one tap, or pick what to mortgage yourself.",
   "🔨 Auctions are easier too: type the bid you want, even more than your cash. The window shows what it will mortgage, and 🏦 Mortgage & bid does it in one tap.",
   "🤖 Bots mortgage to buy the last property of a set as well.",
   "🥯 New in the 🛍️ Shop, unlocked by stamps from the other BAC games: a Bagel Day ring, and the BACemon Champion and Boss Hunter titles.",
-  "📮 The Stamp Book has 22 new stamps and a 🏆 stamp leaderboard.",
-  "📜 New scrollbars: always visible (phones too), so you can tell when there’s more to scroll."
+  "📮 The Stamp Book has 22 new stamps and a 🏆 stamp leaderboard."
  ]},
  {n:10, v:"1.9", date:"Dec 28, 2026", title:"No time limit, and stamps", items:[
   "♾️ New games have no round limit by default: play until one player is left. Want a time limit? Pick 20, 40 or 80 rounds in the rules (the old 40-round game is the ⏱️ 40 rounds preset now).",

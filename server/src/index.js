@@ -11,7 +11,7 @@ import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of th
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
 import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monMerge, monAfterMerge, monForget } from "./mon.js";
-import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
+import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave, stampCard } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -1220,11 +1220,11 @@ async function people(req, env, url, user, id) {
   if (!u || u.banned) return fail(req, env, 404, "That player isn’t available.");
   const rel = self ? "me" : await relOf(env, user.id, id);
   if (!self && rel !== "friend" && !(u.public && (u.name_custom || u.discord_id))) return fail(req, env, 404, "That profile is private.");
-  const out = { p: { ...fInfo(url.origin, u), joined: u.created, rel }, ktca: await ktcaCard(env, id), poly: await polyCard(env, id), life: await lifeCard(env, id), mon: await monCard(env, id) };
+  const out = { p: { ...fInfo(url.origin, u), joined: u.created, rel }, ktca: await ktcaCard(env, id), poly: await polyCard(env, id), life: await lifeCard(env, id), mon: await monCard(env, id), stamps: await stampCard(env, id) };
   if (!self) {
     const [a, b] = pairKey(user.id, id), fg = (await env.DB.prepare("SELECT game, aw, bw, dr FROM frecord WHERE a = ? AND b = ?").bind(a, b).all()).results;
     out.vs = { poly: await polyVs(env, user.id, id), fg: fg.map(r => ({ game: r.game, name: (BACFG.GAMES[r.game] || {}).name || r.game, icon: (BACFG.GAMES[r.game] || {}).icon || "🎮", me: user.id === a ? r.aw : r.bw, them: user.id === a ? r.bw : r.aw, dr: r.dr })) };
-    out.mine = { ktca: await ktcaCard(env, user.id), poly: await polyCard(env, user.id), life: await lifeCard(env, user.id), mon: await monCard(env, user.id) };
+    out.mine = { ktca: await ktcaCard(env, user.id), poly: await polyCard(env, user.id), life: await lifeCard(env, user.id), mon: await monCard(env, user.id), stamps: await stampCard(env, user.id) };
   }
   return json(req, env, out);
 }
@@ -1549,7 +1549,7 @@ export default {
       if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers(env));
       if (path === "/life/board" && m === "GET") return lifeBoard(req, env, url, lifeHelpers(env));
       if (path === "/mon/board" && m === "GET") return monBoard(req, env, url, polyHelpers(env));
-      if ((path === "/stamps/news" || path === "/stamps/live") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
+      if ((path === "/stamps/news" || path === "/stamps/live" || path === "/stamps/stats" || path === "/stamps/who") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
       if (path === "/stamps/top" && m === "GET") return stampRoute(req, env, ctx, url, path, m, await authUser(req, env).catch(() => null), stampHelpers);   // public, plus your place if you're logged in
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
