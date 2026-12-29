@@ -25,14 +25,14 @@
     b.innerHTML = html; b.style.maxWidth = o.wide ? "640px" : "";
     m.dataset.kind = o.kind || ""; m.dataset.lock = o.lock ? "1" : ""; m.classList.add("on"); M.inputLocked = true;
   }
-  function closeModal() { const m = $("modal"); m.classList.remove("on"); m.dataset.kind = ""; if (!(window.BACSocial && BACSocial.isOpen())) M.inputLocked = false; }
+  function closeModal() { const m = $("modal"); m.classList.remove("on"); m.dataset.kind = ""; if (!(window.BACSocial && BACSocial.isOpen()) && !(window.BACStamps && BACStamps.isOpen())) M.inputLocked = false; }
   const modalOpen = k => $("modal").classList.contains("on") && (!k || $("modal").dataset.kind === k);
   let tt = 0;
   function toast(t, ms) { const el = $("toast"); el.innerHTML = t; el.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => el.classList.remove("on"), ms || 2600); }
   $("modal").addEventListener("click", e => { if (e.target.id === "modal" && !$("modal").dataset.lock) closeModal(); });
   addEventListener("keydown", e => { if (e.key === "Escape" && modalOpen() && !$("modal").dataset.lock) closeModal(); });
   // keep the game paused while the friends window is open too
-  setInterval(() => { const soc = !!(window.BACSocial && BACSocial.isOpen()); if (soc) M.inputLocked = true; else if (!modalOpen()) M.inputLocked = false; }, 300);
+  setInterval(() => { const soc = !!(window.BACSocial && BACSocial.isOpen()) || !!(window.BACStamps && BACStamps.isOpen()); if (soc) M.inputLocked = true; else if (!modalOpen()) M.inputLocked = false; }, 300);
 
   /* ---------- the buttons on the bar above the game ---------- */
   const bar = $("bar"), tog = $("padtog");
@@ -140,6 +140,7 @@
     if (r.ok) {
       if (r.j.later) { if (!upTimer) upTimer = setTimeout(() => { upTimer = null; upload(manual, force); }, 16000); return r; }
       cloudUp[slot] = r.j.updated; blocked = false; if (home) home.stats = r.j.stats;
+      if (window.BACStamps) BACStamps.check();   // a save can earn stamps (📮 Stamp Book)
       if (manual) toast("☁️ Saved to the cloud too.");
       return r;
     }
@@ -396,11 +397,11 @@
 
   /* ---------- ONLINE on the in-game menu ---------- */
   M.onlineMenu = async function () {
-    const items = ["BATTLE", "LEADERBOARDS", "WHAT'S NEW", "SUGGEST", "FRIENDS", Net.token() ? "ACCOUNT" : "LOG IN", "CANCEL"];
+    const items = ["BATTLE", "LEADERBOARDS", "STAMPS", "WHAT'S NEW", "SUGGEST", "FRIENDS", Net.token() ? "ACCOUNT" : "LOG IN", "CANCEL"];
     const c = await M.menu(items, { x: 120, y: 4, w: 116 });
-    if (c === 0) battles(); else if (c === 1) boards(); else if (c === 2) news(); else if (c === 3) suggest(); else if (c === 4) friends(); else if (c === 5) account(); else return;
+    if (c === 0) battles(); else if (c === 1) boards(); else if (c === 2) { if (window.BACStamps) BACStamps.open("mon"); else return; } else if (c === 3) news(); else if (c === 4) suggest(); else if (c === 5) friends(); else if (c === 6) account(); else return;
     // the game waits here until the window is closed
-    await new Promise(res => { const iv = setInterval(() => { if (!modalOpen() && !(window.BACSocial && BACSocial.isOpen())) { clearInterval(iv); M.inputLocked = false; res(); } }, 200); });
+    await new Promise(res => { const iv = setInterval(() => { if (!modalOpen() && !(window.BACSocial && BACSocial.isOpen()) && !(window.BACStamps && BACStamps.isOpen())) { clearInterval(iv); M.inputLocked = false; res(); } }, 200); });
   };
   M.netToast = toast;
   M.net = { submitRanked: () => { if (M.G) { M.save(true); upload(false, false); } } };

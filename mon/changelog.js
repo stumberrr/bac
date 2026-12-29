@@ -1,5 +1,12 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:3, v:"1.1", date:"Dec 2026", title:"Stamps and golden bagels", items:[
+  "📮 The BAC Stamp Book: one stamp collection for every BAC game. Open it from ONLINE, then STAMPS.",
+  "🥯 The daily golden bagel hunt: today’s golden bagel sparkles somewhere in a town you’ve been to. The Bagel Detector knows which one. Find one in every BAC game for a Bagel Day.",
+  "📺 The TVs, the arcade cabinet and the BACopoly table now show real news and scores from the other BAC games.",
+  "⭐ Win a game of BACopoly to put a sticker on your Trainer Card. 🎲 And your first badge here unlocks BACemon dice in BACopoly.",
+  "None of this changes your adventure or your completion %."
+ ]},
  {n:2, v:"1.0.1", date:"Dec 2026", title:"Less guessing", items:[
   "See each starter before you pick it.",
   "Battles show how many BACemon each trainer has, with balls that go grey when one faints.",

@@ -109,7 +109,7 @@ async function push(keep) {
   busy = true; lastPushAt = Date.now();
   const r = await api("/save", { method: "PUT", body: JSON.stringify({ data, baseRev: rev }), keepalive: !!keep && data.length < 60000 });
   busy = false;
-  if (r.ok) { rev = r.j.rev; LS.set(RV, rev); lastPushed = data; cloud = { ...(cloud || {}), ...localMeta(), rev, updated: Date.now() }; syncNote = "Synced " + new Date().toLocaleTimeString(); }
+  if (r.ok) { rev = r.j.rev; LS.set(RV, rev); lastPushed = data; cloud = { ...(cloud || {}), ...localMeta(), rev, updated: Date.now() }; syncNote = "Synced " + new Date().toLocaleTimeString();  if (window.BACStamps) BACStamps.check(); }
   else if (r.status === 409) { cloud = r.j.cloud; conflict(); }
   else if (r.status === 422) syncNote = "The cloud refused this save: " + (r.j.error || "invalid") + (r.j.code === "version" ? " (the game was updated; reload the page)" : "");
   else if (r.status === 429) syncNote = "Syncing too fast; will retry.";

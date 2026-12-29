@@ -42,7 +42,9 @@ const PolyProg = (() => {
     }
     modal(h, { wide: true, kind: "prog" });
   }
-  const unlocked = (slot, c) => G.cosUnlocked({ xp: prof.xp, ach: prof.ach, owned: prof.owned }, slot, c.id);
+  const unlocked = (slot, c) => G.cosUnlocked({ xp: prof.xp, ach: prof.ach, owned: prof.owned, x: Object.assign({}, prof.x || {}, window.BACStamps ? BACStamps.cross() : {}) }, slot, c.id);
+  // what earns a cosmetic that comes from a stamp in another BAC game (see shared/stampdata.js)
+  const crossHow = x => { const D = window.BAC_STAMPS, cr = D && D.CROSS[x], s = cr && D.BY_ID[cr.stamp]; return s ? "📮 " + s.d.replace(/\.$/, "") : "📮 A stamp from another BAC game"; };
   function preview(slot, id) {
     if (slot === "dice") return `<span class="dprev sk-${id}"><i></i><i></i><i></i><i></i><i></i></span>`;
     if (slot === "ring") return `<span class="rprev r-${id}">${av(0, "md")}</span>`;
@@ -52,7 +54,7 @@ const PolyProg = (() => {
     const on = prof.eq[slot] === c.id, has = unlocked(slot, c);
     const btn = on ? '<span class="small ok-t">✔ Wearing</span>' : has ? `<button class="sm" data-pg="equip" data-slot="${slot}" data-id="${c.id}">Wear</button>`
       : c.price ? `<button class="sm ${prof.coins >= c.price ? "ok" : ""}" data-pg="buy" data-slot="${slot}" data-id="${c.id}" ${prof.coins >= c.price ? "" : "disabled"}>${coins(c.price)}</button>`
-      : `<span class="small muted">🔒 ${c.lvl ? "Level " + c.lvl : "Achievement: " + esc((G.ACH.find(a => a.id === c.ach) || {}).n || "?")}</span>`;
+      : `<span class="small muted">🔒 ${c.x ? esc(crossHow(c.x)) : c.lvl ? "Level " + c.lvl : "Achievement: " + esc((G.ACH.find(a => a.id === c.ach) || {}).n || "?")}</span>`;
     return `<div class="shopi${on ? " on" : ""}${has ? "" : " locked"}">${preview(slot, c.id)}<b>${esc(c.n)}</b>${btn}</div>`;
   }
   async function shop(op, slot, id, b) {
@@ -71,6 +73,7 @@ const PolyProg = (() => {
       ${rw.unlocks && rw.unlocks.length ? `<div class="small">🎁 Unlocked: ${rw.unlocks.map(u => esc(u.n)).join(", ")} (wear ${rw.unlocks.length > 1 ? "them" : "it"} from 🎖️ in the menu)</div>` : ""}</div>`;
   }
   function showReward(el, rw, p) {
+    if (window.BACStamps) setTimeout(() => BACStamps.check(true), 1500);   // a finished game can earn stamps (📮 Stamp Book)
     if (!el || !rw) return; set(p);
     el.innerHTML = rewardHTML(rw, p);
     Sfx.play("cash"); if (rw.lv1 > rw.lv0) { Sfx.play("win"); FX.confetti(["#ffd84a", "#60ffec", "#8ab4ff", "#fff"], 70); }

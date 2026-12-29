@@ -208,6 +208,7 @@
     const L = infoAt(cur, P.x, P.y);
     if (P.surf && L && !L.water) P.surf = false;
     const G = M.G; G.steps = (G.steps || 0) + 1;
+    if (M.busy <= 1 && M.dailyAt && M.dailyAt(cur.id, P.x, P.y)) { await runScript(M.dailyPick); return; }   // walked onto today's golden bagel (mon/cross.js), not during a cutscene
     if (G.repel > 0) { G.repel--; if (!G.repel) { M.busy++; await M.say("The Do Not Disturb wore off."); M.busy--; } }
     for (const tr of cur.def.triggers || []) {
       if (P.x >= tr.x && P.x < tr.x + (tr.w || 1) && P.y >= tr.y && P.y < tr.y + (tr.h || 1) && (!tr.flag || !M.flag(tr.flag)) && (!tr.when || tr.when())) { await runScript(tr.run, tr); return; }
@@ -291,6 +292,7 @@
       return;
     }
     x = P.x + dx; y = P.y + dy; L = infoAt(cur, x, y);
+    if (M.dailyAt && (M.dailyAt(cur.id, x, y) || M.dailyAt(cur.id, P.x, P.y))) { await M.dailyPick(); return; }   // today's golden bagel (mon/cross.js)
     const it = cur.items.find(o => o.x === x && o.y === y && !o.hidden);
     if (it) { await pickUp(it); return; }
     const hid = (cur.def.hidden || []).find(o => o.x === x && o.y === y && !M.flag("it:" + cur.id + ":" + x + ":" + y));
@@ -439,6 +441,7 @@
     // people, items and you, back to front
     const list = [];
     for (const it of cur.items) if (!it.hidden) list.push({ y: it.y * T, d: () => drawItemBall(it.x * T - camX, it.y * T - camY) });
+    const gb = M.dailyItem && M.dailyItem(cur.id); if (gb) list.push({ y: gb.y * T - 1, d: () => gb.draw(gb.x * T - camX, gb.y * T - camY) });   // today's golden bagel (mon/cross.js)
     for (const n of cur.npcs) if (!n.hidden) list.push({ y: n.y * T + n.oy, d: () => drawEnt(n, camX, camY) });
     list.push({ y: ppy, d: () => drawPlayer(camX, camY) });
     list.sort((a, b) => a.y - b.y).forEach(o => o.d());

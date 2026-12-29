@@ -314,10 +314,11 @@ const bagelSrc = f => BAGEL_SRC[f] || "img/"+f+"-bagel.png";
 function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". blessed: a wrath bagel that is secretly the good kind
   if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE*(1+fx("bless"));
   const g = document.createElement("button"), file = {gold:"golden",wrath:"wrath",ice:"winter"}[kind];
-  g.className = "gold " + kind; g.setAttribute("aria-label", kind==="ice"?"Winter bagel":"Golden bagel");
-  g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="${bagelSrc(file)}" alt="" decoding="async" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">`;
+  const daily = kind === "gold" && typeof ktcaDailyBagel === "function" && ktcaDailyBagel();   // today's golden bagel for the BAC Stamp Book (js/cross.js): just for show
+  g.className = "gold " + kind + (daily ? " daily" : ""); g.setAttribute("aria-label", daily ? "Today’s golden bagel" : kind==="ice"?"Winter bagel":"Golden bagel");
+  g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="${bagelSrc(file)}" alt="" decoding="async" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">` + (daily ? '<span class="dtag" aria-hidden="true">📮</span>' : "");
   g.style.cssText = `left:${10+Math.random()*75}%;top:${20+Math.random()*55}%`;
-  g.onclick = () => { g.remove(); act(); bagelEffect(kind, blessed); ui(); };
+  g.onclick = () => { const r = g.getBoundingClientRect(); g.remove(); act(); bagelEffect(kind, blessed); ui(); if (daily && typeof ktcaFoundBagel === "function") ktcaFoundBagel({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); };
   document.body.appendChild(g); setTimeout(()=>g.remove(), (GOLD_SECONDS + fx("gbd"))*1000);
 }
 function bagelEffect(kind, blessed){

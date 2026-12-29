@@ -11,6 +11,7 @@
    ========================================================================== */
 import D from "./mon/data.js";
 import B from "./mon/battle.js";
+import { stampMonStats } from "./stamps.js";   // big moments go in BAC News
 
 const MAX_SAVE = 400000;          // characters in one save (a full game with every box full is well under this)
 const SLOTS = 3;                  // save files per player
@@ -77,6 +78,7 @@ async function restat(env, uid, now) {
     ON CONFLICT(user_id) DO UPDATE SET dex = excluded.dex, dex_at = excluded.dex_at, badges = excluded.badges, champ_ms = excluded.champ_ms, ranked = excluded.ranked, golden = excluded.golden, hof = excluded.hof, play_ms = excluded.play_ms, tname = excluded.tname, updated = excluded.updated, pct = excluded.pct, pct_at = excluded.pct_at, rank_at = excluded.rank_at, gold_at = excluded.gold_at`)
     .bind(uid, dex, !prev || dex > (p.dex || 0) ? now : p.dex_at, better(p.badges, s.badges), faster(p.champ_ms, s.champ), ranked, golden, better(p.hof, s.hof), better(p.play_ms, s.ms),
       top ? top.tname : p.tname || "", now, pct, !prev || pct > (p.pct || 0) ? now : p.pct_at, !prev || ranked > (p.ranked || 0) ? now : p.rank_at, !prev || golden > (p.golden || 0) ? now : p.gold_at).run();
+  await stampMonStats(env, uid, prev, { badges: better(p.badges, s.badges), champ: faster(p.champ_ms, s.champ), dex, pct, golden });
 }
 // columns added after the first version of these tables
 export async function monUpgrade(env) {

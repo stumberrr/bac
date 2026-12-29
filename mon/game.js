@@ -22,7 +22,7 @@
   ];
   M.newState = () => ({
     v: M.VERSION, name: "", look: M.LOOKS[0], money: 3000, badges: [], flags: {}, party: [], boxes: Array.from({ length: 12 }, () => []), box: 0,
-    bag: {}, dex: { seen: {}, caught: {}, gold: {} }, map: "home_up", x: 4, y: 4, dir: "down", ms: 0, steps: 0, repel: 0, visited: {},
+    bag: {}, dex: { seen: {}, caught: {}, gold: {} }, map: "home_up", x: 4, y: 4, dir: "down", ms: 0, steps: 0, repel: 0, visited: {}, gbDay: "",
     opts: { text: 1, anim: 1, music: 6, sfx: 7, retro: 1 }, created: Date.now(), tid: String(Math.floor(10000 + Math.random() * 89999)),
     heal: { map: "home_down", x: 6, y: 4 }, group: false, reg: null, stats: { battles: 0, wild: 0, caught: 0, golden: 0, trainers: 0 },
   });
@@ -329,6 +329,7 @@
           M.text("GOLDEN", 18, 98); M.text(String(Object.keys(G.dex.gold).length), 70, 98);
           if (c) { M.rtext(c.pct + "%", 222, 98, gold ? "#c89010" : "#a04020"); M.rtext("COMPLETE", 222, 84, "#806850"); }
           M.ctx().drawImage(M.personC(G.look, "down", 0), 176, 30, 32, 40);
+          if (M.cardSticker) M.cardSticker(198, 54);   // a BACopoly stamp unlocks it (mon/cross.js)
           M.text("BADGES", 18, 116);
           for (let k = 0; k < 8; k++) { const has = G.badges.includes(k); const x = 22 + k * 26; M.rect(x, 126, 20, 18, has ? "#283040" : "#d8d0c0"); if (has) M.badgeIcon && M.badgeIcon(k, x + 2, 127); }
           return;

@@ -524,3 +524,17 @@ html.grey{filter:grayscale(1)}
 .nar .e .timf{width:44px;height:44px;vertical-align:middle;margin-top:2px}.apic .timf{width:24px;height:24px}.pfi .timf{width:20px;height:20px}
 .pw.timp{background:url(../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19)!important;box-shadow:inset 0 0 0 2px #ff2b4a}
 .evart{flex:none;display:block;width:46px;height:70px;background:center/contain no-repeat}.evart.tim{background-image:url(../img/timrek.png);filter:drop-shadow(0 3px 4px #0008)}
+
+/* the BAC Stamp Book crossovers (js/cross.js): today's golden bagel and the wild BACemon visitor */
+.gold.daily{filter:drop-shadow(0 0 10px #ffd970) drop-shadow(0 0 4px #fff);animation:gb 1.2s ease-in-out infinite alternate,dailyglow 1.2s ease-in-out infinite alternate}
+.gold.daily .dtag{position:absolute;right:-6px;top:-8px;font-size:18px;filter:drop-shadow(0 1px 1px #0008);transform:rotate(14deg);pointer-events:none}
+@keyframes dailyglow{to{filter:drop-shadow(0 0 18px #ffd970) drop-shadow(0 0 6px #fff)}}
+.visitor{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom,0px));left:-80px;z-index:120;width:72px;height:72px;padding:0;border:0;background:none;cursor:pointer;animation:vwalk 15s linear forwards}
+.visitor img{width:64px;height:64px;image-rendering:pixelated;image-rendering:crisp-edges;animation:vbob .5s steps(2) infinite;filter:drop-shadow(0 3px 0 #0005);transform:scaleX(-1)}
+.visitor.rtl{left:auto;right:-80px;animation-name:vwalkr}.visitor.rtl img{transform:none}
+.visitor .vb{position:absolute;left:50%;top:-18px;transform:translateX(-50%);font-size:22px}
+.visitor.met{animation-play-state:paused}.visitor.met img{animation:vhop .4s 3}
+.visitor.go{animation-play-state:running}
+@keyframes vwalk{to{left:calc(100vw + 20px)}}@keyframes vwalkr{to{right:calc(100vw + 20px)}}
+@keyframes vbob{50%{translate:0 -3px}}@keyframes vhop{50%{translate:0 -14px}}
+@media (prefers-reduced-motion:reduce){.gold.daily{animation:gb 1.2s ease-in-out infinite alternate}}

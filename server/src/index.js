@@ -10,7 +10,8 @@ import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
-import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monMerge, monAfterMerge, monForget } from "./mon.js";   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
+import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monMerge, monAfterMerge, monForget } from "./mon.js";
+import { STAMP_SCHEMA, stampRoute, stampMerge, stampForget, stampKtcaSave } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -119,6 +120,7 @@ function ensureSchema(env) {
       ...POLY_SCHEMA.map(q => env.DB.prepare(q)),
       ...LIFE_SCHEMA.map(q => env.DB.prepare(q)),
       ...MON_SCHEMA.map(q => env.DB.prepare(q)),
+      ...STAMP_SCHEMA.map(q => env.DB.prepare(q)),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
       env.DB.prepare("UPDATE users SET discord_id = id, discord_display = name, discord_avatar = avatar WHERE discord_id IS NULL"),
@@ -322,6 +324,7 @@ async function mergeAccounts(env, a, b) {
   st.push(env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
   st.push(...await lifeMerge(env, keep.id, drop.id));   // BACLife lives and records move to the kept account
   st.push(...await monMerge(env, keep.id, drop.id));    // BACemon: each save file keeps the copy that is further along
+  st.push(...await stampMerge(env, keep.id, drop.id));  // stamps, golden bagels and news move to the kept account
   st.push(env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(drop.id));
   st.push(env.DB.prepare("DELETE FROM users WHERE id = ?").bind(drop.id));
   await env.DB.batch(st);
@@ -1037,6 +1040,7 @@ async function putSave(req, env, user) {
     return json(req, env, { error: "conflict", cloud: meta(now2) }, 409);
   }
   await logProgress(env, user.id, body.data, st, now);
+  await stampKtcaSave(env, user.id, cur, st);   // big milestones go in BAC News
   return json(req, env, { ok: true, rev: cur ? cur.rev + 1 : 1, updated: now });
 }
 
@@ -1509,6 +1513,7 @@ async function gameMove(req, env, url, user, action) {
 }
 
 /* ---------- BACopoly (server/src/poly.js) borrows these helpers ---------- */
+const stampHelpers = { json, fail, cors: corsHeaders, rateGet, rateHit };
 const polyHelpers = env => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit, isAdmin: id => isAdmin(env, id) });
 /* ---------- and so does BACLife (server/src/life.js), plus the name check (a life's name shows on the leaderboards) ---------- */
 const lifeHelpers = env => ({ ...polyHelpers(env), badName: n => BAD_WORDS.test(String(n).replace(/[\s._'\-0-9]/g, "")) });
@@ -1543,11 +1548,13 @@ export default {
       if (path === "/poly/board" && m === "GET") return polyBoard(req, env, url, polyHelpers(env));
       if (path === "/life/board" && m === "GET") return lifeBoard(req, env, url, lifeHelpers(env));
       if (path === "/mon/board" && m === "GET") return monBoard(req, env, url, polyHelpers(env));
+      if ((path === "/stamps/news" || path === "/stamps/live") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
       if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }
       if (path.startsWith("/life/")) { const r = await lifeRoute(req, env, ctx, url, path, m, user, lifeHelpers(env)); if (r) return r; }
       if (path.startsWith("/mon/")) { const r = await monRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }
+      if (path === "/stamps" || path.startsWith("/stamps/")) { const r = await stampRoute(req, env, ctx, url, path, m, user, stampHelpers); if (r) return r; }
       { const pp = /^\/people\/(\d+)$/.exec(path); if (pp && m === "GET") return people(req, env, url, user, pp[1]); }
       if (path === "/people/rivals" && m === "GET") return rivals(req, env, url, user);
 
@@ -1628,6 +1635,7 @@ export default {
           env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
           ...lifeForget(env, user.id),
           ...monForget(env, user.id),
+          ...stampForget(env, user.id),
           env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
         ]);
         return json(req, env, { ok: true });

@@ -99,6 +99,7 @@ const Life = (() => {
           <button data-m="ach"><i>🏅</i><span>Achievements<small>${allAch().length} of ${L.ACH.length}</small></span></button>
           <button data-m="past"><i>🪦</i><span>Past lives<small>${S.past.length ? S.past.length + (S.past.length === 1 ? " life" : " lives") : "None yet"}</small></span></button>
           <button data-m="friends"><i>👥</i><span>Friends</span>${home && home.freq ? `<span class="badge">${home.freq}</span>` : ""}</button>
+          <button data-m="stamps"><i>📮</i><span>Stamp Book<small data-bs-count></small></span><span class="badge" data-bs-dot hidden>NEW</span></button>
           <button data-m="news"><i>📰</i><span>What’s new</span>${fresh ? `<span class="badge">${fresh}</span>` : ""}</button>
           <button data-m="help"><i>❓</i><span>How to play</span></button>
           <button data-m="suggest"><i>💡</i><span>Suggest</span></button>
@@ -108,6 +109,7 @@ const Life = (() => {
       </div>
       ${S.past.length || st ? `<div class="stats">${stat("lives lived", Math.max(S.lives, st ? st.lives : 0))}${stat("oldest", best("age"))}${stat("richest", big(best("worth")))}${stat("most followers", nf(best("fol")))}</div>` : ""}
       <p class="small muted" style="text-align:center;margin-top:14px">${home ? "✅ Logged in as <b>" + esc(home.me.name) + "</b>: every life you finish goes on the leaderboards." : Net.token() ? "Logged in. (Can’t reach the BAC server right now.)" : 'Not logged in. <a href="#" data-m="loginbox">Log in</a> to put your lives on the leaderboards (the same account as the other BAC games).'}<br>v${esc((typeof LIFE_CHANGELOG !== "undefined" && LIFE_CHANGELOG[0] && LIFE_CHANGELOG[0].v) || "1.0")} · <a href="index.html">All BAC games</a></p></div>`;
+    if (window.BACStamps) BACStamps.refresh();
   }
 
   /* ---------- a new life ---------- */
@@ -178,6 +180,7 @@ const Life = (() => {
   function drawStats() {
     const s = S.cur.s; if (!$("lname")) return;
     $("lname").textContent = s.name;
+    if (window.BACStamps && BACStamps.cross().headset) $("lname").insertAdjacentHTML("beforeend", headset());
     const what = L.title(s) || (s.edu.uni ? "College: " + L.MAJ[s.edu.uni.m][0] : s.f.retired ? "Retired" : s.age < 5 ? (s.age < 2 ? "Baby" : "Toddler") : s.edu.lvl && s.edu.lvl < 4 ? ["", "Elementary school", "Middle school", "High school"][s.edu.lvl] : s.age >= 18 ? "No job" : "");
     $("lsub").textContent = "Age " + s.age + (what ? " · " + what : "") + (s.f.bac ? " · 🎙️ BAC" : "");
     const cash = $("lcash"); cash.textContent = big(s.money); cash.classList.toggle("neg", s.money < 0);
@@ -189,6 +192,34 @@ const Life = (() => {
     $("agebtn").querySelector("span").textContent = s.q.length ? "Answer" : "Age";
   }
 
+  /* ---------- the other BAC games (shared/stamps.js). All of this is just for show and stays OUTSIDE the life:
+     the life's choices and story are untouched, so the server still plays it again exactly the same. ---------- */
+  // 🎧 the Call Keeper headset: a stamp from Keep the Call Alive (win a boss fight) unlocks it
+  const headset = () => ` <span class="hset" title="Call Keeper headset (a Keep the Call Alive stamp unlocked it)">${BACStamps.icon("headset", "currentColor", 18)}</span>`;
+  const dayHash = d => { let h = 7; for (let i = 0; i < d.length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0; return h; };
+  function extras() {
+    if (!window.BACStamps) return;
+    const day = BACStamps.today(); let o = null; try { o = JSON.parse(LS.get("baclife-bagel") || "null"); } catch (e) {}
+    if (!o || o.day !== day) o = { day, n: 0, at: 2 + dayHash(day) % 5 };   // 🥯 today's golden bagel rolls in after 2 to 6 years of aging up (any life)
+    o.n++; LS.set("baclife-bagel", JSON.stringify(o));
+    if (o.n >= o.at && !BACStamps.found("life") && !document.querySelector(".lbagel")) setTimeout(dropBagel, 700);
+    else if (o.n % 6 === 4) newsLine();   // 📰 now and then, a real highlight from another BAC game
+  }
+  const lastYear = () => { const f = $("feed"); return f && (f.lastElementChild || f); };
+  function dropBagel() {
+    const y = lastYear(); if (!y || cur !== "life") return;
+    const b = document.createElement("button"); b.className = "lbagel";
+    b.innerHTML = `${BACStamps.icon("bagel", "#e0a21a", 40)}<span><b>A golden bagel rolled in!</b><small>Today’s BACLife golden bagel. Tap it!</small></span>`;
+    b.onclick = () => { const r = b.getBoundingClientRect(); b.classList.add("got"); setTimeout(() => b.remove(), 300); BACStamps.bagel("life", { x: r.left + 30, y: r.top + r.height / 2 }); };
+    y.appendChild(b); b.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  async function newsLine() {
+    let shown = []; try { shown = JSON.parse(LS.get("baclife-news-shown") || "[]"); } catch (e) {}
+    const it = (await BACStamps.news()).find(i => !shown.includes(i.id) && Date.now() - (i.at || 0) < 3 * 86400e3); if (!it || cur !== "life") return;
+    shown.push(it.id); LS.set("baclife-news-shown", JSON.stringify(shown.slice(-80)));
+    const y = lastYear(); if (y) y.insertAdjacentHTML("beforeend", `<div class="ln bnews new"><span>📰 <b>BAC News:</b> ${esc(it.text)}</span></div>`);
+  }
+
   // do one thing in the life (every choice is saved, so the server can play the same life again)
   function doAct(a) {
     const c = S.cur; if (!c || c.s.dead) return false;
@@ -197,6 +228,7 @@ const Life = (() => {
     c.acts.push(a); persist();
     cues(r.cues || [], a);
     drawFeed(); drawStats();
+    if (a[0] === "age" && !c.s.dead) extras();
     if (c.s.dead) { closeModal(); setTimeout(endLife, 1600); return true; }
     if (L.pending(c.s)) { if (!modalOpen("ask")) closeModal(); schedAsk(a[0] === "age" ? 450 : 200); }
     return true;
@@ -329,7 +361,7 @@ const Life = (() => {
     show("end"); endShown = p.t; Music.scene("end");
     const s = p.sum, rb = L.ribbon(s.ribbon), mine = s.ach || [];
     $("scr-end").innerHTML = `<div class="wrap">${head("BACLife", "Rest in peace")}
-      <div class="tomb"><div class="stone">🪦</div><h1>${esc(s.name)}</h1><div class="yrs">Age 0 – ${s.age} · born in ${esc(s.place)}</div><div class="cause">Passed away from ${esc(s.cause)}.</div>
+      <div class="tomb"><div class="stone">🪦</div><h1>${esc(s.name)}${window.BACStamps && BACStamps.cross().headset ? headset() : ""}</h1><div class="yrs">Age 0 – ${s.age} · born in ${esc(s.place)}</div><div class="cause">Passed away from ${esc(s.cause)}.</div>
         <div class="ribbon"><i>${rb.e}</i><div><b>${esc(rb.n)}</b>${rb.d ? `<small>${esc(rb.d)}</small>` : ""}</div></div></div>
       <div class="stats">${stat("net worth", big(s.worth))}${stat("followers", nf(s.fol))}${stat("years in BAC", s.joined ? s.bac : "never joined")}${stat("Timrek beaten", s.tim)}${stat("bagels", s.bagels)}${stat("videos", s.vids)}${stat("caller friends", s.friends)}${stat("meetups", s.meetups + " of 3")}${s.deg.length ? stat("degrees", s.deg.length) : ""}${s.job ? stat("last job", esc(s.job)) : ""}${s.smp ? stat("their server", esc(s.smp)) : ""}</div>
       <div class="card" style="margin-top:12px" id="erank">${rankHTML(p)}</div>
@@ -348,6 +380,7 @@ const Life = (() => {
       const p = S.past.find(y => y.t === x.t);
       if (p) { if (r.ok) { p.ranked = 1; p.pb = r.j.pb || []; } else { p.ranked = -2; p.err = r.j.error || "error " + r.status; } persistPast(); }
       if (r.ok && r.j.stats && home) home.stats = r.j.stats;
+      if (r.ok && window.BACStamps) setTimeout(() => BACStamps.check(true), 1200);   // a checked life can earn stamps
       persist();
       if (p && cur === "end" && endShown === p.t && $("erank")) $("erank").innerHTML = rankHTML(p);
     }
@@ -453,6 +486,7 @@ const Life = (() => {
     else if (m === "past") pastModal();
     else if (m === "story") storyModal(b.dataset.t);
     else if (m === "friends") { if (window.BACSocial) BACSocial.open(home && home.freq ? "req" : "friends"); }
+    else if (m === "stamps") { if (window.BACStamps) BACStamps.open("life"); }
     else if (m === "news") news();
     else if (m === "help") help();
     else if (m === "settings") settings();

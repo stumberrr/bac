@@ -321,3 +321,12 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .achip{display:inline-flex;align-items:center;gap:5px;background:var(--card2);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;font-weight:800;opacity:.8}.achip .av{width:22px;height:22px}
 .achip.turn{opacity:1;box-shadow:0 0 0 2px #ffd84a;animation:aturn 1.2s ease-in-out infinite}.achip.lead{opacity:1;background:#ffd84a22}@keyframes aturn{50%{box-shadow:0 0 0 2px #ffd84a,0 0 12px #ffd84a}}
 @media (prefers-reduced-motion:reduce){.achip.turn{animation:none}}
+
+/* the "Mortgage for auctions" rule: raise money inside the auction window */
+.aucraise{margin-top:10px;background:#0003;border-radius:12px;padding:7px 9px}.aucraise summary{cursor:pointer;font-weight:800;font-size:13px;color:var(--gt,#d9ffff)}.aucraise .list{margin-top:6px;max-height:190px;overflow:auto}
+/* BACemon dice: a skin that a stamp from BACemon unlocks (FireRed grass green, square pixel pips) */
+.sk-bacemon .f,.dprev.sk-bacemon{background:linear-gradient(145deg,#88d060,#3a8a3a)}
+.sk-bacemon .f i,.dprev.sk-bacemon i{background:#f8f0d8;border-radius:2px;box-shadow:1px 1px 0 #1d4a1d}
+.sk-bacemon .f1 i.on{background:#f8d038}
+/* BAC News on the menu */
+.pnews{margin:10px 0 4px}

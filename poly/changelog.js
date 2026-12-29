@@ -6,6 +6,14 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:10, v:"1.9", date:"Dec 28, 2026", title:"No time limit, and stamps", items:[
+  "♾️ New games have no round limit by default: play until one player is left. Want a time limit? Pick 20, 40 or 80 rounds in the rules (the old 40-round game is the ⏱️ 40 rounds preset now).",
+  "🏦 New house rule, on by default: Mortgage for auctions. On your turn to bid you can sell upgrades and mortgage properties to raise the money first (🏦 in the auction window). Turn it off to bid only with the cash you have. Bots use it too, to finish their sets. Games already going keep their old rules.",
+  "📮 The BAC Stamp Book: one stamp collection for every BAC game, from the menu.",
+  "🥯 The daily golden bagel hunt: grab a golden bagel off the board in any game to find today’s BACopoly bagel. Find all four (one in each BAC game) for a Bagel Day.",
+  "🎲 BACemon dice: earn a Gym badge in BACemon to unlock them in the 🛍️ Shop.",
+  "📰 BAC News on the menu, and a new card in each deck."
+ ]},
  {n:9, v:"1.8", date:"Dec 20, 2026", title:"Blocks joins the board", items:[
   "👑 Blocks, the MCCI streamer of all time, is a new piece! Blocks replaces a caller who left the games, in the same spot on the piece list.",
   "🎲 The RNGdle cards and squares are still here, same as before."

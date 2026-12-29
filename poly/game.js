@@ -227,6 +227,7 @@ const Game = (() => {
       case "bagel": Board.draw(st, hl); Sfx.play(e.b === "gold" || e.b === "blessed" ? "bagel" : "bad"); if (e.b === "blessed") Vox.play("hooray");
         if (e.amt) Board.floatText(pos[e.p], (e.b === "red" ? "−" : "+") + money(e.amt), e.b !== "red");
         if (e.b === "gold" || e.b === "blessed") FX.confetti(["#ffd84a", "#fff3b0", "#e8a400"], 30, centerOfSq(pos[e.p]));
+        if ((e.b === "gold" || e.b === "blessed") && e.p === me && !watching && st.pl[me] && window.BACStamps && !BACStamps.found("poly")) { const sq = document.querySelector('[data-sq="' + pos[e.p] + '"]'); BACStamps.bagel("poly", sq || null); }
         renderPlayers(); await wait(900, e); break;
       case "bagelgone": Board.draw(st, hl); await wait(200, e); break;
       case "timup": Board.draw(st, hl); Board.flash(e.sq, "#ff2b4a88"); Sfx.play("bad"); if (!Clips.play("timup")) Vox.play("watching"); Music.bonus("tim", 24); await FX.timrek(!mine); break;
@@ -558,22 +559,34 @@ const Game = (() => {
     const v = $("bidv"); if (!v) return; const lo = +v.min || 0, hi = +v.max || 0;
     v.value = b.dataset.bs !== undefined ? b.dataset.bs : Math.max(lo, Math.min(hi, (+v.value || 0) + +b.dataset.bd));
   });
+  // the "Mortgage for auctions" rule: on your turn to bid you may raise money first (sell upgrades, mortgage). A small list inside the auction window.
+  let aucOpenList = false;
+  function aucRaiseHTML(l) {
+    if (!l.aucRaise || !(l.mort.length || l.sell.length)) return "";
+    const rows = POLY.OWN.filter(x => st.own[x] === me && (l.sell.includes(x) || l.mort.includes(x))).map(x => {
+      const sell = l.sell.includes(x), b = sell ? `<button class="sm" data-pa="sell" data-sq="${x}">⬇️ +${money(GROUPS[SQ[x].g].house / 2)}</button>` : `<button class="sm" data-pa="mort" data-sq="${x}">🏦 +${money(SQ[x].price / 2)}</button>`;
+      return `<div class="prop" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${sell ? "sell an upgrade" : "mortgage it"}</small></div>${b}</div>`;
+    }).join("");
+    const need = st.auc && st.auc.open ? st.auc.hi + POLY.AUC_STEP : 0;
+    return `<details class="aucraise" id="aucraise"${aucOpenList || st.pl[me].cash < need ? " open" : ""}><summary>🏦 Need more? Raise money first (up to ${money(POLY.raisable(st, me))} more)</summary><div class="list">${rows}</div></details>`;
+  }
+  document.addEventListener("toggle", e => { if (e.target && e.target.id === "aucraise") aucOpenList = e.target.open; }, true);
   // open auctions: the bidding goes around the table. The window stays open (and updates) while you're in it; your buttons work on your turn.
   let aucKey = "";
   function openAuction() {
     const u = st.auc; if (!u || !u.open || st.ph !== "bid") { if (modalOpen("bid")) closeModal("bid"); return; }
     const l = L(), q2 = SQ[u.sq], cash = st.pl[me] ? st.pl[me].cash : 0, mine = !!l.bid && !busy, min = u.hi + POLY.AUC_STEP;
-    const key = [u.sq, u.turn, u.hi, u.lead, u.in.join("."), mine].join(":");
+    const key = [u.sq, u.turn, u.hi, u.lead, u.in.join("."), mine, cash, st.mort.join(""), st.lvl.join("")].join(":");
     if (modalOpen("bid") && key === aucKey) return;   // nothing changed: keep what you're typing
     aucKey = key;
     const chips = u.in.map(i => `<span class="achip${i === u.turn ? " turn" : ""}${i === u.lead ? " lead" : ""}">${av(st.pl[i].tok, "sm")} ${esc(i === me ? "You" : short(st.pl[i].n))}${i === u.lead ? " 👑" : ""}</span>`).join("");
     const sug = [min, min + 40, min + 90, Math.round(q2.price / 10) * 10].filter((v, k, a) => v >= min && v <= cash && a.indexOf(v) === k).sort((a, b) => a - b);
     const body = mine ? `<div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${money(v)}</button>`).join("")}</div>
         <div class="bidrow" style="margin-top:8px"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="${min}" max="${cash}" step="10" value="${Math.min(cash, min)}"><button class="sm" data-bd="10">+10</button></div>
-        <div class="row end" style="margin-top:12px"><button class="bad" data-g="bidpass">Drop out</button><button class="pri big" data-g="bidraise">🔨 Bid</button></div>`
+        <div class="row end" style="margin-top:12px"><button class="bad" data-g="bidpass">Drop out</button><button class="pri big" data-g="bidraise" ${cash >= min ? "" : "disabled"}>🔨 Bid</button></div>${aucRaiseHTML(l)}`
       : `<p class="muted small" style="text-align:center;margin:10px 0 0">${u.turn >= 0 && st.pl[u.turn] ? `<span class="spin"></span> ${esc(u.turn === me ? "You" : st.pl[u.turn].n)} ${u.turn === me ? "are" : "is"} deciding…` : ""}${l.aucIn ? "" : st.pl[me] && !watching ? "<br>You’re out of this one." : ""}</p>`;
     modal(`<h2>🔨 Auction</h2>${propCard(st, u.sq)}<div class="auchi">${u.lead >= 0 ? `Highest bid: <b>${money(u.hi)}</b> by <b>${esc(u.lead === me ? "you" : st.pl[u.lead].n)}</b>` : `No bids yet: the opening bid is ${money(min)} or more`}</div>
-      <div class="achips">${chips}</div><p class="small muted" style="margin:6px 0 0">${mine ? `Your turn: bid at least ${money(min)} (you have ${money(cash)}), or drop out.` : "The bidding goes around the table. Raise or drop out: the last bidder standing wins."}</p>${body}`, { kind: "bid" });
+      <div class="achips">${chips}</div><p class="small muted" style="margin:6px 0 0">${mine ? `Your turn: bid at least ${money(min)} (you have ${money(cash)})${cash < min && l.aucRaise ? ": raise some money below first" : ""}, or drop out.` : "The bidding goes around the table. Raise or drop out: the last bidder standing wins."}</p>${body}`, { kind: "bid" });
   }
   function openBid() {
     const u = st.auc; if (!u) return;
@@ -582,7 +595,7 @@ const Game = (() => {
     const box = modal(`<h2>🔨 Sealed bid</h2>${propCard(st, u.sq)}<p class="small muted">Everyone bids once, in secret. The highest bid wins and pays it. A tie goes to whoever bid first. Bid 0 to pass. You have ${money(cash)}.</p>
       <div class="bidrow"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="0" max="${cash}" step="5" value="${Math.min(cash, Math.round(q2.price * 0.6 / 5) * 5)}"><button class="sm" data-bd="10">+10</button></div>
       <div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${v ? money(v) : "Pass (0)"}</button>`).join("")}</div>
-      <div class="row end" style="margin-top:12px"><button class="pri big" data-g="bid">Bid</button></div><div class="small muted" id="bidwho" style="margin-top:6px"></div>`, { kind: "bid" });
+      <div class="row end" style="margin-top:12px"><button class="pri big" data-g="bid">Bid</button></div>${aucRaiseHTML(L())}<div class="small muted" id="bidwho" style="margin-top:6px"></div>`, { kind: "bid" });
     bidWho();
   }
   function bidWho() { if (st && st.auc && st.auc.open) { if (modalOpen("bid")) openAuction(); return; } const el = $("bidwho"); if (!el || !st.auc) return; el.innerHTML = "Bids in: " + (st.auc.ord.length ? st.auc.ord.map(i => esc(st.pl[i].n) + " ✔").join(", ") : "none yet"); }
@@ -770,7 +783,7 @@ const Game = (() => {
     const tw = e.target.closest("[data-tw]"); if (tw && tr && modalOpen("trade")) { tr.to = +tw.dataset.tw; tr.get = { c: 0, p: [], j: [0, 0] }; Sfx.play("click"); drawTrade(); return; }
     const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; Sfx.play("click"); renderTabs(); renderPane(); return; }
     const pa = e.target.closest("[data-pa]");
-    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (modalOpen("raise")) setTimeout(openRaise, 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
+    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (modalOpen("raise")) setTimeout(openRaise, 30); if (modalOpen("bid")) setTimeout(() => { if (st.auc && st.auc.open) openAuction(); else openBid(); }, 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
     const ta = e.target.closest("[data-ta]");
     if (ta) {
       const id = +ta.dataset.id, k = ta.dataset.ta;

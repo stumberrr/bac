@@ -179,6 +179,7 @@
       { t: "The bakery made extra Baked Zebra Bread. A golden bagel appears on the board!", fx: { k: "bagel" } },
       { t: "“NO! BRANDON, YOU DIDN’T COMPLETE THE BRIDGE!” You lose the duel on PVPHQ. Pay ₵50.", fx: { k: "cash", amt: -50 }, c: 2, clip: "bridge", vo: "bridge" },
       { t: "Foxc08 solved a Rubik’s cube faster than you could roll. Pay the richest player ₵50 out of respect.", fx: { k: "rich", amt: 50 }, c: 26 },
+      { t: "A wild BACemon blocks the road! Go back 3 spaces.", fx: { k: "back", n: 3 } },
     ],
     gc: [
       { t: "BrandonMP611: everyone back in the call! Advance to Welcome In! and collect ₵200.", fx: { k: "adv", to: 0 }, c: 2 },
@@ -210,6 +211,7 @@
       { t: "Your project got the Stumberr stamp of approval. Collect ₵100.", fx: { k: "cash", amt: 100 }, stamp: "approved" },
       { t: "Bagel made everyone a fresh batch. A golden bagel appears on the board!", fx: { k: "bagel" }, c: 0, vo: "bagelcracker" },
       { t: "Beaglez says GG. Collect ₵40.", fx: { k: "cash", amt: 40 }, c: 25 },
+      { t: "Your BACedex impressed Mortimer’s Aide. Collect ₵100.", fx: { k: "cash", amt: 100 }, c: 5 },
     ],
   };
   const GOO = { rng: CARDS.rng.findIndex(c => c.fx.k === "goo"), gc: CARDS.gc.findIndex(c => c.fx.k === "goo") };   // the BAC Invite card in each deck
@@ -217,12 +219,14 @@
   /* ---------- 4. SETTINGS ---------- */
   const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
-  const DEFAULTS = { len: "std", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0 };
+  const DEFAULTS = { len: "classic", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, aucMort: 1 };
   // bidMode: "open" = the bidding goes around the table and anyone can raise until everyone else drops out; "sealed" = everyone bids once, in secret.
   // A game started before open auctions existed has no bidMode, and keeps its sealed bids.
   const AUC_STEP = 10;   // open auctions: the smallest bid, and the smallest raise
   // toBank (house rule, off by default): a bankrupt player's properties go back on the market instead of to whoever they owed
-  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank"];
+  // aucMort (on by default): in an auction, whoever's turn it is to bid may sell upgrades and mortgage to raise the money first.
+  //   A game started before this rule existed has no aucMort, so it keeps the old way (bid only with the cash you have).
+  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "aucMort"];
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
   const GO_PAY = { bac: [100, 200], classic: [200, 200], double: [200, 400] };
   const COLORS = ["#ff5d73", "#4aa3ff", "#3ddc97", "#ffc857", "#b07cff", "#ff8a3c"];
@@ -487,7 +491,7 @@
     const u = s.auc; if (!u || !u.open) return false;
     for (let guard = 0; guard < 12; guard++) {
       if (!u.in.length || u.turn < 0 || u.turn === u.lead) { closeAuction(s); return true; }
-      if (s.pl[u.turn].cash >= u.hi + AUC_STEP && !s.pl[u.turn].out) return false;
+      if (aucCan(s, u.turn) >= u.hi + AUC_STEP && !s.pl[u.turn].out) return false;
       const k = u.in.indexOf(u.turn); ev(s, { k: "apass", p: u.turn, auto: 1 }); u.in.splice(k, 1); u.turn = u.in.length ? u.in[k % u.in.length] : -1;   // can't afford to raise: out
     }
     closeAuction(s); return true;
@@ -580,7 +584,11 @@
   /* ---------- 10. ACTIONS ---------- */
   const isCur = (s, who) => who === s.cur;
   const manageOK = (s, who) => who === s.cur && (s.ph === "roll" || s.ph === "end");
-  const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who);
+  // the player whose turn it is to bid (open) or who hasn't bid yet (sealed) may raise money first, when the game has the aucMort rule
+  const aucRaise = (s, who) => !!(s.set.aucMort && s.ph === "bid" && s.auc && (s.auc.open ? s.auc.turn === who : s.auc.need.includes(who) && s.auc.bids[who] === undefined));
+  const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who) || aucRaise(s, who);
+  // what a player could put up in an auction: their cash, plus (with aucMort) everything they could still sell or mortgage
+  const aucCan = (s, j) => s.pl[j].cash + (s.set.aucMort ? raisable(s, j) : 0);
   // the most a player could still raise by selling every upgrade (half price) and mortgaging everything (half the price)
   function raisable(s, i) { let v = 0; OWN.forEach(x => { if (s.own[x] !== i) return; if (s.lvl[x]) v += s.lvl[x] * GROUPS[SQ[x].g].house / 2; if (!s.mort[x]) v += SQ[x].price / 2; }); return v; }
   // bankruptcy is only for a debt you can't cover even after selling everything (otherwise: pick what to sell, or give up and let a bot play your seat)
@@ -615,13 +623,13 @@
       const sq = s.pl[who].pos;
       if (!s.set.auction) { ev(s, { k: "pass", p: who, sq }); return finish(s); }
       if (s.set.bidMode === "open") {   // open auction: starting with whoever passed on it, the bidding goes around the table
-        const al = alive(s), k = al.indexOf(who), order = al.slice(k).concat(al.slice(0, k)).filter(j => s.pl[j].cash >= AUC_STEP);
+        const al = alive(s), k = al.indexOf(who), order = al.slice(k).concat(al.slice(0, k)).filter(j => aucCan(s, j) >= AUC_STEP);
         ev(s, { k: "auction", p: who, sq, open: 1 });
         if (!order.length) { ev(s, { k: "nobid", sq, bids: {}, open: 1 }); return finish(s); }
         s.auc = { sq, open: 1, in: order, turn: order[0], lead: -1, hi: 0, hist: [], bids: {} }; s.ph = "bid";
         return;
       }
-      const need = alive(s).filter(j => s.pl[j].cash > 0);
+      const need = alive(s).filter(j => aucCan(s, j) > 0);
       ev(s, { k: "auction", p: who, sq });
       if (!need.length) { ev(s, { k: "nobid", sq, bids: {} }); return finish(s); }
       s.auc = { sq, bids: {}, need, ord: [] }; s.ph = "bid";
@@ -760,7 +768,7 @@
     r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe && canBankrupt(s, i);
     r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s);
     r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= 50; r.card = r.jail && p.goo[0] + p.goo[1] > 0;
-    r.manage = manageOK(s, i); r.raise = raiseOK(s, i);
+    r.manage = manageOK(s, i); r.raise = raiseOK(s, i); r.aucRaise = aucRaise(s, i);
     OWN.forEach(x => {
       if (s.own[x] !== i) return;
       if (r.manage && !buildErr(s, i, x)) r.build.push(x);
@@ -866,6 +874,18 @@
     if (L === 1) return after >= 60;
     return after >= Math.min(250, reserve(s, i, L) * 0.6);
   }
+  // the aucMort rule: a Regular or Committed bot bidding on the last property of its own set may mortgage other things to afford it
+  function botFinish(s, i, L) {
+    const u = s.auc, q = u && SQ[u.sq];
+    return !!(s.set.aucMort && L >= 2 && q && q.t === "p" && GSQ[q.g].filter(x => x !== u.sq).every(x => s.own[x] === i));
+  }
+  const botWant = (s, i, L) => Math.round(SQ[s.auc.sq].price * (L === 3 ? 1.9 : 1.5) / 5) * 5;
+  function botAucRaise(s, i, need) {   // one thing to mortgage (never part of a finished set), while it still needs more cash
+    if (s.pl[i].cash >= need) return null;
+    const inSet = x => SQ[x].t === "p" && groupFull(s.own, SQ[x].g, i);
+    const m1 = OWN.filter(x => s.own[x] === i && !mortErr(s, i, x) && !inSet(x)).sort((a, b) => SQ[a].price - SQ[b].price);
+    return m1.length ? { a: "mort", sq: m1[0] } : null;
+  }
   function botBid(s, i, rng, L) {
     const u = s.auc, q = SQ[u.sq], p = s.pl[i]; let v = q.price;
     if (q.t === "p") {
@@ -886,10 +906,19 @@
     if (s.ph === "bid" && s.auc && s.auc.open) {   // open auction: raise in steps toward what the property is worth to this bot, then drop out
       if (s.auc.turn !== i) return null;
       const u = s.auc, min = u.hi + AUC_STEP; if (o.afk) return { a: "bid", v: 0 };
-      const cap = botBid(s, i, rng, L); if (cap < min) return { a: "bid", v: 0 };
+      let cap = botBid(s, i, rng, L);
+      if (cap < min && botFinish(s, i, L)) {   // the last property of its set: worth mortgaging other things for (aucMort rule)
+        const want = botWant(s, i, L);
+        if (want >= min) { if (p.cash < min) { const m = botAucRaise(s, i, min); if (m) return m; } cap = Math.min(want, p.cash); }
+      }
+      if (cap < min) return { a: "bid", v: 0 };
       return { a: "bid", v: Math.min(cap, Math.max(min, Math.round((u.hi + (cap - u.hi) * (u.hist.length ? 0.35 : 0.5)) / AUC_STEP) * AUC_STEP)) };
     }
-    if (s.ph === "bid" && s.auc && s.auc.need.includes(i) && s.auc.bids[i] === undefined) return { a: "bid", v: o.afk ? 0 : botBid(s, i, rng, L) };
+    if (s.ph === "bid" && s.auc && s.auc.need.includes(i) && s.auc.bids[i] === undefined) {
+      if (o.afk) return { a: "bid", v: 0 };
+      if (botFinish(s, i, L)) { const want = botWant(s, i, L), m = botAucRaise(s, i, want); if (m) return m; return { a: "bid", v: Math.max(botBid(s, i, rng, L), Math.min(want, p.cash)) }; }
+      return { a: "bid", v: botBid(s, i, rng, L) };
+    }
     if (s.ph === "owe" && s.debt && s.debt.p === i) return p.cash >= s.debt.amt ? { a: "pay" } : botRaise(s, i) || { a: "bankrupt" };
     if (i !== s.cur) return null;
     if (s.ph === "buy") return { a: botBuy(s, i, rng, L, o.afk) ? "buy" : "decline" };
@@ -960,10 +989,11 @@
     { id: "lvl5", n: "Level 5", d: "Reach level 5.", c: 0, t: (g, T, L) => L >= 5 },
     { id: "lvl10", n: "Level 10", d: "Reach level 10.", c: 0, t: (g, T, L) => L >= 10 },
   ];
-  // cosmetics: bought with coins (price), unlocked at a level (lvl) or by an achievement (ach). Others see them in online games.
+  // cosmetics: bought with coins (price), unlocked at a level (lvl), by an achievement (ach) or by a stamp from another BAC game (x). Others see them in online games.
   const COS = {
     dice: [{ id: "classic", n: "Classic" }, { id: "bac", n: "BAC Blue", price: 150 }, { id: "bagel", n: "Bagel", price: 300 }, { id: "snow", n: "Winter Bagel", price: 400 }, { id: "gold", n: "Golden", price: 600 },
-      { id: "glitch", n: "Call Dropped", price: 800 }, { id: "timrek", n: "Timrek Green", lvl: 8 }, { id: "day300", n: "Day 300", ach: "games50" }],
+      { id: "glitch", n: "Call Dropped", price: 800 }, { id: "timrek", n: "Timrek Green", lvl: 8 }, { id: "day300", n: "Day 300", ach: "games50" },
+      { id: "bacemon", n: "BACemon", x: "dice" }],   // x = unlocked by a stamp from another BAC game (the profile's x, see shared/stampdata.js)
     ring: [{ id: "none", n: "No ring" }, { id: "glow", n: "Committed Glow", lvl: 5 }, { id: "gold", n: "Gold", price: 400 }, { id: "ice", n: "Frozen", price: 500 }, { id: "rainbow", n: "Rainbow", price: 900 },
       { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }],
     title: [{ id: "none", n: "No title" }, { id: "newcomer", n: "New Caller", lvl: 2 }, { id: "lurker", n: "Professional Lurker", price: 150 }, { id: "landlord", n: "The Landlord", price: 250 },
@@ -972,7 +1002,7 @@
   };
   const cosOf = (slot, id) => (COS[slot] || []).find(x => x.id === id) || null;
   // prof: { xp, ach: [ids], owned: [ids like "dice:gold"] }
-  function cosUnlocked(prof, slot, id) { const c = cosOf(slot, id); if (!c) return false; if (c.price) return (prof.owned || []).includes(slot + ":" + id); if (c.lvl) return levelOf(prof.xp).level >= c.lvl; if (c.ach) return (prof.ach || []).includes(c.ach); return true; }
+  function cosUnlocked(prof, slot, id) { const c = cosOf(slot, id); if (!c) return false; if (c.x) return !!(prof.x && prof.x[c.x]); if (c.price) return (prof.owned || []).includes(slot + ":" + id); if (c.lvl) return levelOf(prof.xp).level >= c.lvl; if (c.ach) return (prof.ach || []).includes(c.ach); return true; }
   // a finished game's rewards. prof: { xp, coins, ach, tot }. Returns { xp, coins, ach (new ids), lv0, lv1, tot }
   function award(prof, sum, online) {
     const xp = gameXP(sum, online), lv0 = levelOf(prof.xp).level, lv1 = levelOf((prof.xp || 0) + xp).level, T = Object.assign({}, prof.tot || {});

@@ -6,6 +6,12 @@
    in the BACLife menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const LIFE_CHANGELOG = [
+ {n:3, v:"1.2", date:"Dec 28, 2026", title:"Stamps and golden bagels", items:[
+  "📮 The BAC Stamp Book: one stamp collection for every BAC game. It’s in the menu.",
+  "🥯 The daily golden bagel hunt: keep aging up and today’s golden bagel rolls in. Tap it! It doesn’t change your life at all, and lives still count for the leaderboards the same way.",
+  "📰 BAC News: big moments from the other BAC games sometimes show up in your year.",
+  "🎧 Win a boss fight in Keep the Call Alive to wear the Call Keeper headset here."
+ ]},
  {n:2, v:"1.1", date:"Dec 20, 2026", title:"Blocks joins the call", items:[
   "👑 Blocks, the MCCI streamer of all time, replaces a caller who left the games. If that caller was your friend in a life you’re partway through, that friend is Blocks now, and your closeness carries over."
  ]},

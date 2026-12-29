@@ -8,6 +8,7 @@
    Nothing here touches Keep the Call Alive or BACopoly; only the account and the friends list are shared.
    ========================================================================== */
 import LIFE from "./lifeengine.js";
+import { stampLifeDone } from "./stamps.js";   // big lives go in BAC News
 
 const MAX_ACTS = 6000;          // choices in one life (a long, busy life is around 1,000)
 const MIN_MS_PER_ACT = 80;      // a real person needs at least this long per choice (stops scripts from flooding the leaderboards)
@@ -151,6 +152,7 @@ export async function lifeRoute(req, env, ctx, url, path, m, user, H) {
         .bind(user.id, sum.worth, sum.name, sum.ribbon, sum.age, sum.name, sum.ribbon, sum.fol, sum.name, sum.ribbon, JSON.stringify(ach), ach.length, now),
       env.DB.prepare("DELETE FROM life_lives WHERE user_id = ? AND id NOT IN (SELECT id FROM life_lives WHERE user_id = ? ORDER BY ended DESC LIMIT " + KEEP_LIVES + ")").bind(user.id, user.id),
     ]);
+    await stampLifeDone(env, user.id, st, sum);
     return json(req, env, { ok: true, pb, sum, stats: statsOut(await statsRow(env, user.id)) });
   }
 

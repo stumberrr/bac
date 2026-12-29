@@ -91,3 +91,15 @@ h1,h2,h3{font-family:var(--cs);margin:0}
 .adr{background:var(--card2);border-radius:12px;padding:8px 10px;margin-bottom:6px}.adr .row{flex-wrap:wrap;gap:4px}
 .help p,.help li{line-height:1.45}.help ul{padding-left:20px;margin:6px 0}
 .big-btn-row{display:grid;gap:8px;max-width:440px;margin:14px auto 0}
+
+/* the other BAC games (shared/stamps.js): today's golden bagel, BAC News lines and the Call Keeper headset. Just for show, outside the life itself */
+.lbagel{display:flex;align-items:center;gap:10px;width:100%;margin:6px 0;padding:8px 12px;border:0;border-radius:14px;background:linear-gradient(135deg,#5a4410,#a07c18);color:#fff3c4;font:inherit;text-align:left;cursor:pointer;box-shadow:0 0 0 2px #ffd970aa,0 0 22px #ffd97055;animation:lbagel .6s cubic-bezier(.2,1.4,.4,1)}
+.lbagel b{display:block;font-size:15px}.lbagel small{display:block;opacity:.85;font-size:12px}
+.lbagel svg{flex:none;animation:lbspin 2.4s linear infinite}
+.lbagel.got{transform:scale(.6);opacity:0;transition:.3s}
+@keyframes lbagel{from{transform:translateX(-40px) rotate(-6deg);opacity:0}}
+@keyframes lbspin{50%{transform:rotate(12deg) scale(1.08)}}
+.ln.bnews span{font-style:italic;opacity:.85}
+.hset{display:inline-flex;vertical-align:-3px;margin-left:4px;color:#d9ffff}
+.tomb h1 .hset{color:inherit}
+@media (prefers-reduced-motion:reduce){.lbagel,.lbagel svg{animation:none}}

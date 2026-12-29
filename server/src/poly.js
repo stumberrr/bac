@@ -9,6 +9,7 @@
    (or a human ran out of time), that request does the bot's moves itself. If nobody has the game open, it simply waits.
    ========================================================================== */
 import POLY from "./polyengine.js";
+import { stampCross, stampPolyWin, stampPolyLevel } from "./stamps.js";   // stamps from other BAC games can unlock cosmetics here (BACemon dice), and online wins go in BAC News
 
 const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 864e5, LIVE_IDLE = 7 * 864e5, DONE_KEEP = 2 * 864e5;
 const TIMERS = [45, 90, 150, 300];             // seconds a player gets for each decision before the game plays it for them
@@ -53,9 +54,11 @@ export const POLY_SCHEMA = [
 const PG = POLY.PROG, SOLO_DAY = 8;   // solo games that can earn XP per player per day (UTC)
 async function profRow(env, uid) { return env.DB.prepare("SELECT * FROM poly_prof WHERE user_id = ?").bind(uid).first(); }
 const profObj = r => (r ? { xp: r.xp, coins: r.coins, ach: J(r.ach, []), tot: J(r.tot, {}), owned: J(r.owned, []), eq: J(r.eq, {}), solo_day: r.solo_day, solo_n: r.solo_n } : { xp: 0, coins: 0, ach: [], tot: {}, owned: [], eq: {}, solo_n: 0 });
+// a profile plus what stamps from other BAC games unlock here (x = { dice: true, ... }, see CROSS in stampdata.js)
+async function profX(env, uid, row) { const p = profObj(row === undefined ? await profRow(env, uid) : row); try { p.x = await stampCross(env, uid); } catch (e) { p.x = {}; } return p; }
 // what's equipped (anything no longer unlocked falls back to the default)
 const eqOf = p => { const e = p.eq || {}, ok = (slot, d) => (e[slot] && PG.cosUnlocked(p, slot, e[slot]) ? e[slot] : d); return { dice: ok("dice", "classic"), ring: ok("ring", "none"), title: ok("title", "none") }; };
-function profOut(p) { const L = PG.levelOf(p.xp); return { xp: p.xp, level: L.level, into: L.into, need: L.need, coins: p.coins, ach: p.ach, owned: p.owned, eq: eqOf(p), tot: p.tot, soloLeft: Math.max(0, SOLO_DAY - (p.solo_day === new Date().toISOString().slice(0, 10) ? p.solo_n : 0)) }; }
+function profOut(p) { const L = PG.levelOf(p.xp); return { xp: p.xp, level: L.level, into: L.into, need: L.need, coins: p.coins, ach: p.ach, owned: p.owned, eq: eqOf(p), tot: p.tot, x: p.x || {}, soloLeft: Math.max(0, SOLO_DAY - (p.solo_day === new Date().toISOString().slice(0, 10) ? p.solo_n : 0)) }; }
 // cosmetics that a level or an achievement just unlocked
 const unlocksBetween = (a, b) => Object.keys(PG.COS).flatMap(slot => PG.COS[slot].filter(c => (c.lvl || c.ach) && !PG.cosUnlocked(a, slot, c.id) && PG.cosUnlocked(b, slot, c.id)).map(c => ({ slot, id: c.id, n: c.n })));
 // a finished game's rewards, added to the player's profile (and kept for their game-over screen)
@@ -64,6 +67,7 @@ async function grant(env, uid, sum, online, gameId) {
   await env.DB.prepare("INSERT INTO poly_prof (user_id, xp, coins, ach, tot, nach, updated) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = xp + ?, coins = coins + ?, ach = excluded.ach, tot = excluded.tot, nach = excluded.nach, updated = excluded.updated")
     .bind(uid, after.xp, p.coins + a.coins, JSON.stringify(after.ach), JSON.stringify(a.tot), after.ach.length, Date.now(), a.xp, a.coins).run();
   const out = { xp: a.xp, coins: a.coins, ach: a.ach, lv0: a.lv0, lv1: a.lv1, total: after.xp, unlocks: unlocksBetween(p, after) };
+  if (a.lv1 > a.lv0) await stampPolyLevel(env, uid, a.lv0, a.lv1);
   if (gameId) await env.DB.prepare("INSERT OR REPLACE INTO poly_rewards (game_id, user_id, data, created) VALUES (?, ?, ?, ?)").bind(gameId, uid, JSON.stringify(out), Date.now()).run();
   return out;
 }
@@ -77,8 +81,9 @@ async function finishRewards(env, g, s, seats) {
     if (sum.rounds < 3) continue;   // too short to count
     try { await grant(env, seats[i].u, sum, true, g.id); } catch (e) { /* rewards are a bonus */ }
   }
+  const w = seats[s.win]; if (w && w.u && !w.left && people.length >= 2) await stampPolyWin(env, g.id, w.u, people.length);
 }
-const seatCos = async (env, uid) => eqOf(profObj(await profRow(env, uid)));
+const seatCos = async (env, uid) => eqOf(await profX(env, uid));
 // players who already played ranked online games before levels existed start with credit for them: 100 XP a game, and the achievements their record already earns
 async function seedProf(env, uid) {
   const st = await env.DB.prepare("SELECT games, wins FROM poly_stats WHERE user_id = ?").bind(uid).first();
@@ -306,7 +311,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
         turn: s && s.ph !== "over" ? POLY.needs(s).includes(you) : false, round: s ? s.round : 0, rounds: s ? s.set.rounds : 0, win: s && s.ph === "over" ? s.win : -1 };
     });
     const inv = (await env.DB.prepare("SELECT i.game_id, i.from_id, g.code, g.seats, u.name FROM poly_invites i JOIN poly_games g ON g.id = i.game_id LEFT JOIN users u ON u.id = i.from_id WHERE i.user_id = ? AND g.status = 'lobby' ORDER BY i.created DESC LIMIT 10").bind(user.id).all()).results;
-    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: await myStats(env, user.id), prof: profOut(profObj((await profRow(env, user.id)) || (await seedProf(env, user.id)))), freq: (await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE b = ? AND status = 'pending'").bind(user.id).first()).n, admin: !!(H.isAdmin && H.isAdmin(user.id)) });
+    return json(req, env, { me: { id: user.id, name: user.name, avatar: me.av }, games, invites: inv.filter(r => !J(r.seats, []).some(x => x.u === user.id)).map(r => ({ id: r.game_id, code: r.code, from: r.name || "A friend", seats: J(r.seats, []).length })), stats: await myStats(env, user.id), prof: profOut(await profX(env, user.id, (await profRow(env, user.id)) || (await seedProf(env, user.id)))), freq: (await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE b = ? AND status = 'pending'").bind(user.id).first()).n, admin: !!(H.isAdmin && H.isAdmin(user.id)) });
   }
 
   if (path === "/poly/friends" && m === "GET") {
@@ -557,7 +562,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   /* ---------- 🎖️ progress: rewards, solo games, the shop ---------- */
   if (path === "/poly/reward" && m === "GET") {   // what you got from an online game (the game-over screen asks right after it ends)
     const r = await env.DB.prepare("SELECT data FROM poly_rewards WHERE game_id = ? AND user_id = ?").bind(int(url.searchParams.get("id")), user.id).first();
-    return json(req, env, r ? { reward: J(r.data, null), prof: profOut(profObj(await profRow(env, user.id))) } : { none: 1 });
+    return json(req, env, r ? { reward: J(r.data, null), prof: profOut(await profX(env, user.id)) } : { none: 1 });
   }
   if (path === "/poly/solo/start" && m === "POST") {   // a solo game vs bots begins: remember it, so it can earn XP once when it ends
     const b = await body(), k = "ps:" + user.id;
@@ -574,7 +579,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
     if (!row) return fail(req, env, 404, "That game wasn’t started while you were logged in.");
     const ok = await env.DB.prepare("UPDATE poly_solo SET done = 1 WHERE id = ? AND done = 0").bind(sid).run();
     if (!(ok.meta && ok.meta.changes)) return fail(req, env, 409, "That game already counted.");
-    const p = profObj(await profRow(env, user.id)), day = new Date(now).toISOString().slice(0, 10), n = p.solo_day === day ? p.solo_n : 0;
+    const p = await profX(env, user.id), day = new Date(now).toISOString().slice(0, 10), n = p.solo_day === day ? p.solo_n : 0;
     if (n >= SOLO_DAY) return json(req, env, { capped: true, prof: profOut(p) });
     const x = b.sum && typeof b.sum === "object" ? b.sum : {}, num = (k, max) => Math.max(0, Math.min(max, Math.floor(Number(x[k]) || 0))), bit = k => (x[k] ? 1 : 0);
     const players = row.bots + 1, maxR = row.rounds || 150;
@@ -586,15 +591,15 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
     if (now - row.started < sum.rounds * 2000) sum.gaveUp = 1;   // finished faster than the bots could play it (skipped to the end): only a little XP
     const reward = await grant(env, user.id, sum, false, -sid);
     await env.DB.prepare("UPDATE poly_prof SET solo_day = ?, solo_n = ? WHERE user_id = ?").bind(day, n + 1, user.id).run();
-    return json(req, env, { reward, prof: profOut(profObj(await profRow(env, user.id))) });
+    return json(req, env, { reward, prof: profOut(await profX(env, user.id)) });
   }
   if (path === "/poly/shop" && m === "POST") {   // buy a cosmetic with coins, or wear one you have
     const b = await body(), slot = String(b.slot || ""), id = String(b.id || ""), c = PG.cosOf(slot, id);
     if (!c) return fail(req, env, 400, "Pick something from the shop.");
     for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await profRow(env, user.id), p = profObj(r);
+      const r = await profRow(env, user.id), p = await profX(env, user.id, r);
       if (b.op === "buy") {
-        if (!c.price) return fail(req, env, 400, c.lvl ? "That one unlocks at level " + c.lvl + "." : c.ach ? "That one comes from an achievement." : "That one is free.");
+        if (!c.price) return fail(req, env, 400, c.lvl ? "That one unlocks at level " + c.lvl + "." : c.ach ? "That one comes from an achievement." : c.x ? "That one comes from a stamp in another BAC game." : "That one is free.");
         if (p.owned.includes(slot + ":" + id)) return json(req, env, { ok: true, prof: profOut(p) });
         if (p.coins < c.price) return fail(req, env, 400, "You need " + (c.price - p.coins) + " more coins.");
         const owned = p.owned.concat(slot + ":" + id), eq = { ...p.eq, [slot]: id };

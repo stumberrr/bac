@@ -30,11 +30,13 @@ const Screens = (() => {
     $("scr-menu").innerHTML = `<div class="wrap">${head("BACopoly", "The BAC board game")}
       <div class="hero"><div class="t">BACopoly</div><p>Buy BAC’s best moments and inside jokes. Upgrade them. Bankrupt your friends.</p></div>
       <div class="lvwrap">${PolyProg.menuCard(logged)}</div>
+      <div id="pnews" class="pnews" hidden></div>
       <div class="menu">
         ${save && save.st && save.st.ph !== "over" ? `<button class="pri" data-m="continue"><i>▶</i><span>Continue your game<small>Round ${save.st.round}${save.st.set.rounds ? " of " + save.st.set.rounds : ""} · you have ${money(save.st.pl[save.me].cash)} · against ${save.st.pl.length - 1} bot${save.st.pl.length > 2 ? "s" : ""}</small></span></button>` : ""}
         <button class="${save ? "" : "pri"}" data-m="solo"><i>🤖</i><span>Play vs bots<small>You and up to 5 bots. No login needed.</small></span></button>
         <button data-m="online"><i>🌐</i><span>Play online${turns || inv ? ` <span class="badge" style="position:static;display:inline-block">${turns + inv}</span>` : ""}<small>${logged ? (turns ? `It’s your turn in ${turns} game${turns > 1 ? "s" : ""}. ` : "") + (inv ? inv + " invite" + (inv > 1 ? "s" : "") + " waiting." : "With friends, with bots, or both.") : "With friends, with bots, or both. Uses your BAC account."}</small></span></button>
         <button data-pg="open"><i>🎖️</i><span>Levels, achievements and shop<small>${logged ? "Spend coins on dice, rings and titles. See what you’ve unlocked." : "Log in to earn XP and coins from every game."}</small></span></button>
+        <button data-m="stamps"><i>📮</i><span>Stamp Book <span class="bs-count" data-bs-count></span><i class="bs-ndot" data-bs-dot hidden style="position:static;width:8px;height:8px"></i><small>Stamps from every BAC game, and the daily golden bagel hunt</small></span></button>
         <button data-m="board"><i>🏆</i><span>Leaderboards<small>Wins, rating, achievements and levels</small></span></button>
         <button data-m="help"><i>❓</i><span>How to play<small>The rules, the house rules and what’s on the board</small></span></button>
         <button data-m="friends"><i>👥</i><span>Friends${home && home.freq ? ` <span class="badge" style="position:static;display:inline-block">${home.freq}</span>` : ""}<small>${logged ? "Your friends and rivals, compare stats, add people. One list for every BAC game." : "Log in to add friends. One list for every BAC game."}</small></span></button>
@@ -44,7 +46,8 @@ const Screens = (() => {
         <a href="index.html" style="text-decoration:none"><button style="width:100%"><i>🏠</i><span>All BAC games<small>Keep the Call Alive is here too</small></span></button></a>
       </div>
       <div class="stats"><div class="stat"><b>${loc.games || 0}</b><span>games vs bots</span></div><div class="stat"><b>${loc.wins || 0}</b><span>wins vs bots</span></div>${home ? `<div class="stat"><b>${home.stats.wins}</b><span>online wins</span></div><div class="stat"><b>${ratingTxt(home.stats)}</b><span>online rating</span></div>` : ""}</div>
-      <p class="small muted" style="text-align:center;margin-top:18px">A fan-made game for the BAC community. It’s separate from Keep the Call Alive: nothing you win in one carries over to the other.</p></div>`;
+      <p class="small muted" style="text-align:center;margin-top:18px">A fan-made game for the BAC community. BACopoly’s stamps go in the 📮 Stamp Book you share with every BAC game (and a BACemon badge unlocks BACemon dice here). Otherwise nothing you win carries over between the games.</p></div>`;
+    if (window.BACStamps) { BACStamps.ticker($("pnews")); BACStamps.refresh(); }
     if (logged && Date.now() - homeAt > 15000) loadHome().then(() => { if (cur === "menu") menu(); });
   }
   async function loadHome() {
@@ -56,14 +59,17 @@ const Screens = (() => {
   setInterval(() => { if ((cur === "menu" || cur === "online") && Net.token() && !document.hidden) loadHome().then(() => { if (cur === "online" && !modalOpen()) online(); else if (cur === "menu" && !$("modal").classList.contains("show")) menu(); }); }, 20000);
 
   /* ---------- rules form (solo setup and online games) ---------- */
-  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "std", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", timer: 90, pub: 1 } };
+  const DEF = { tok: 0, bots: [2, 2, 2], set: { len: "classic", cash: 1500, auction: 1, bagels: 1, jackpot: 0, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, aucMort: 1, bidMode: "open", timer: 90, pub: 1 } };
+  // rules remembered from before games had no round limit by default: the old default length (40 rounds) becomes the new one, once
+  function upgradeCfg(c) { if (c && c.set && !c.r2) { if (c.set.len === "std") c.set.len = "classic"; c.r2 = 1; } return c; }
   // ready-made ways to play. Picking one sets every rule below it; changing any rule afterwards makes it "Custom".
   const PRESETS = [
-    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
-    { k: "std", n: "🎲 Standard", d: "40 rounds, then the richest player wins. The usual game.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
-    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
-    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open" } },
-    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1, toBank: 0, bidMode: "open" } },
+    { k: "quick", n: "⚡ Quick", d: "20 rounds, and everyone starts with 2 properties. The short one.", set: { len: "quick", cash: 1500, deal: 2, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
+    { k: "std", n: "🎲 Standard", d: "No round limit: play until one player is left. Bagels and Timrek included. The usual game.", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
+    { k: "r40", n: "⏱️ 40 rounds", d: "40 rounds, then the richest player wins.", set: { len: "std", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
+    { k: "long", n: "🌙 Long", d: "80 rounds for a proper evening.", set: { len: "long", cash: 1500, deal: 0, auction: 1, bagels: 1, timrek: 1, jackpot: 0, go: "bac", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
+    { k: "classic", n: "🎩 Classic", d: "Real board game rules: no round limit, ₵200 for passing Welcome In!, no bagels or Timrek. Plays until one is left (it can take hours).", set: { len: "classic", cash: 1500, deal: 0, auction: 1, bagels: 0, timrek: 0, jackpot: 0, go: "classic", jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
+    { k: "chaos", n: "🌀 BAC chaos", d: "₵2,000 each, a property each to start, the BAC jar and ₵400 for landing on Welcome In!. Bagels and Timrek everywhere.", set: { len: "std", cash: 2000, deal: 1, auction: 1, bagels: 1, timrek: 1, jackpot: 1, go: "double", jailRent: 1, firstLap: 0, evenBuild: 0, doubles3: 1, toBank: 0, bidMode: "open", aucMort: 1 } },
   ];
   const presetOf = set => (PRESETS.find(p => Object.keys(p.set).every(k => String(p.set[k]) === String(set[k]))) || {}).k || "";
   let form = null;
@@ -75,7 +81,7 @@ const Screens = (() => {
       <div class="presets">${PRESETS.map(p => `<button data-preset="${p.k}" class="${pk === p.k ? "on" : ""}">${p.n}</button>`).join("")}<span class="pcust ${pk ? "" : "on"}">✏️ Custom</span></div>
       <p class="small muted" style="margin:4px 0 6px">${pp ? esc(pp.d) : "Your own mix of the rules below."}</p>
       <div class="ghead">The game</div>
-      <div class="opt"><label>Game length<small>${{ quick: "20 rounds, then the richest player wins. The short one.", std: "40 rounds, then the richest player wins. The usual game.", long: "80 rounds, then the richest player wins. A proper evening.", classic: "Until everyone else is bankrupt, like the real board game. Can take hours." }[set.len]}</small></label>${seg("len", [["quick", "20"], ["std", "40"], ["long", "80"], ["classic", "∞"]])}</div>
+      <div class="opt"><label>Game length<small>${{ quick: "20 rounds, then the richest player wins. The short one.", std: "40 rounds, then the richest player wins.", long: "80 rounds, then the richest player wins. A proper evening.", classic: "No round limit: until everyone else is bankrupt, like the real board game. Can take hours." }[set.len]}</small></label>${seg("len", [["quick", "20"], ["std", "40"], ["long", "80"], ["classic", "∞"]])}</div>
       <div class="opt"><label>Welcome In! pays<small>${{ bac: "₵100 for passing it, ₵200 for landing right on it.", classic: "₵200 every time you pass or land on it, like the board game.", double: "₵200 for passing it, ₵400 for landing right on it." }[set.go] || ""}</small></label>${seg("go", [["bac", "100 / 200"], ["classic", "200"], ["double", "200 / 400"]])}</div>
       <div class="opt"><label>Starting commitment</label>${seg("cash", [[1000, "₵1,000"], [1500, "₵1,500"], [2000, "₵2,000"], [2500, "₵2,500"]])}</div>
       <div class="opt"><label>Quick start<small>Deal everyone some random properties at the start</small></label>${seg("deal", [[0, "Off"], [1, "1"], [2, "2"], [3, "3"]])}</div>
@@ -86,6 +92,7 @@ const Screens = (() => {
       ${chk("bagels", "Bagels 🥯", "Golden bagels turn up on the board. So do Timrek’s counterfeit ones, and the odd winter bagel…")}
       <div class="ghead">House rules</div>
       <div class="opt"><label>Auctions<small>${!set.auction ? "If someone doesn’t buy a property, it just stays unsold." : set.bidMode === "sealed" ? "If someone doesn’t buy a property, everyone bids on it once, in secret. The highest bid wins." : "If someone doesn’t buy a property, the bidding goes around the table: raise or drop out. The last bidder standing wins."}</small></label><span class="seg">${[["open", "Open"], ["sealed", "Sealed bids"], ["off", "Off"]].map(([v, n]) => `<button data-f="aucmode" data-v="${v}" class="${(!set.auction ? "off" : set.bidMode === "sealed" ? "sealed" : "open") === v ? "on" : ""}">${n}</button>`).join("")}</span></div>
+      ${set.auction ? chk("aucMort", "Mortgage for auctions", "On your turn to bid, you can sell upgrades and mortgage properties to raise the money first. Off: bid only with the cash you have") : ""}
       ${chk("jackpot", "BAC jar", "Taxes, card fines and WAC bail go into a jar in the middle. Land on Back And Committed to take it all")}
       ${chk("jailRent", "Collect rent in WAC", "Players stuck in We Are Committed still collect rent. Off: their properties pay nothing until they’re out")}
       ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
@@ -94,11 +101,11 @@ const Screens = (() => {
       ${chk("toBank", "Bankruptcy goes to the bank", "When someone goes bankrupt, their properties go back on the market for anyone to buy instead of to whoever they owed (who still gets their cash)")}
       ${changed ? '<div class="row end" style="margin-top:6px"><button class="sm ghost" data-m="rulesdef">↩ Back to the normal house rules</button></div>' : ""}`;
   }
-  const HOUSE = ["auction", "jackpot", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "timrek", "bagels"];
+  const HOUSE = ["auction", "jackpot", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "timrek", "bagels", "aucMort"];
   function tokHTML(sel, taken) { return `<div class="tokgrid">${CAL.map((c, i) => `<button data-tok="${i}" class="${i === sel ? "on" : ""}" ${taken && taken.includes(i) ? "disabled" : ""} title="${esc(c[0])}">${av(i, "md")}<span>${esc(short(c[0]))}</span></button>`).join("")}</div>`; }
   function solo() {
     show("solo");
-    form = J(LS.get("bacopoly-solo-cfg"), null) || JSON.parse(JSON.stringify(DEF));
+    form = upgradeCfg(J(LS.get("bacopoly-solo-cfg"), null)) || JSON.parse(JSON.stringify(DEF));
     form.set = Object.assign({}, DEF.set, form.set || {});
     drawSolo();
   }
@@ -162,7 +169,7 @@ const Screens = (() => {
         <p class="small muted">Games keep going while you’re away: when your time for a move runs out, the game makes a safe move for you. You can close the page and come back.</p><button class="ghost sm" data-m="logout">Log out on this device</button></div></div></div>`;
   }
   function createForm() {
-    form = J(LS.get("bacopoly-online-cfg"), null) || { bots: [], set: Object.assign({}, DEF.set) };
+    form = upgradeCfg(J(LS.get("bacopoly-online-cfg"), null)) || { bots: [], set: Object.assign({}, DEF.set) };
     form.set = Object.assign({}, DEF.set, form.set || {}); form.bots = form.bots || [];
     drawCreate();
   }
@@ -246,13 +253,14 @@ const Screens = (() => {
       <h3>Cards</h3><p><b>RNGdle</b> 🎲 is pure luck: jump around the board, collect, pay, skip a turn, even summon Timrek. <b>Call Milestones</b> 📅 are big moments from the call: some pay you, some cost you, some move you. Callers you know show up on the cards. A <b>BAC Invite</b> card gets you out of We Are Committed for free: keep it, or trade it.</p>
       <h3>Call Dropped! and We Are Committed</h3><p>Land on <b>Call Dropped!</b>, draw the wrong card, or roll doubles three times in a row, and you wake up in <b>We Are Committed</b> (WAC, the old group: nobody wants to be there). To get out, roll doubles, pay ₵50, or use a BAC Invite. After 3 tries you pay ₵50 and go. Just visiting? Nothing happens.</p>
       <h3>Back And Committed</h3><p>The corner where the call lives. Nothing happens here… unless the <b>BAC jar</b> house rule is on: then every tax, card fine and WAC bail goes into a jar, and whoever lands here takes it all.</p>
-      <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to <b>auction</b>. Starting with you, the bidding goes around the table: on your turn, raise the highest bid (by at least ₵10) or drop out. When everyone else has dropped out, the last bidder buys it for their bid. Prefer it the old way? Pick <b>Sealed bids</b> in the house rules: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
+      <h3>Auctions</h3><p>Don’t want a property you landed on? It goes to <b>auction</b>. Starting with you, the bidding goes around the table: on your turn, raise the highest bid (by at least ₵10) or drop out. When everyone else has dropped out, the last bidder buys it for their bid. Short on cash? On your turn to bid you can sell upgrades or mortgage properties first (🏦 in the auction window) to raise the money. Prefer it the old way? Pick <b>Sealed bids</b> in the house rules: everyone bids once, in secret, and the highest bid wins (a tie goes to whoever bid first).</p>
       <h3>Money trouble</h3><p>Can’t pay? A window opens where you choose what to give up: sell upgrades (half price back) or mortgage properties (half their price; mortgaged properties don’t charge rent). Paying off a mortgage costs 10% extra. (On the quick pace there’s also a 🏦 Raise it for me button.) You only go bankrupt if even selling everything wouldn’t cover it: then you’re out, and whoever you owed gets everything (unless the <b>Bankruptcy goes to the bank</b> house rule is on). Had enough? 🏳️ Give up, and a bot plays your seat for the rest of the game.</p>
       <h3>Trades</h3><p>Trade properties, commitment and BAC Invite cards with anyone, any time. Swapping to finish your sets is how games are won. (A set with upgrades on it can’t be traded until you sell them.)</p>
       <h3>Timrek the Terrible ${TIMF}</h3><p><img class="helptim" src="img/timrek.png" alt="Timrek the Terrible">Every so often Timrek takes the host chair on someone’s property. While he sits there, it earns its owner nothing. Land on him and you choose: <b>fight</b> (roll one die; beat his number and you win a reward and he leaves) or <b>agree to his terms</b> (pay ₵50 and move on). Lose the fight and you pay ₵100. He gets tougher every time he’s beaten, and if nobody beats him he gets bored and leaves after a few rounds. Tip: if he’s sitting on a rival’s best property, maybe leave him there.</p>
       <h3>Bagels 🥯</h3><p>Golden bagels turn up on the board now and then: land on one for ₵100. Red ones are usually Timrek’s counterfeits (−₵75)… but a few are blessed (+₵250). Watch out for the winter bagel ❄️: it freezes you for a turn.</p>
       <h3>House rules</h3><p>Set them up before a game (they show in the lobby and in the game’s ☰ menu):</p><ul>
         <li><b>Auctions</b> (open): unbought properties are auctioned, with the bidding going around the table. <b>Sealed bids</b>: everyone bids once, in secret. Off: they stay unsold.</li>
+        <li><b>Mortgage for auctions</b> (on): on your turn to bid you can sell upgrades and mortgage to raise money. Off: bid only with the cash you have.</li>
         <li><b>BAC jar</b> (off): taxes, card fines and bail pile up on Back And Committed.</li>
         <li><b>Welcome In! pays</b>: ₵100 for passing and ₵200 for landing (BACopoly), ₵200 either way (classic), or ₵200 / ₵400 (house rule).</li>
         <li><b>Collect rent in WAC</b> (on): turn it off and players stuck in WAC collect nothing.</li>
@@ -261,8 +269,8 @@ const Screens = (() => {
         <li><b>Three doubles = WAC</b> (on): off, and doubles just keep coming.</li>
         <li><b>Bankruptcy goes to the bank</b> (off): a bankrupt player’s properties go back on the market for anyone to buy, instead of to whoever they owed. (They still get the cash.)</li>
         <li><b>Quick start</b>: everyone is dealt 1 to 3 random properties at the start.</li>
-        <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: 20, 40 or 80 rounds, or until one is left.</li>
-        <li><b>Ways to play</b>: Quick, Standard, Long, Classic (the real board game rules, no round limit) and BAC chaos set all of these at once.</li>
+        <li><b>Starting commitment</b>: ₵1,000 to ₵2,500. <b>Game length</b>: until one is left (the normal game, no round limit), or 20, 40 or 80 rounds.</li>
+        <li><b>Ways to play</b>: Quick, Standard (no round limit), 40 rounds, Long, Classic (the real board game rules) and BAC chaos set all of these at once.</li>
       <h3>The colors</h3><p>As a game goes on, the colors move through the same four gradients as Keep the Call Alive’s call days: Day 0, Day 100, Day 200, and Day 300 for the final stretch.</p>
       <h3>Online</h3><p>Every move has a timer. If it runs out, the game makes a safe move for you, and after two timeouts in a row a bot plays your seat until you tap 👋 I’m back. In a public game you have a minute: after that, anyone watching can take your seat (and if they do, it counts as a loss for you). Games count for the leaderboards once at least 2 people play and the game reaches round 8. Everyone’s rating starts at 1000 and shows on the leaderboard after 3 ranked games. A rating only drains after a long break: a month without a ranked game while lots of other games are played.</p>
       <h3>Levels, coins and the shop 🎖️</h3><p>Logged in, every game you finish earns XP: more for longer games, a win, 2nd place and other people at the table. Solo games against bots give 60% (up to 8 a day), and a game you skip to the end of gives almost nothing. Coins come from XP, every new level and achievements: spend them in the 🛍️ Shop (🎖️ in the menu) on dice skins, a ring around your piece and a title. Other players see them in online games.</p>
@@ -327,6 +335,7 @@ const Screens = (() => {
     const m = b.dataset.m; Sfx.play("click");
     if (m === "who") { if (window.BACSocial) BACSocial.profile(b.dataset.id); return; }
     if (m === "friends") { if (window.BACSocial) BACSocial.open(home && home.freq ? "req" : "friends"); return; }
+    if (m === "stamps") { if (window.BACStamps) BACStamps.open("poly"); return; }
     if (m === "suggest") { PolySocial.suggest(); return; }
     if (m === "admin") { PolySocial.admin(); return; }
     if (m === "menu") { menu(); return; }
