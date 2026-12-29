@@ -578,7 +578,25 @@ const BACStamps = (() => {
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastAsk > 60000) check(false); });
     addEventListener("storage", e => { if (e.key === "bac-token") check(true); });
     addEventListener("bac-login", () => check(true));
+    playTime();
   }
+  // ⏱ while a game is open, on screen and being played, tell the server every 2 minutes (admins see how long everyone plays, in the hub).
+  // Going off screen sends one last ping, and coming back sends a "fresh" one, so time away doesn't count.
+  function playTime() {
+    if (!opts.game || opts.game === "hub") return;
+    const ping = fresh => {   // keepalive: the last one still gets there when the tab is closing
+      const t = token(); if (!t) return;
+      try { fetch(API + "/presence", { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ game: opts.game, fresh: fresh ? 1 : 0 }) }).catch(() => {}); } catch (e) {}
+    };
+    // away from the keyboard with the game still open: after 10 minutes with no tap, key or scroll it stops counting (like Keep the Call Alive's own play time)
+    let lastIn = Date.now();
+    ["pointerdown", "keydown", "touchstart", "wheel"].forEach(k => addEventListener(k, () => { lastIn = Date.now(); }, { passive: true, capture: true }));
+    setTimeout(() => ping(true), 4000);
+    setInterval(() => { if (!document.hidden && Date.now() - lastIn < 10 * 60e3) ping(false); }, 120e3);
+    document.addEventListener("visibilitychange", () => ping(!document.hidden));
+    addEventListener("pagehide", () => { if (!document.hidden) ping(false); });
+  }
+
   return { init, open, close, isOpen, check, bagel, found, cross, xOn, claim, news, live, ticker, icon, on: (k, f) => { (subs[k] = subs[k] || []).push(f); }, count, stampSVG: (id, mode) => { ensureDefs(); return stampSVG(D.BY_ID[id], mode || "got"); }, today, refresh: refreshButtons, isAdmin,
     rarity, rarTag, rarPct, rarTxt, rarSay };
 })();

@@ -117,6 +117,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS playtime (user_id TEXT NOT NULL, game TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, sessions INTEGER NOT NULL DEFAULT 0, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, game))"),
       ...POLY_SCHEMA.map(q => env.DB.prepare(q)),
       ...LIFE_SCHEMA.map(q => env.DB.prepare(q)),
       ...MON_SCHEMA.map(q => env.DB.prepare(q)),
@@ -186,6 +187,45 @@ async function adminPlayers(req, env, user, url) {      // when each player last
   }
   const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot, json_extract(s.data, '$.cv') AS cv FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
   return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, cv: Number(r.cv) || 0, banned: !!r.banned })) });
+}
+/* ---------- ⏱ play time: every BAC game pings about every 2 minutes while it's open and on screen ----------
+   The time between two pings counts if it's under PLAY_GAP (so a hidden or closed tab stops counting); "fresh" means
+   the game just came back on screen, so the gap before it doesn't count. Two tabs open at once still only count once. */
+const PLAY_GAMES = ["ktca", "poly", "life", "mon"], PLAY_GAP = 5 * 60000;
+async function presence(req, env, user) {
+  let b = {}; try { b = await req.json(); } catch { /* empty body */ }
+  const game = PLAY_GAMES.includes(b.game) ? b.game : null; if (!game) return fail(req, env, 400, "Unknown game.");
+  const now = Date.now();
+  await env.DB.prepare(`INSERT INTO playtime (user_id, game, ms, last, sessions, first) VALUES (?1, ?2, 0, ?3, 1, ?3)
+    ON CONFLICT(user_id, game) DO UPDATE SET
+      ms = ms + CASE WHEN ?4 = 0 AND ?3 - last BETWEEN 1 AND ${PLAY_GAP} THEN ?3 - last ELSE 0 END,
+      sessions = sessions + CASE WHEN ?3 - last > ${PLAY_GAP} THEN 1 ELSE 0 END,
+      last = MAX(last, ?3)`).bind(user.id, game, now, b.fresh ? 1 : 0).run();
+  return json(req, env, { ok: true });
+}
+/* Admins (the hub's 🛠 Activity window): when everyone last played each game, and for how long.
+   Keep the Call Alive and BACemon also keep their own play time in the save, so those go back to day one;
+   BACopoly and BACLife only count from when the pings started. */
+async function adminActivity(req, env, user, url) {
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  const q = async sql => { try { return (await env.DB.prepare(sql).all()).results; } catch { return []; } };
+  const [users, play, ktca, monSeen, monStats, lifeSeen, lifeStats, polySeen, polyStats, first] = await Promise.all([
+    q("SELECT id, name, discord_name, avatar, banned, created FROM users"),
+    q("SELECT user_id, game, ms, last, sessions FROM playtime"),
+    q("SELECT user_id, updated, play FROM saves"),
+    q("SELECT user_id, at FROM mon_seen"), q("SELECT user_id, play_ms, updated FROM mon_stats"),
+    q("SELECT user_id, at FROM life_seen"), q("SELECT user_id, updated FROM life_stats"),
+    q("SELECT user_id, at FROM poly_seen"), q("SELECT user_id, updated FROM poly_stats"),
+    q("SELECT MIN(first) AS t FROM playtime WHERE first > 0"),
+  ]);
+  const P = {}, g = (id, k) => { const u = P[id] || (P[id] = {}); return u[k] || (u[k] = { last: 0, ms: 0, n: 0 }); };
+  const seen = (rows, k, col) => { for (const r of rows) { const o = g(r.user_id, k); o.last = Math.max(o.last, r[col] || 0); } };
+  for (const r of play) { const o = g(r.user_id, r.game); o.last = Math.max(o.last, r.last || 0); o.ms = Math.max(o.ms, r.ms || 0); o.n = r.sessions || 0; }
+  for (const r of ktca) { const o = g(r.user_id, "ktca"); o.last = Math.max(o.last, r.updated || 0); o.ms = Math.max(o.ms, Math.round((r.play || 0) * 1000)); }
+  for (const r of monStats) { const o = g(r.user_id, "mon"); o.last = Math.max(o.last, r.updated || 0); o.ms = Math.max(o.ms, r.play_ms || 0); }
+  seen(monSeen, "mon", "at"); seen(lifeSeen, "life", "at"); seen(lifeStats, "life", "updated"); seen(polySeen, "poly", "at"); seen(polyStats, "poly", "updated");
+  const players = users.filter(u => P[u.id]).map(u => ({ id: u.id, name: u.name, discord: u.discord_name || null, avatar: avUrl(url.origin, u.id, u.avatar), banned: !!u.banned, joined: u.created || 0, g: P[u.id] }));
+  return json(req, env, { now: Date.now(), since: (first[0] && first[0].t) || 0, players });
 }
 async function adminHide(req, env, user) {      // hide (or unhide) a suggestion from the admin list. The player is told nothing.
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
@@ -1578,6 +1618,8 @@ export default {
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user, url);
+      if (path === "/admin/activity" && m === "GET") return adminActivity(req, env, user, url);
+      if (path === "/presence" && m === "POST") return presence(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);
       if (path === "/challenges/new" && m === "POST") return chNew(req, env, user);
       if (path === "/challenges/respond" && m === "POST") return chRespond(req, env, user);

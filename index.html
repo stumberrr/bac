@@ -71,7 +71,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 .frb i{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff5d73;color:#fff;font-style:normal;font-size:11px;line-height:18px;text-align:center}
 </style>
 <link rel="stylesheet" href="shared/social.css"><link rel="stylesheet" href="shared/stamps.css"><link rel="stylesheet" href="shared/scroll.css"></head><body><div class="wrap">
-<header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span><button class="frb" id="frb" hidden aria-label="Friends">👥 Friends<i id="frn" hidden></i></button><button class="frb" id="stb" aria-label="Stamp Book">📮 Stamps <span class="bs-count" data-bs-count></span><i class="dot" data-bs-dot hidden></i></button></header>
+<header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span><button class="frb" id="frb" hidden aria-label="Friends">👥 Friends<i id="frn" hidden></i></button><button class="frb" id="adm" hidden aria-label="Player activity (admins)">🛠 Activity</button><button class="frb" id="stb" aria-label="Stamp Book">📮 Stamps <span class="bs-count" data-bs-count></span><i class="dot" data-bs-dot hidden></i></button></header>
 <div class="strip"><div id="news" hidden></div><button class="bgl" id="bgl" title="The daily golden bagel hunt">🥯 <span id="bgn">Golden bagel hunt</span></button></div>
 <div class="games">
  <a class="game" href="call.html" id="g1"><span class="tag upd" id="t1" hidden>Updated</span><div class="art a1"><span class="pt"><img src="img/callers/mortimer.png" alt=""></span><span class="big">Keep the Call Alive</span></div>
@@ -119,6 +119,13 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
     BACStamps.ticker(document.getElementById("news"));
     var bg = function (st) { var n = st && st.bagels && st.today === BACStamps.today() ? st.bagels.today.length : 0; document.getElementById("bgn").innerHTML = tok ? "<b>" + n + " / 4</b> golden bagels today" : "Golden bagel hunt"; };
     BACStamps.on("state", bg); bg(JSON.parse(get("bac-stamps") || "null"));
+    // 🛠 admins only: when everyone last played each game, and for how long (shared/activity.js, loaded the first time it's opened)
+    var adm = document.getElementById("adm"), showAdm = function (st) { adm.hidden = !(tok && st && st.admin); };
+    BACStamps.on("state", showAdm); showAdm(JSON.parse(get("bac-stamps") || "null"));
+    adm.onclick = function () {
+      if (window.BACActivity) return BACActivity.open();
+      var sc = document.createElement("script"); sc.src = "shared/activity.js?v=1"; sc.onload = function () { BACActivity.open(); }; document.body.appendChild(sc);
+    };
   } else document.getElementById("stb").hidden = document.querySelector(".strip").hidden = true;
   if (!tok) return;
   var h = { Authorization: "Bearer " + tok };
