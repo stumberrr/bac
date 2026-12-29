@@ -5,6 +5,7 @@ const MON_CHANGELOG = [
   "📮 More stamps for BACemon (and 22 new ones across the BAC games), plus a 🏆 stamp leaderboard in the Stamp Book.",
   "🥯 A Bagel Day and 📞 100 achievements in Keep the Call Alive each add a sticker to your Trainer Card. Your first badge here also brings a buddy to Keep the Call Alive.",
   "Don’t want a sticker? Turn it off in the Stamp Book’s 🎁 Unlocks page.",
+  "📜 Windows with more in them now show a scrollbar.",
   "None of this changes your adventure or your completion %."
  ]},
  {n:3, v:"1.1", date:"Dec 2026", title:"Stamps and golden bagels", items:[

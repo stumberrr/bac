@@ -188,10 +188,17 @@ const BACStamps = (() => {
   function build() {
     if (root) return; ensureDefs();
     root = document.createElement("div"); root.className = "bs"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "BAC Stamp Book");
-    root.innerHTML = '<div class="bs-book"><div class="bs-head"><div class="bs-title"><span class="bs-logo">' + icon("stamp", "#d9ffff", 22) + '</span><b>BAC Stamp Book</b></div><div class="bs-prog" id="bs-prog"></div><button class="bs-b bs-snd" aria-label="Sound"></button><button class="bs-b bs-x" aria-label="Close">✕</button></div><div class="bs-tabs" id="bs-tabs"></div><div class="bs-page" id="bs-page"></div><div class="bs-detail" id="bs-detail" hidden></div></div>';
+    root.innerHTML = '<div class="bs-book"><div class="bs-head"><div class="bs-title"><span class="bs-logo">' + icon("stamp", "#d9ffff", 22) + '</span><b>BAC Stamp Book</b></div><div class="bs-prog" id="bs-prog"></div><button class="bs-b bs-snd" aria-label="Sound"></button><button class="bs-b bs-x" aria-label="Close">✕</button></div><div class="bs-tabw"><button class="bs-tarr l" aria-label="More tabs to the left" hidden>‹</button><div class="bs-tabs" id="bs-tabs"></div><button class="bs-tarr r" aria-label="More tabs to the right" hidden>›</button></div><div class="bs-pagew"><div class="bs-page" id="bs-page"></div><button class="bs-more" hidden>▼ More</button></div><div class="bs-detail" id="bs-detail" hidden></div></div>';
     document.body.appendChild(root);
     root.addEventListener("click", onClick);
     root.addEventListener("change", e => { const x = e.target.closest("[data-x]"); if (x) xSet(x.dataset.x, x.checked); });
+    // finding the rest: the tab row scrolls sideways (‹ › and a scrollbar), the page scrolls down (a scrollbar and "▼ More")
+    const tabs = root.querySelector("#bs-tabs"), pg = root.querySelector("#bs-page");
+    tabs.addEventListener("scroll", hints, { passive: true }); pg.addEventListener("scroll", hints, { passive: true }); addEventListener("resize", hints);
+    tabs.addEventListener("wheel", e => { if (tabs.scrollWidth > tabs.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tabs.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    root.querySelectorAll(".bs-tarr").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); tabs.scrollBy({ left: (b.classList.contains("l") ? -1 : 1) * Math.max(120, tabs.clientWidth * 0.6), behavior: reduced() ? "auto" : "smooth" }); }));
+    root.querySelector(".bs-more").addEventListener("click", e => { e.stopPropagation(); pg.scrollBy({ top: pg.clientHeight * 0.8, behavior: reduced() ? "auto" : "smooth" }); });
+    if (window.BACScroll) { BACScroll.attach(tabs, { axis: "x", color: "#60ffec", track: "#ffffff26" }); BACScroll.attach(pg, { color: "#3533cd", track: "#5b4a2a26" }); }
     addEventListener("keydown", e => { if (!isOpen()) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (detail) closeDetail(); else close(); } }, true);
   }
   function open(p) {
@@ -202,6 +209,22 @@ const BACStamps = (() => {
     if (opts.lock) try { opts.lock(true); } catch (e) {}
     draw(true);
     if (token()) { check(true).then(() => { if (isOpen()) draw(false); }); if (!have().bac_hello) claim("bac_hello"); }
+  }
+  // the ‹ › arrows on the tab row and the "▼ More" button on the page show only when there's more that way
+  function hints() {
+    if (!root) return;
+    const tabs = root.querySelector("#bs-tabs"), pg = root.querySelector("#bs-page"), more = root.querySelector(".bs-more"), mx = tabs.scrollWidth - tabs.clientWidth;
+    root.querySelector(".bs-tarr.l").hidden = !(mx > 2 && tabs.scrollLeft > 4);
+    root.querySelector(".bs-tarr.r").hidden = !(mx > 2 && tabs.scrollLeft < mx - 4);
+    const left = pg.scrollHeight - pg.clientHeight - pg.scrollTop;
+    more.hidden = !(left > 40);
+    more.textContent = PAGE[page] ? "▼ More stamps" : "▼ More";
+    if (window.BACScroll) BACScroll.refresh();
+  }
+  function tabIntoView() {   // the open tab is never hidden off the edge
+    const tabs = root.querySelector("#bs-tabs"), on = tabs.querySelector("button.on"); if (!on) return;
+    const a = on.offsetLeft - 34, b = on.offsetLeft + on.offsetWidth + 34;
+    if (a < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, a); else if (b > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = b - tabs.clientWidth;
   }
   function close() {
     if (!root) return; root.classList.remove("on"); closeDetail(); document.documentElement.classList.remove("bs-lock");
@@ -237,7 +260,8 @@ const BACStamps = (() => {
     const cov = coverOf(), bk = root.querySelector(".bs-book"); bk.classList.toggle("cov-gold", cov === "gold"); bk.classList.toggle("cov-holo", cov === "holo");
     const paper = (PAGE[page] || { paper: "#f7efd9" }).paper; pg.style.setProperty("--paper", paper); root.querySelector(".bs-book").style.setProperty("--paper-tab", paper);
     if (flip && !reduced()) { pg.classList.remove("flip"); void pg.offsetWidth; pg.classList.add("flip"); }
-    if (flip) pg.scrollTop = 0;
+    if (flip) { pg.scrollTop = 0; tabIntoView(); }
+    requestAnimationFrame(hints);
     // stamps you've now seen lose their NEW ribbon next time
     if (PAGE[page]) { let ch = 0; D.LIST.forEach(s => { if (s.g === page && h[s.id] && !seen.has(s.id)) { seen.add(s.id); ch = 1; } }); if (ch) saveSeen(); }
   }
@@ -391,6 +415,7 @@ const BACStamps = (() => {
       ${crs.length && !hide ? crs.map(cr => `<div class="bs-cross">${cr.e || "🎁"} <b>${got ? "Unlocked" : "Unlocks"}: ${esc(cr.n)}</b><br><small>${esc(cr.d)}</small></div>`).join("") : ""}
       <small class="bs-tap">Tap anywhere to close</small></div>`;
     box.hidden = false; box.classList.remove("in"); void box.offsetWidth; box.classList.add("in");
+    if (window.BACScroll) { BACScroll.attach(box.querySelector(".bs-dcard"), { color: "#3533cd", track: "#5b4a2a26" }); setTimeout(BACScroll.refresh, 340); }
   }
   function closeDetail() { detail = null; if (root) { const b = root.querySelector("#bs-detail"); b.hidden = true; b.innerHTML = ""; } }
 

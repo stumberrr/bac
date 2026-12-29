@@ -10,7 +10,8 @@ const CHANGELOG = [
   "🐾 Call Buddy: earn a Gym badge in BACemon and a BACemon hangs out next to your call. Tap it to meet another one.",
   "✨ Have a Bagel Day seven days in a row and your Hey, look! button turns gold.",
   "🎁 A new Unlocks page in the Stamp Book shows everything stamps unlock in each BAC game, with switches to turn things off.",
-  "🧭 Each page shows the stamp you’re closest to, a finished page gets a postmark, and the book itself gets fancier as it fills up.",
+  "🧭 Each page shows the stamp you’re closest to, a finished page gets a postmark, and the book itself gets fancier as it fills up. ‹ › arrows show there are more tabs, and ▼ More stamps shows there’s more below.",
+  "📜 New scrollbars everywhere: they’re always visible (phones too), so you can tell when a window has more in it. Drag them, too.",
   "Stamps are still just for fun: they don’t change your income or anything else in the game."
  ]},
  {n:65, v:"1.62", date:"Dec 28, 2026", title:"Stamps, bagels and visitors", items:[

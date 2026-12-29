@@ -12,13 +12,15 @@ html.bs-lock,html.bs-lock body{overflow:hidden}
 .bs-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3ddc97,#ffc857,#ff70a6);transition:width .6s}
 .bs-b{flex:none;width:36px;height:36px;border:0;border-radius:10px;background:#ffffff1a;color:#fff;font-size:17px;cursor:pointer}
 .bs-b:hover{background:#ffffff33}
-.bs-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-top:2px}
+.bs-tabw{position:relative;flex:none}
+.bs-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:2px 0 9px}
 .bs-tabs::-webkit-scrollbar{display:none}
 .bs-tabs button{position:relative;flex:none;border:0;border-radius:12px 12px 4px 4px;padding:8px 11px 7px;background:#ffffff14;color:#d9ffffcc;font:inherit;font-weight:800;font-size:13px;cursor:pointer;border-bottom:3px solid transparent}
 .bs-tabs button small{opacity:.7;font-size:11px}
 .bs-tabs button.on{background:var(--paper-tab,#f7efd9);color:#2b261d;border-bottom-color:var(--tc)}
 .bs-tabs button i{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#ff5d73;box-shadow:0 0 0 2px #2b29b8}
-.bs-page{position:relative;flex:1;overflow:auto;border-radius:12px;padding:14px 14px 22px;background:radial-gradient(circle at 15% 0%,#ffffff9c,transparent 45%),repeating-linear-gradient(135deg,transparent 0 13px,#5b4a2a08 13px 14px),repeating-linear-gradient(45deg,transparent 0 13px,#5b4a2a06 13px 14px),var(--paper,#f7efd9);box-shadow:inset 0 0 0 1px #5b4a2a22,inset 0 0 28px #5b4a2a22;transform-origin:left center}
+.bs-pagew{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.bs-page{position:relative;flex:1;min-height:0;overflow:auto;border-radius:12px;padding:14px 14px 22px;background:radial-gradient(circle at 15% 0%,#ffffff9c,transparent 45%),repeating-linear-gradient(135deg,transparent 0 13px,#5b4a2a08 13px 14px),repeating-linear-gradient(45deg,transparent 0 13px,#5b4a2a06 13px 14px),var(--paper,#f7efd9);box-shadow:inset 0 0 0 1px #5b4a2a22,inset 0 0 28px #5b4a2a22;transform-origin:left center}
 .bs-page.flip{animation:bs-flip .42s cubic-bezier(.3,.8,.3,1)}
 .bs-ph{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
 .bs-ph>div{flex:1}
@@ -137,6 +139,15 @@ html.bs-lock,html.bs-lock body{overflow:hidden}
 @keyframes bs-twinkle{0%,100%{opacity:0}50%{opacity:.9}}
 @keyframes bs-popin{0%{transform:scale(.2)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
 @keyframes bs-marq{to{transform:translateX(-50%)}}
+/* ---------- finding the rest: ‹ › on the tab row, "▼ More" on the page (and custom scrollbars from shared/scroll.js) ---------- */
+.bs-tarr{position:absolute;top:calc(50% - 4px);transform:translateY(-50%);z-index:2;width:30px;height:30px;border:0;border-radius:50%;background:#000000b3;color:#fff;font:900 20px/1 Nunito,system-ui,sans-serif;cursor:pointer;box-shadow:0 0 0 2px #ffffff40,0 3px 10px #0008;display:flex;align-items:center;justify-content:center;padding:0 0 2px}
+.bs-tarr.l{left:-6px}.bs-tarr.r{right:-6px}.bs-tarr[hidden]{display:none}
+.bs-tarr:hover{background:#000000e0}
+.bs-tarr.r:not([hidden]){animation:bs-nudge 1.6s ease-in-out 3}
+@keyframes bs-nudge{0%,100%{transform:translateY(-50%)}50%{transform:translate(3px,-50%)}}
+.bs-more{position:absolute;left:50%;bottom:10px;z-index:1;transform:translateX(-50%);border:0;border-radius:20px;padding:7px 14px;background:#2b261de6;color:#fff;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px #0005;animation:bs-bob 1.8s ease-in-out 4}
+.bs-more[hidden]{display:none}
+@keyframes bs-bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,3px)}}
 /* ---------- follow-up: the closest stamp, COMPLETE postmarks, covers, 🎁 Unlocks, 🏆 leaderboard, 🛠 admin news ---------- */
 .bs-next{position:relative;display:flex;align-items:center;gap:6px;width:100%;margin:-2px 0 12px;padding:8px 11px 11px;border:2px dashed #b9ad92;border-radius:12px;background:#fff8;font:inherit;font-size:13px;color:#4a4232;text-align:left;cursor:pointer;overflow:hidden}
 .bs-next b{color:#2b261d}.bs-next span{margin-left:auto;font-weight:800;color:#6d6454;white-space:nowrap}

@@ -7,7 +7,8 @@
    ========================================================================== */
 const LIFE_CHANGELOG = [
  {n:4, v:"1.2.1", date:"Dec 28, 2026", title:"More stamps", items:[
-  "📮 The Stamp Book has 22 new stamps (two of them for BACLife), a 🏆 stamp leaderboard, and an 🎁 Unlocks page where you can turn the headset off."
+  "📮 The Stamp Book has 22 new stamps (two of them for BACLife), a 🏆 stamp leaderboard, and an 🎁 Unlocks page where you can turn the headset off.",
+  "📜 New scrollbars: always visible (phones too), so you can tell when there’s more to scroll."
  ]},
  {n:3, v:"1.2", date:"Dec 28, 2026", title:"Stamps and golden bagels", items:[
   "📮 The BAC Stamp Book: one stamp collection for every BAC game. It’s in the menu.",

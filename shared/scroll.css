@@ -1,0 +1,26 @@
+/* ==========================================================================
+   shared/scroll.css  |  BAC custom scrollbars (every BAC page)
+   shared/scroll.js draws always-visible bars on the boxes that scroll (they show on phones too).
+   Anything else that scrolls (like the page itself) gets the same colors from the browser's own scrollbar.
+   ========================================================================== */
+:root{--csb-thumb:#6a68e8;--csb-track:#8a88b02e}
+@supports (scrollbar-color:auto){*{scrollbar-width:thin;scrollbar-color:var(--csb-thumb) transparent}}
+@supports not (scrollbar-color:auto){
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--csb-thumb);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-corner{background:transparent}
+}
+/* a box with a custom bar doesn't show the browser's own as well */
+.csb-host{scrollbar-width:none!important}
+.csb-host::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+.csb-layer{position:fixed;left:0;top:0;width:0;height:0;z-index:2147483000;pointer-events:none}
+.csb{position:fixed;border-radius:6px;background:var(--csb-track);pointer-events:auto;touch-action:none;cursor:pointer;transition:width .12s,height .12s,margin .12s}
+.csb[hidden]{display:none}
+.csb i{position:absolute;left:0;top:0;border-radius:inherit;background:var(--csb-thumb);box-shadow:inset 0 0 0 1px #ffffff38,0 1px 2px #0003;cursor:grab}
+.csb-y{width:6px}.csb-y i{width:100%}
+.csb-x{height:5px}.csb-x i{height:100%}
+.csb-y:hover,.csb-y.on{width:9px;margin-left:-3px}
+.csb-x:hover,.csb-x.on{height:7px;margin-top:-2px}
+.csb.on i{cursor:grabbing;filter:brightness(1.15)}
+@media (pointer:coarse){.csb-y{width:5px}.csb-x{height:4px}}
