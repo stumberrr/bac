@@ -117,3 +117,8 @@ CREATE TABLE IF NOT EXISTS fwagers (game_id INTEGER PRIMARY KEY, creator TEXT NO
 
 -- How long and how recently everyone played each game (the games ping while they're open; admins see it in the hub).
 CREATE TABLE IF NOT EXISTS playtime (user_id TEXT NOT NULL, game TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, sessions INTEGER NOT NULL DEFAULT 0, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, game));
+
+-- Play sessions: one row per sitting (ends after 15 minutes with no pings), with how much of it went to each game.
+CREATE TABLE IF NOT EXISTS play_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, start INTEGER NOT NULL, last INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, ktca INTEGER NOT NULL DEFAULT 0, poly INTEGER NOT NULL DEFAULT 0, life INTEGER NOT NULL DEFAULT 0, mon INTEGER NOT NULL DEFAULT 0, cur TEXT);
+CREATE INDEX IF NOT EXISTS idx_ps_user ON play_sessions (user_id, last);
+CREATE INDEX IF NOT EXISTS idx_ps_last ON play_sessions (last);
