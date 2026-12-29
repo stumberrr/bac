@@ -195,7 +195,7 @@
     S("m_gold3", "mon", "Golden Trio", "Catch three different golden BACemon.", "diamond", GOLD, "sparkle2", f => f.m.golden >= 3, { r: 1 }),
     S("m_pvp", "mon", "Online Battler", "Win an online battle.", "flag", "#24356b", "bolt", f => f.m.pvp >= 1),
     S("m_pvp10", "mon", "Battle Veteran", "Win 10 online battles.", "scallop", "#24356b", "bolt", f => f.m.pvp >= 10),
-    S("m_dex", "mon", "Full BACedex", "Catch all 114 BACemon.", "shield", GOLD, "book", f => f.m.dex >= 114, { r: 1 }),
+    S("m_dex", "mon", "Full BACedex", "Catch all 162 BACemon.", "shield", GOLD, "book", f => f.m.dex >= 162, { r: 1 }),
     S("m_champ", "mon", "Hall of Fame", "Become the BACemon Champion.", "burst", GOLD, "hall", f => !!f.m.champ, { r: 1 }),
     S("m_100", "mon", "100%", "Reach 100% completion in BACemon.", "burst", HOLO, "hundred", f => f.m.pct >= 100, { r: 2 }),
     S("m_bagel", "mon", "Golden Route", "Find the daily golden bagel in BACemon.", "round", "#d9731a", "bagel", f => f.b.g.mon >= 1, { bagel: "mon" }),

@@ -195,7 +195,7 @@
     o = o || {};
     const goldRate = M.has("goldencharm") ? 256 : 512;
     const foe = B.mk(id, lv, { gold: o.gold !== undefined ? o.gold : Math.random() * goldRate < 1 });
-    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg });
+    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch });
   };
   S.battle = async function (tr, npc) {
     if (tr.cls === "rival") M.vo && M.vo("heylook", { chance: 0.6, cool: 300 });
@@ -208,7 +208,8 @@
     if (!G.party.some(m => m.hp > 0)) return "lose";
     M.music && M.music(o.music);
     await transition(o.kind === "trainer");
-    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun });
+    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun, canCatch: o.canCatch });
+    if (o.boost) for (const k in o.boost) if (k in st.sides[1].v.stg) st.sides[1].v.stg[k] = o.boost[k];   // a Host BACemon starts with its stats raised
     V = view(); V.bg = o.bg || bgFor();
     const prevScene = M.scene; M.scene = M.battleScene;
     G.stats.battles++;
@@ -265,7 +266,8 @@
       M.seen(foe.id); M.cry && M.cry(foe.id);
       if (foe.gold) { M.sfx && M.sfx("shiny"); M.vo && M.vo("lookwhat"); for (let i = 0; i < 12; i++) V.parts.push({ k: "spark", x0: EN.x + 32, y0: EN.y + 36, a: i / 12 * Math.PI * 2, r: 30, c: "#f8e060", t: 0, life: 40 }); }
       V.ebox = 0; await tween(16, k => { V.ebox = k; });
-      await msg((foe.gold ? "Whoa! A Golden " : o.legendary ? "" : "A wild ") + B.name(foe) + " appeared!" + (foe.gold ? " It's shining!" : ""));
+      await msg((foe.gold ? "Whoa! A Golden " : o.legendary || o.host ? "" : "A wild ") + B.name(foe) + (o.host ? ", the Host of the call, appeared!" : " appeared!") + (foe.gold ? " It's shining!" : ""));
+      if (o.boost) await msg(B.name(foe) + "'s aura is huge! Its stats went up!");
     } else {
       const showBars = tween(12, k => { V.bars = k; });
       await msg(o.trainer.cls === "rival" ? o.trainer.name + " wants to battle!" : (D.CLASSES[o.trainer.cls] || "") + " " + o.trainer.name + " would like to battle!");

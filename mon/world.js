@@ -360,11 +360,13 @@
       if (I.hit("start")) { M.sfx && M.sfx("menu"); runScript(() => M.startMenu()); return; }
       if (I.hit("select") && M.G.reg) { runScript(() => M.useRegistered()); return; }
       if (I.hit("a")) { runScript(interact); return; }
-      const d = ["up", "down", "left", "right"].find(k => I.held(k));
-      if (!d) { P.turnT = 0; return; }
+      const k = ["up", "down", "left", "right"].find(k => I.held(k));
+      if (!k) { P.turnT = 0; return; }
+      // a map with flip set turns the controls upside down (kiqsk's Down Under cave): the key you hold and the way you go are opposite
+      const fl = cur.def.flip, d = fl && (typeof fl !== "function" || fl()) ? OPP[k] : k;
       P.run = I.held("b") && M.has("shoes") && !P.surf;
-      if (d !== P.dir && I.hit(d) && !P.wasMoving) { P.dir = d; P.turnT = 6; return; }
-      if (P.turnT > 0) { P.turnT--; if (I.held(d)) return; }
+      if (d !== P.dir && I.hit(k) && !P.wasMoving) { P.dir = d; P.turnT = 6; return; }
+      if (P.turnT > 0) { P.turnT--; if (I.held(k)) return; }
       tryMove(d);
     },
     draw() { drawWorld(); },

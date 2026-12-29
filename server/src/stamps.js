@@ -340,7 +340,7 @@ export async function stampMonStats(env, uid, prev, now) {
     const p = prev || {};
     if ((p.badges || 0) < 8 && now.badges >= 8) await stampNews(env, uid, "mon", "mon_badges8", "", "mon_badges8:" + uid);
     if (p.champ_ms == null && now.champ != null) await stampNews(env, uid, "mon", "mon_champ", "", "mon_champ:" + uid);
-    if ((p.dex || 0) < 114 && now.dex >= 114) await stampNews(env, uid, "mon", "mon_dex", "", "mon_dex:" + uid);
+    if ((p.dex || 0) < 162 && now.dex >= 162) await stampNews(env, uid, "mon", "mon_dex", "", "mon_dex:" + uid);
     if ((p.pct || 0) < 100 && now.pct >= 100) await stampNews(env, uid, "mon", "mon_pct", "", "mon_pct:" + uid);
     if (!(p.golden > 0) && now.golden > 0) await stampNews(env, uid, "mon", "mon_gold", "", "mon_gold:" + uid);
   } catch (e) {}

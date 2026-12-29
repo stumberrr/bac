@@ -141,7 +141,7 @@
     v: wall("n_tv", "The TV is showing a BAC video. Someone keeps asking \"Is that Ironman?\" It is not."),
     B: wall("n_bedT1", "A bed. It's not made. It's never made."), b: wall("n_bedB1", "A bed. It's not made. It's never made."),
     r: floor("n_rug"), X: floor("n_mat"),
-    G: wall("n_arcade", ["An arcade cabinet: KEEP THE CALL ALIVE!", "The high score is held by MERIT MASTER. Of course it is."]),
+    G: wall("n_arcade", ["An arcade cabinet: KEEP THE CALL ALIVE!", "The top score is just three letters: BAC. Of course it is."]),
     O: wall("n_bacopoly", ["A game of BACopoly is set up on the table.", "Someone has been in jail for three hours. Nobody has the heart to tell them."]),
   };
   function apt(id, name, out, npcs, o) {
@@ -250,7 +250,7 @@
   };
   apt("lobby_house", "Lobby Town", ["lobby", 4, 13], [
     { id: "lh1", x: 5, y: 4, look: LOOK.old, dir: "down", talk: ["Back in my day, we had WAC. We Are Committed.", "It was kind of terrible, honestly. BAC is much better. Nobody yells in BAC."] },
-    { id: "lh2", x: 2, y: 3, look: LOOK.kid2, dir: "left", talk: "I'm SO close to beating Merit Master's high score in Keep the Call Alive. Just one more upgrade..." },
+    { id: "lh2", x: 2, y: 3, look: LOOK.kid2, dir: "left", talk: "I'm SO close to the top score in Keep the Call Alive. Just one more upgrade..." },
   ], {
     legend: {
       A: wall("y_wT"), a: wall("y_wB"), N: wall("y_winT1", "The window looks out at the pond."), n: wall("y_winB1", "The window looks out at the pond."),
@@ -2432,6 +2432,7 @@
     x.fillStyle = "#f4f8ff"; for (const [a, b] of [[164, 30], [178, 22], [192, 30], [206, 20]]) { x.beginPath(); x.moveTo(a - 9, b + 9); x.lineTo(a, b - 4); x.lineTo(a + 9, b + 9); x.fill(); }
     x.fillStyle = "#8a5a34"; for (const [a, b] of [[206, 84], [222, 80], [226, 62]]) { x.beginPath(); x.arc(a, b, 5, Math.PI, 0); x.fill(); }
     x.fillStyle = "#5a9a48"; for (const [a, b] of [[60, 60], [80, 58], [30, 70], [40, 140], [120, 140], [174, 104]]) { x.fillRect(a, b, 4, 4); x.fillRect(a + 6, b + 2, 4, 4); }
+    (M.regionExtra || []).forEach(fn => fn(x, blob));   // more land (the Old Call islands draw themselves here)
     return { w: 240, h: 160, d: x.getImageData(0, 0, 240, 160).data };   // M.getc wants a picture, not a canvas
   }
   // the Bagel Detector: beeps if something's hidden nearby and points you toward it
@@ -4496,7 +4497,7 @@
   }
 
   /* ---------- 1. Monumental Milestones: Mortimer's Aide rewards your BACedex ---------- */
-  const MILES = [[10, "disc05"], [20, "disc28"], [35, "disc16"], [50, "disc10"], [70, "disc22"], [90, "disc12"], [110, "luckybagel"]];
+  const MILES = [[10, "disc05"], [20, "disc28"], [35, "disc16"], [50, "disc10"], [70, "disc22"], [90, "disc12"], [110, "luckybagel"], [130, "maxrejoin"], [150, "zebrabread"]];
   wrapTalk("lab", "aide", async base => {
     if (!M.flag("gotDex")) return "base";
     const first = !M.flag("q_mile"); M.setFlag("q_mile");
@@ -5165,6 +5166,9 @@
     };
     if (typeof document !== "undefined" && document.body) setInterval(check, 500);   // only in the real game (not the test tools)
   }
+
+  /* ---------- the Old Call (mon/oldcall.js) builds with these ---------- */
+  M.SX = { say, LOOK, VOID, wall, floor, counter, center, mart, house, healAt, badge, FLY, REGION, ROADS, MILES, REMATCH, MORE, PAY, CENTERS };
 
   /* ================= the starter picture: see each one before you pick ================= */
   (M.huds = M.huds || []).push(() => {

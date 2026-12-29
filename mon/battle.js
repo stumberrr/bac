@@ -151,6 +151,12 @@
       mv = pool[Math.floor(rnd() * pool.length)];
       ev.push(text("The placeholder turned into " + mv.name + "!"));
     }
+    if (mv.fx.copy) {   // Plagiarism: use the last move the foe used
+      const cm = fv.last && MOVES[fv.last];
+      if (!cm || cm.fx.copy || cm.fx.random || cm.fx.nothing) { ev.push(text("But there was nothing to copy!")); return; }
+      mv = cm; ev.push(text(name(me) + " copied " + mv.name + "!"));
+    }
+    sv.last = mv.id;
     if (mv.fx.nothing) { ev.push(text("But nothing happened... Coming soon!")); return; }
     ev.push({ t: "anim", side: i, move: mv.id, type: mv.type, cat: mv.cat });
     // moves that only affect the user
@@ -340,7 +346,7 @@
   function throwBall(st, item, ev) {
     const foe = act(st, 1), fx = D.ITEMS[item].fx;
     ev.push({ t: "ball", item });
-    if (!st.canCatch) { ev.push({ t: "block" }, text("The trainer blocked the ball! Don't be a thief!")); return false; }
+    if (!st.canCatch) { ev.push({ t: "block" }, text(st.kind === "wild" ? "It knocked the ball away! A Host can't be caught." : "The trainer blocked the ball! Don't be a thief!")); return false; }
     let caught = false, shakes = 0;
     if (fx.ball >= 255) { caught = true; shakes = 3; }
     else {

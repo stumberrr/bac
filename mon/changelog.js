@@ -1,5 +1,15 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:7, v:"1.2", date:"Dec 2026", title:"The Old Call", items:[
+  "🏝️ The Old Call: a whole new story after the Hall of Fame. Once you're the Champion, head back to Lobby Town. Somebody is waiting at Mortimer's door.",
+  "🐾 48 new BACemon (the BACedex now goes up to 162), 30 new moves and 10 new Move Discs.",
+  "⛵ New islands to explore, each with its own trial, new trainers and new places. Plus a few BACemon nobody has seen in a very long time.",
+  "🕹️ The BAC Arcade is open in Vanilla Gorilla City: retro Keep the Call Alive, BACopoly Jr. and BACLife Pocket. Win tickets and trade them for prizes, including a BACemon you can't get anywhere else.",
+  "📸 A camera, a photo album and 16 picture spots. Did you get a picture?",
+  "📜 11 new side quests. And some of the new BACemon have moved onto routes you already know.",
+  "🗺️ The Town Map and Fly know all the new places.",
+  "Your save keeps everything. Your completion % just has more to fill now: more BACemon, Discs, quests and post-game goals."
+ ]},
  {n:6, v:"1.1.3", date:"Dec 2026", title:"No more getting stuck", items:[
   "🏭 Ride the belts to the top of the Utensils Minus Factory and you couldn't get back down. Now a conveyor on the right side takes you back to the factory floor.",
   "🚂 Fainting or using a Leave Call partway through a one-way trip could leave you with no way back. Now there's always a ride back.",

@@ -128,6 +128,17 @@
     ["fairywind", "Fairy Wind", "fairy", "s", 40, 100, 30], ["disarmingvoice", "Disarming Voice", "fairy", "s", 40, 0, 15], ["drainingkiss", "Draining Kiss", "fairy", "s", 50, 100, 10, { drain: 0.75 }],
     ["crowntake", "Crown Take", "fairy", "s", 80, 100, 15, { self: [["spa", 1]], sch: 30 }], ["dazzlinggleam", "Dazzling Gleam", "fairy", "s", 80, 100, 10], ["playrough", "Play Rough", "fairy", "p", 90, 90, 10, { stat: [["atk", -1]], ch: 10 }],
     ["moonblast", "Moonblast", "fairy", "s", 95, 100, 15, { stat: [["spa", -1]], ch: 30 }], ["zebrabread", "Zebra Bread", "fairy", "t", 0, 0, 10, { heal: 0.5, cure: 1 }], ["cocoarush", "Cocoa Rush", "fairy", "p", 90, 100, 10, { self: [["spe", 1]], sch: 30 }],
+    // added in 1.2: moves from the BAC videos and the callers
+    ["twobirds", "Two Birds", "flying", "p", 35, 100, 20, { multi: [2, 2] }], ["growamoon", "Grow a Moon", "fairy", "s", 95, 100, 10, { drain: 0.5 }], ["fiddlesticks", "Fiddlesticks", "bug", "s", 85, 100, 10, { stat: [["spd", -1]], ch: 20 }],
+    ["tooincredible", "Too Incredible", "normal", "p", 110, 90, 5, { recoil: 0.25 }], ["macarena", "Macarena", "fighting", "t", 0, 0, 20, { self: [["atk", 1], ["spe", 1]] }], ["fruitloops", "Fruit Loops", "water", "s", 25, 100, 15, { multi: [2, 5] }],
+    ["nobatteries", "No Batteries", "electric", "s", 120, 100, 5, { self: [["spa", -2]] }], ["clickspam", "Click Spam", "electric", "p", 20, 100, 20, { multi: [2, 5] }], ["popupspam", "Pop-Up Spam", "electric", "s", 75, 100, 15, { conf: 30 }],
+    ["hotsoup", "Hot Soup", "water", "s", 90, 100, 10, { st: "brn", ch: 30 }], ["newyears", "New Year's", "fire", "s", 110, 90, 5, { self: [["spa", -1]] }], ["smudge", "Smudge", "dark", "s", 75, 100, 15, { stat: [["spa", -1]], ch: 30 }],
+    ["paintbucket", "Paint Bucket", "fairy", "s", 90, 100, 10, { stat: [["spd", -1]], ch: 20 }], ["goober", "Goober", "poison", "p", 80, 100, 15, { conf: 20 }], ["peekaboo", "Peekaboo", "ghost", "p", 70, 100, 15, { flinch: 30 }],
+    ["frewkick", "Frew Kick", "fighting", "p", 100, 90, 10, { flinch: 20 }], ["threehearts", "Three Hearts", "fairy", "s", 85, 100, 10, { drain: 0.5 }], ["fanmail", "Fan Mail", "flying", "s", 80, 100, 15, { conf: 20 }],
+    ["resume", "Resume", "psychic", "p", 70, 100, 15, { crit: 1 }], ["flashphoto", "Flash Photo", "normal", "s", 80, 100, 15, { flinch: 30 }], ["joincall", "Join Call", "ghost", "s", 95, 100, 10],
+    ["sofunny", "So Funny", "dark", "s", 80, 100, 10, { conf: 30 }], ["itsokay", "It's Okay", "fairy", "t", 0, 0, 10, { heal: 0.5, cure: 1 }], ["plagiarism", "Plagiarism", "normal", "t", 0, 0, 20, { copy: 1 }],
+    ["itsnothing", "It's Nothing", "ghost", "s", 85, 100, 10, { conf: 20 }], ["callended", "Call Ended", "ghost", "s", 120, 85, 5], ["worldrecord", "World Record", "dragon", "p", 120, 100, 5, { self: [["atk", -1]] }],
+    ["tenthousand", "Ten Thousand", "ground", "s", 110, 95, 5, { stat: [["spe", -1]], ch: 100 }], ["selfreflect", "Self-Reflect", "psychic", "t", 0, 0, 10, { heal: 0.5 }], ["imwatching", "I'm Watching", "dark", "s", 100, 0, 10],
   ];
   const MOVES = {};
   for (const [id, name, type, cat, pow, acc, pp, fx] of MOVE_LIST) MOVES[id] = { id, name, type, cat, pow, acc, pp, fx: fx || {}, prio: (fx && fx.prio) || 0 };
@@ -201,7 +212,7 @@
     ["leviafin", "Leviafin", ["water", "dragon"], [95, 125, 79, 60, 100, 81], "s", 45, 189, null, "Lake Serpent", 6.0, 235, "All that flopping was training. It now rules the lake and lets nobody forget it.", [[20, "bite"], [24, "twister"]]],
     ["mantide", "Mantide", ["water", "flying"], [45, 40, 50, 55, 70, 60], "m", 120, 66, { lv: 30, to: "mantarray" }, "Manta", 0.6, 15, "It glides just under the water. \"Takes ones to knows ones,\" it seems to say.", [[1, "watergun"]]],
     ["mantarray", "Mantarray", ["water", "flying"], [75, 60, 80, 90, 110, 90], "m", 45, 168, null, "Big Manta", 2.4, 150, "It takes one, then knows one. Mantatuber's partner since day one.", [[1, "watergun"]]],
-    ["octocall", "Octocall", ["water", "psychic"], [70, 60, 70, 85, 75, 60], "m", 75, 140, null, "Octopus", 1.0, 25, "It holds eight phones at once and is in eight calls. It pays attention to none of them.", [[1, "watergun"], [20, "psybeam"]]],
+    ["octocall", "Octocall", ["water", "psychic"], [70, 60, 70, 85, 75, 60], "m", 75, 140, { lv: 46, to: "heartopus" }, "Octopus", 1.0, 25, "It holds eight phones at once and is in eight calls. It pays attention to none of them.", [[1, "watergun"], [20, "psybeam"]]],
     ["teaturtle", "Teaturtle", ["water"], [60, 50, 70, 55, 65, 30], "m", 120, 66, { lv: 34, to: "icedtortoise" }, "Iced Tea", 0.5, 20, "Its shell is a pitcher of iced tea. BaconBrother says it's the best drink ever made.", [[1, "sipicedtea"]]],
     ["icedtortoise", "Icedtortoise", ["water", "ice"], [95, 80, 110, 85, 95, 40], "m", 45, 166, null, "Iced Tea", 1.6, 190, "It pours everyone an iced tea, whether they asked or not. Nobody has ever said no.", [[1, "sipicedtea"]]],
     ["crownling", "Crownling", ["fairy"], [50, 45, 50, 60, 60, 55], "m", 90, 64, { lv: 36, to: "crownarch" }, "Crown", 0.4, 3, "It was born on MCC Island and dreams of taking the crown.", [[1, "growl"], [14, "crowntake"]]],
@@ -273,6 +284,55 @@
     ["revivyre", "Revivyre", ["fire", "flying"], [90, 100, 90, 125, 85, 90], "s", 3, 290, null, "Revival", 2.0, 60, "The Top 7 Revival was promised but never happened. Everyone still says they really liked it.", [[1, "ember"], [50, "top7revival"]]],
     ["keepalive", "Keepalive", ["electric", "psychic"], [100, 90, 100, 130, 110, 100], "s", 3, 306, null, "The Call", 3.0, 99, "The spirit of the call that has stayed alive for four million seconds. As long as it's here, the call never ends.", [[1, "keepalive"], [50, "eternalcall"]]],
     ["admiron", "Admiron", ["steel", "dragon"], [100, 130, 120, 110, 100, 110], "s", 3, 340, null, "Admin", 3.5, 700, "The admin of StumSMP. One swing of its hammer and you're banned from the server.", [[1, "irondefense"], [60, "banhammer"]]],
+    // added in 1.2
+    ["twobird", "Twobird", ["normal", "flying"], [40, 55, 40, 35, 35, 65], "m", 200, 55, { item: "moonseed", to: "growmoon" }, "Two Birds", 0.4, 6, "Two little birds that share one stone. They argue about who gets the left side. Hand them a Moon Seed and see what grows.", [[1, "peck"], [12, "twobirds"]]],
+    ["growmoon", "Growmoon", ["grass", "fairy"], [85, 70, 85, 105, 100, 60], "m", 45, 200, null, "Grown Moon", 1.4, 40, "Why eat two birds with one stone when you could grow a moon? So they did. It glows softly all night.", [[1, "twobirds"], [40, "growamoon"]]],
+    ["fiddlestick", "Fiddlestick", ["bug"], [40, 45, 50, 50, 45, 55], "m", 190, 58, { lv: 30, to: "cellostick" }, "Stick Bug", 0.5, 1.2, "A stick bug that plays its own leg like a fiddle. Step on it by accident and it just says \"Well, fiddlesticks.\"", [[1, "stringshot"]]],
+    ["cellostick", "Cellostick", ["bug", "fairy"], [65, 70, 80, 95, 90, 75], "m", 75, 170, null, "Cello", 1.3, 22, "It made a hollow log into a cello. Its music is so sad that Prof. Mortimer starts doing some self-reflection.", [[30, "fiddlesticks"]]],
+    ["credicalf", "Credicalf", ["normal"], [55, 65, 50, 30, 45, 50], "m", 190, 60, { lv: 34, to: "incredibull" }, "One", 0.8, 70, "On a scale from one to incredible, it's a one. For now. It wears an ear tag with a big 1 on it.", [[1, "growl"]]],
+    ["incredibull", "Incredibull", ["normal", "fighting"], [95, 120, 85, 50, 70, 80], "m", 60, 190, null, "Incredible", 1.6, 390, "There's never two incredible, there's only incredible. It disagrees, and it's too incredible to argue with.", [[34, "tooincredible"]]],
+    ["newtwist", "Newtwist", ["water"], [45, 50, 45, 50, 45, 65], "m", 190, 60, { lv: 30, to: "macarenewt" }, "Dance", 0.4, 2.4, "A newt that can't stop dancing. It knows exactly one dance, and it does it whenever a song comes on.", [[1, "growl"]]],
+    ["macarenewt", "Macarenewt", ["water", "fighting"], [75, 95, 70, 70, 70, 100], "m", 75, 175, null, "Macarena", 1.2, 28, "It can do the Macarena. It will do the Macarena. Nothing in the world can stop it from doing the Macarena.", [[30, "macarena"]]],
+    ["loopling", "Loopling", ["water", "fairy"], [50, 35, 45, 60, 60, 50], "m", 190, 58, { lv: 30, to: "cerealoop" }, "Cereal", 0.2, 0.1, "One loop of cereal that floated out of the bowl. Utensils Minus says a handle-less spoon will collect it.", [[1, "watergun"]]],
+    ["cerealoop", "Cerealoop", ["water", "fairy"], [85, 60, 80, 95, 95, 70], "m", 75, 170, null, "Cereal Bowl", 0.9, 6, "It floats on a handle-less spoon and collects every loop in the bowl. The future is now, thanks to science.", [[30, "fruitloops"]]],
+    ["lowbatt", "Lowbatt", ["electric"], [40, 35, 50, 55, 50, 70], "m", 190, 60, { lv: 30, to: "fullcharge" }, "Low Battery", 0.4, 1.5, "It came out of the box with no batteries. Batteries sold separately. It's always on 1% but never dies.", [[1, "thundershock"]]],
+    ["fullcharge", "Fullcharge", ["electric", "steel"], [70, 75, 95, 105, 80, 75], "m", 75, 175, null, "Battery", 1.3, 58, "Somebody finally bought it batteries. It runs at 100% all day and buzzes when it's happy.", [[30, "nobatteries"]]],
+    ["clickit", "Clickit", ["electric"], [40, 40, 40, 55, 45, 80], "m", 190, 60, { lv: 30, to: "doubleclick" }, "Mouse", 0.3, 0.2, "\"I like computer mouses.\" This one likes you back. It clicks when it's happy and scrolls when it's bored.", [[1, "thundershock"]]],
+    ["doubleclick", "Doubleclick", ["electric", "normal"], [65, 70, 65, 95, 75, 115], "m", 75, 172, null, "Gaming Mouse", 1.0, 9, "Its lights spin faster when it gets excited. It can click twelve times a second without breaking a sweat.", [[30, "clickspam"]]],
+    ["popuppy", "Popuppy", ["electric"], [45, 50, 40, 55, 40, 70], "m", 190, 60, { lv: 33, to: "windowolf" }, "Pop-Up", 0.5, 3, "A puppy made of pop-up windows. Close it and two more appear. Jakob says never to click the ads.", [[1, "thundershock"]]],
+    ["windowolf", "Windowolf", ["electric", "dark"], [70, 95, 65, 95, 65, 100], "m", 60, 178, null, "Window", 1.4, 45, "It hunts in packs of windows. Some of them are fakes, so check the X before you click it.", [[33, "popupspam"]]],
+    ["brothlet", "Brothlet", ["water", "fire"], [60, 40, 55, 60, 60, 35], "m", 190, 62, { lv: 36, to: "souperior" }, "Soup", 0.4, 3, "A bowl of soup that's always too hot. The warning label says never to use a handle-less spoon on it.", [[1, "watergun"]]],
+    ["souperior", "Souperior", ["water", "fire"], [100, 70, 90, 100, 95, 55], "m", 60, 180, null, "Souperior", 1.5, 120, "A big pot of soup that thinks it's better than everyone. To be fair, it is very good soup.", [[36, "hotsoup"]]],
+    ["fizzwork", "Fizzwork", ["fire"], [40, 55, 35, 70, 40, 70], "m", 190, 62, { lv: 38, to: "midnova" }, "Firework", 0.5, 1.8, "A firework that counts down from ten whenever it gets excited. It has been waiting all year.", [[1, "ember"]]],
+    ["midnova", "Midnova", ["fire", "fairy"], [70, 75, 65, 115, 85, 100], "m", 60, 180, null, "Midnight", 1.4, 20, "It bursts at exactly midnight on New Year's. The new call started the second it went off.", [[38, "newyears"]]],
+    ["smudgeon", "Smudgeon", ["normal", "flying"], [50, 55, 45, 40, 45, 60], "m", 200, 56, { lv: 34, to: "inkognito" }, "Smudge", 0.4, 2, "A pigeon that got ink all over itself. It tries to read the fine print but can only make out a few words.", [[1, "peck"]]],
+    ["inkognito", "Inkognito", ["dark", "flying"], [75, 100, 65, 70, 65, 105], "m", 75, 172, null, "Incognito", 1.1, 14, "Nobody knows who it really is. It hides the smudged part of the Terms of Service under its coat.", [[34, "smudge"]]],
+    ["pixling", "Pixling", ["normal"], [45, 35, 45, 60, 55, 60], "m", 190, 60, { lv: 32, to: "fillbucket" }, "Pixel", 0.3, 0.5, "It hatched from one pixel in a paint program. It's very proud that it can draw a perfect circle.", [[1, "growl"]]],
+    ["fillbucket", "Fillbucket", ["normal", "fairy"], [75, 60, 80, 100, 95, 75], "m", 75, 172, null, "Paint Bucket", 0.9, 12, "One splash fills everything in one color. BrandonMP611 owns Microsoft Paint, so technically it's his.", [[32, "paintbucket"]]],
+    ["goobling", "Goobling", ["poison"], [60, 50, 50, 40, 50, 40], "m", 190, 58, { lv: 30, to: "goobro" }, "Goober", 0.4, 5, "It's such a goober. It trips over nothing and laughs about it for ten minutes.", [[1, "poisonsting"]]],
+    ["goobro", "Goobro", ["poison", "normal"], [100, 90, 85, 60, 75, 65], "m", 75, 170, null, "Goober Bro", 1.3, 110, "\"You're such a goober, bro.\" It says it to everyone, and everyone says it back.", [[30, "goober"]]],
+    ["peekitten", "Peekitten", ["normal"], [45, 50, 40, 40, 45, 75], "m", 190, 60, { lv: 32, to: "peekat" }, "Hiding", 0.3, 2.5, "It's always hiding somewhere. Peter from the Theatre lost one for a whole day. It was in a box.", [[1, "growl"]]],
+    ["peekat", "Peekat", ["normal", "ghost"], [70, 90, 65, 70, 70, 115], "m", 60, 172, null, "Curtain Call", 0.9, 9, "It waits behind the curtain for its cue, then vanishes again. Nobody has ever found it on the first try.", [[32, "peekaboo"]]],
+    ["joeyq", "Joeyq", ["fighting"], [50, 65, 45, 30, 40, 60], "m", 190, 60, { lv: 32, to: "kickaroo" }, "Joey", 0.5, 6, "A tiny kangaroo that came to the BAC region in someone's pocket. It practices its kicks on everything.", [[1, "lowkick"]]],
+    ["kickaroo", "Kickaroo", ["fighting"], [85, 115, 75, 45, 65, 105], "m", 60, 178, null, "Kick", 1.7, 80, "kiqsk's partner. It once kicked a Call Ball so hard that it landed in Australia.", [[32, "frewkick"]]],
+    ["zeroctopus", "Zeroctopus", ["water"], [45, 35, 45, 55, 55, 45], "m", 190, 56, { lv: 25, to: "octocall" }, "Zero Hearts", 0.3, 3, "Octopi start with zero hearts. It hasn't grown any yet, but it's okay to be heartless at first.", [[1, "watergun"]]],
+    ["heartopus", "Heartopus", ["water", "fairy"], [95, 70, 90, 110, 105, 70], "m", 45, 200, null, "Three Hearts", 1.5, 55, "It grew all three hearts. If we just love enough, it says, we can all be a family as one.", [[1, "watergun"], [20, "psybeam"], [46, "threehearts"]]],
+    ["fanlet", "Fanlet", ["electric", "flying"], [45, 40, 40, 55, 45, 75], "m", 190, 60, { lv: 34, to: "biggestfan" }, "Fan", 0.4, 2, "A little desk fan that spins faster when it sees someone it likes. It likes everyone.", [[1, "gust"]]],
+    ["biggestfan", "Biggestfan", ["electric", "flying"], [70, 65, 70, 105, 80, 110], "m", 60, 180, null, "Biggest Fan", 1.6, 30, "\"I'm your biggest fan.\" It brought a resume, a business card and pom-poms. It really wants to be on the show.", [[34, "fanmail"]]],
+    ["resumite", "Resumite", ["bug"], [45, 40, 50, 45, 50, 50], "m", 190, 56, { lv: 30, to: "resumoth" }, "Resume", 0.3, 0.1, "It's made of an old resume. It crawls up to strangers and asks if they're hiring.", [[1, "stringshot"]]],
+    ["resumoth", "Resumoth", ["bug", "psychic"], [70, 55, 75, 100, 95, 85], "m", 60, 172, null, "Business", 1.1, 3, "One wing is a resume, the other is a business card. It hands both to anyone who looks its way.", [[30, "resume"]]],
+    ["snapcrab", "Snapcrab", ["water"], [50, 65, 70, 45, 45, 40], "m", 190, 62, { lv: 34, to: "shutterclaw" }, "Camera", 0.4, 6, "\"Did you get a picture?\" It always got the picture. It carries an old camera instead of a shell.", [[1, "watergun"]]],
+    ["shutterclaw", "Shutterclaw", ["water", "steel"], [75, 105, 105, 70, 70, 60], "m", 60, 178, null, "Photo", 1.2, 70, "\"Yeah, I got a picture. Look, it's right there.\" Its flash is so bright that everyone in the photo blinks.", [[34, "flashphoto"]]],
+    ["lonecall", "Lonecall", ["ghost"], [40, 40, 45, 65, 60, 55], "m", 120, 64, { lv: 40, to: "crowdcall" }, "One-Person Call", 0.6, 0.1, "It stayed in a one-person call for hours just to keep the call alive. It's so happy when anyone joins.", [[1, "astonish"]]],
+    ["crowdcall", "Crowdcall", ["ghost", "normal"], [75, 70, 80, 110, 100, 75], "m", 45, 185, null, "Full Call", 1.5, 0.5, "Everyone finally joined. It can't hear itself think anymore, and it loves it.", [[40, "joincall"]]],
+    ["hahyena", "Hahyena", ["normal", "dark"], [80, 100, 70, 75, 65, 100], "m", 75, 172, null, "So Funny", 0.9, 35, "\"Oh, that is just so funny!\" It laughs at everything, even things that aren't jokes. Especially those.", [[1, "bite"], [30, "sofunny"]]],
+    ["okaypi", "Okaypi", ["normal", "fairy"], [110, 60, 85, 75, 110, 60], "m", 45, 180, null, "It's Okay", 1.6, 200, "When someone is sad, it stands next to them and says \"It's gonna be okay\" six times in a row. It works.", [[1, "growl"], [30, "itsokay"]]],
+    ["plagiarizard", "Plagiarizard", ["normal"], [70, 70, 70, 70, 70, 70], "m", 75, 150, null, "Copycat", 1.0, 12, "It copies whatever it sees and says it thought of it first. Plagiarism.", [[42, "plagiarism"]]],
+    ["probabee", "Probabee", ["bug", "ghost"], [60, 75, 70, 85, 70, 90], "m", 45, 165, null, "Probably", 0.4, 0.1, "You hear a buzzing behind you. You turn around and nothing's there. It's probably nothing.", [[1, "astonish"], [30, "itsnothing"]]],
+    ["fadeout", "Fadeout", ["ghost", "electric"], [90, 85, 90, 130, 110, 95], "s", 3, 290, null, "Old Call", 2.4, 0.1, "The spirit of the old call that ended after 3,440 hours. It drifts out at sea, waiting for someone to say something.", [[1, "astonish"], [60, "callended"]]],
+    ["recordrake", "Recordrake", ["dragon", "normal"], [95, 125, 95, 100, 90, 105], "s", 3, 300, null, "World Record", 3.1, 410, "The dragon that guards the longest call in the world. Every time the record breaks, it grows a little bigger.", [[1, "leer"], [60, "worldrecord"]]],
+    ["myriatort", "Myriatort", ["ground", "psychic"], [120, 100, 130, 90, 120, 50], "s", 3, 300, null, "Ten Thousand", 2.0, 900, "The smudged words said \"10,000\" and \"Mortimer.\" Some say they meant this tortoise. It's been doing some self-recollection.", [[1, "selfreflect"], [60, "tenthousand"]]],
+    ["everwatch", "Everwatch", ["dark", "psychic"], [80, 90, 90, 120, 100, 120], "s", 3, 300, null, "Watching", 0.8, 0.5, "Nobody has ever seen it watching. But it's always watching.", [[1, "imwatching"]]],
   ];
   const SPECIES = {}, DEX = [];
   SPECIES_LIST.forEach((r, i) => {
@@ -335,6 +395,7 @@
     ["sesame", "Sesame Seeds", "item", 2100, "Every topping at once. A Bagelet that gets these evolves.", { evo: 1 }],
     ["icecube", "Ice Cube", "item", 2100, "So cold. A Bagelet that gets this evolves.", { evo: 1 }],
     ["hotsauce", "Hot Sauce", "item", 2100, "Way too spicy. A Bagelet that gets this evolves.", { evo: 1 }],
+    ["moonseed", "Moon Seed", "item", 2100, "Why throw a stone when you could plant a moon? A Twobird that gets this evolves.", { evo: 1 }],
     ["goldenbagel", "Golden Bagel", "item", 0, "A real golden bagel. It sells for a lot.", { sell: 10000 }],
     ["bagelcrumbs", "Bagel Crumbs", "item", 0, "Crumbs from a bagel. Someone might buy these.", { sell: 500 }],
     ["bacedex", "BACedex", "key", 0, "Records every BACemon you see and catch.", {}],
@@ -368,6 +429,13 @@
     ["nametag", "Name Tag", "key", 0, "A tiny cat name tag. It doesn't say NameWhere.", {}],
     ["invite", "Top 7 Invite", "key", 0, "An invite to the Top 7 Revival. It's finally happening. Probably.", {}],
     ["mapcard", "BAC Map", "key", 0, "A map of the BAC region.", { use: "map" }],
+    // added in 1.2: the Old Call
+    ["camera", "Camera", "key", 0, "Did you get a picture? Yeah, you got a picture. Look, it's right there.", { use: "camera" }],
+    ["pin46", "46 Days Pin", "key", 0, "From DidoDidoDido's Roll Call. 46 days, AKA 66,666 minutes, AKA 4 million seconds.", {}],
+    ["pin100", "100 Days Pin", "key", 0, "From Finley's trial. On a scale from one to incredible, it's incredible.", {}],
+    ["pin143", "143 Days Pin", "key", 0, "From Jakob's trial on the Old Call. 3,440 hours. Rest easy, old call.", {}],
+    ["pinny", "New Year's Pin", "key", 0, "From EthanChannel's trial. The new call started exactly at midnight.", {}],
+    ["pintos", "Terms Pin", "key", 0, "From kiqsk's trial. It says \"I have read and agree to the Terms of Service.\" You haven't.", {}],
   ];
   const ITEMS = {};
   for (const [id, name, pocket, price, desc, fx] of ITEM_LIST) ITEMS[id] = { id, name, pocket, price, desc, fx };
@@ -375,7 +443,8 @@
   /* ---------------- Discs (teach a move, can be used again and again) ---------------- */
   const DISCS = ["headbutt", "protect", "afk", "toxic", "bodyslam", "sworddance", "speedrun", "flamethrower", "surf", "gigadrain", "thunderbolt", "icebeam", "brickbreak", "sludgebomb", "earthquake",
     "airslash", "psychic", "xscissor", "rockslide", "shadowball", "dragonclaw", "darkpulse", "flashcannon", "dazzlinggleam", "willowisp", "staticnoise", "hypervoice", "seedbomb", "aquatail", "dramaticpause",
-    "salute", "bulldoze", "waterpulse", "icefang", "thunderfang", "firefang", "poisonjab", "zenheadbutt", "ironhead", "keepalive"];
+    "salute", "bulldoze", "waterpulse", "icefang", "thunderfang", "firefang", "poisonjab", "zenheadbutt", "ironhead", "keepalive",
+    "flashphoto", "macarena", "sofunny", "goober", "hotsoup", "newyears", "popupspam", "fanmail", "smudge", "itsokay"];
   DISCS.forEach((m, i) => { const id = "disc" + String(i + 1).padStart(2, "0"); ITEMS[id] = { id, name: "Disc " + String(i + 1).padStart(2, "0"), pocket: "disc", price: 3000, desc: "Teaches " + MOVES[m].name + ". Can be used again.", fx: { teach: m }, disc: i + 1 }; });
   // who can learn a Disc: its type matches the move, the move is for everyone, or it's a normal move and the BACemon is strong enough
   const UNIVERSAL = new Set(["protect", "afk", "toxic", "keepalive", "headbutt", "hypervoice", "bodyslam"]);
@@ -386,7 +455,7 @@
     if (s.types.includes(m.type)) return true;
     if (learnset(id).some(e => e[1] === move)) return true;
     const lean = s.bs[1] >= s.bs[3] ? "p" : "s";
-    if (["sworddance", "speedrun", "salute"].includes(move)) return lean === "p";
+    if (["sworddance", "speedrun", "salute", "macarena"].includes(move)) return lean === "p";
     if (move === "dramaticpause") return lean === "s";
     return false;
   }
@@ -403,9 +472,12 @@
   /* ---------- 100%: what counts (the game's Trainer Card and the server's Completion leaderboard both use this) ---------- */
   const COMPLETE = {
     // side quest -> the flags that mean it's done
-    quests: { mile: ["mile10", "mile20", "mile35", "mile50", "mile70", "mile90", "mile110"], iron: ["ironYes"], latte: ["gotVanillape"], spoon: ["spoonDone"], tag: ["tagDone"], remit: ["remitDone"],
+    quests: { mile: ["mile10", "mile20", "mile35", "mile50", "mile70", "mile90", "mile110", "mile130", "mile150"], iron: ["ironYes"], latte: ["gotVanillape"], spoon: ["spoonDone"], tag: ["tagDone"], remit: ["remitDone"],
       run: ["runDone"], rave: ["raveDone"], burger: ["burgerDone"], jokes: ["jokesDone"], centers: ["centersDone"], suit: ["suitDone"], bzb: ["bzbDone"], alien: ["alienDone"], giraffe: ["giraffeDone"],
-      bryce: ["bryceDone"], mugs: ["mugsDone"], bacup: ["gaveBacup"], cape: ["capeGiven"], top7: ["revCaught"] },
+      bryce: ["bryceDone"], mugs: ["mugsDone"], bacup: ["gaveBacup"], cape: ["capeGiven"], top7: ["revCaught"],
+      // added in 1.2: the Old Call and the BAC Arcade
+      occat: ["ocCatDone"], ocfan: ["oc100Fan"], ocphoto: ["photosDone"], oclegend: ["caughtEver"], arcktca: ["arcKtca"], arcpoly: ["arcPoly"], arclife: ["arcLife"],
+      octea: ["teaDone"], oclogs: ["logsDone"], ocwr: ["wrDone"], ocresume: ["resumeDone"] },
     leaders: ["beaglez", "mantatuber", "blocks", "timer", "allan", "brandon", "jax", "bryce"],   // gym rematches (flag rm_<id>)
   };
   function completion(G) {
@@ -419,6 +491,9 @@
       ["Beat Stumberr", fl.stumWin ? 1 : 0, 1],
       ["Win the BACoffs Cup", fl.bacoffsWon ? 1 : 0, 1],
       ["Ranked: 10 wins in a row", fl.rk10 ? 1 : 0, 1],
+      ["Old Call trials", ["trial46", "trial100", "trial143", "trialny", "trialtos"].filter(f => fl[f]).length, 5],
+      ["Find Mortimer", fl.ocDone ? 1 : 0, 1],
+      ["Host Showdown", fl.hostShowdown ? 1 : 0, 1],
     ];
     const rows = [
       ["Gym badges", badges, 8],
