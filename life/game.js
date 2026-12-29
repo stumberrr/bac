@@ -180,7 +180,7 @@ const Life = (() => {
   function drawStats() {
     const s = S.cur.s; if (!$("lname")) return;
     $("lname").textContent = s.name;
-    if (window.BACStamps && BACStamps.cross().headset) $("lname").insertAdjacentHTML("beforeend", headset());
+    if (window.BACStamps && (BACStamps.xOn ? BACStamps.xOn("headset") : BACStamps.cross().headset)) $("lname").insertAdjacentHTML("beforeend", headset());
     const what = L.title(s) || (s.edu.uni ? "College: " + L.MAJ[s.edu.uni.m][0] : s.f.retired ? "Retired" : s.age < 5 ? (s.age < 2 ? "Baby" : "Toddler") : s.edu.lvl && s.edu.lvl < 4 ? ["", "Elementary school", "Middle school", "High school"][s.edu.lvl] : s.age >= 18 ? "No job" : "");
     $("lsub").textContent = "Age " + s.age + (what ? " · " + what : "") + (s.f.bac ? " · 🎙️ BAC" : "");
     const cash = $("lcash"); cash.textContent = big(s.money); cash.classList.toggle("neg", s.money < 0);
@@ -361,7 +361,7 @@ const Life = (() => {
     show("end"); endShown = p.t; Music.scene("end");
     const s = p.sum, rb = L.ribbon(s.ribbon), mine = s.ach || [];
     $("scr-end").innerHTML = `<div class="wrap">${head("BACLife", "Rest in peace")}
-      <div class="tomb"><div class="stone">🪦</div><h1>${esc(s.name)}${window.BACStamps && BACStamps.cross().headset ? headset() : ""}</h1><div class="yrs">Age 0 – ${s.age} · born in ${esc(s.place)}</div><div class="cause">Passed away from ${esc(s.cause)}.</div>
+      <div class="tomb"><div class="stone">🪦</div><h1>${esc(s.name)}${window.BACStamps && (BACStamps.xOn ? BACStamps.xOn("headset") : BACStamps.cross().headset) ? headset() : ""}</h1><div class="yrs">Age 0 – ${s.age} · born in ${esc(s.place)}</div><div class="cause">Passed away from ${esc(s.cause)}.</div>
         <div class="ribbon"><i>${rb.e}</i><div><b>${esc(rb.n)}</b>${rb.d ? `<small>${esc(rb.d)}</small>` : ""}</div></div></div>
       <div class="stats">${stat("net worth", big(s.worth))}${stat("followers", nf(s.fol))}${stat("years in BAC", s.joined ? s.bac : "never joined")}${stat("Timrek beaten", s.tim)}${stat("bagels", s.bagels)}${stat("videos", s.vids)}${stat("caller friends", s.friends)}${stat("meetups", s.meetups + " of 3")}${s.deg.length ? stat("degrees", s.deg.length) : ""}${s.job ? stat("last job", esc(s.job)) : ""}${s.smp ? stat("their server", esc(s.smp)) : ""}</div>
       <div class="card" style="margin-top:12px" id="erank">${rankHTML(p)}</div>
@@ -590,7 +590,7 @@ const LifeSocial = (() => {
   const verOf = n => { const e = typeof LIFE_CHANGELOG !== "undefined" ? LIFE_CHANGELOG.find(c => c.n === n) : null; return e ? "v" + e.v : n ? "?" + n : "version unknown"; };
   const when = t => { if (!t) return "never"; const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
   async function admin() {
-    modal(`<h2>🛠 Admin</h2><div class="row" style="justify-content:center;margin:2px 0 8px"><button data-ad="players">👥 Players</button></div>
+    modal(`<h2>🛠 Admin</h2><div class="row" style="justify-content:center;margin:2px 0 8px"><button data-ad="players">👥 Players</button><button data-ad="news">📰 BAC News</button></div>
       <p class="small muted" style="margin:0 0 6px">Every suggestion from every BAC game. Tap a button to send that player a pop-up the next time they open that game (it quotes their suggestion). ✔ = already sent. <b>Hide</b> just removes it from this list.</p>
       <label class="small"><input type="checkbox" data-ad="hidden" ${showHidden ? "checked" : ""}> Show hidden</label><div id="adl" style="margin-top:8px"><span class="spin"></span></div>`, { wide: true, kind: "admin" });
     const r = await Net.api("/admin/suggestions" + (showHidden ? "?hidden=1" : ""));
@@ -611,7 +611,7 @@ const LifeSocial = (() => {
     const g = e.target.closest("[data-sg]");
     if (g) { if (g.dataset.sg === "send") send(g); if (g.dataset.sg === "seen") seen(); return; }
     const a = e.target.closest("[data-ad]");
-    if (a && a.tagName === "BUTTON") { if (a.dataset.ad === "players") players(); if (a.dataset.ad === "back") admin(); return; }
+    if (a && a.tagName === "BUTTON") { if (a.dataset.ad === "players") players(); if (a.dataset.ad === "back") admin(); if (a.dataset.ad === "news" && window.BACStamps) { closeModal(); BACStamps.open("admin"); } return; }
     const ak = e.target.closest("[data-adk]"); if (!ak) return;
     const row = ak.closest("[data-s]"), id = +row.dataset.s, kk = ak.dataset.adk;
     if (kk === "hide") {

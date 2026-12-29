@@ -502,13 +502,56 @@
     });
   };
 
-  /* ---------------- badges (little icons) ---------------- */
+  /* ---------------- badges: a 16x16 pixel-art design for each Gym (drawn once, then kept) ----------------
+     GG (Beaglez: a gold medal), Lake (Mantatuber: a manta over the waves), Crown (Blocks), Clapper (Timer: a film clapperboard),
+     AFK (Allan: a sleepy ghost), Alien (BrandonMP611: a flying saucer), Cobble (Jaxosaurus: cobblestones), King (BryceTheKing: a king piece) */
   const BADGES = [["GG Badge", "#e8b040"], ["Lake Badge", "#4890e0"], ["Crown Badge", "#d058b8"], ["Clapper Badge", "#f0d040"], ["AFK Badge", "#7a68b8"], ["Alien Badge", "#78e078"], ["Cobble Badge", "#a8a8b8"], ["King Badge", "#e05040"]];
+  const BADGE_ART = [
+    [["................", ".....kkkkkk.....", "...kkllllllkk...", "..kklwwlllmmkk..", "..klwllllmmmmk..", ".klleeemmeeemmk.", ".klehhhmehhhmmk.", ".kleleememeemdk.", ".klemhememheddk.", ".kmheeemheeeddk.", ".kmmhhhmmhhhddk.", "..kmmmmmdddddk..", "..kkmmddddddkk..", "...kkddddddkk...", ".....kkkkkk.....", "................"], { k: "#3a2400", l: "#ffe27a", m: "#f0b830", d: "#c07818", e: "#7a4a08", h: "#fff0b0", w: "#ffffff" }],
+    [["................", ".....kkkkkk.....", "...kklmmmmmkk...", "..kkwmmmmmmwkk..", "..kwwdwwwwdwwk..", ".kmmwwwwwwwwmmk.", ".kmmmmwwwwmmmmk.", ".kmmmmmwwmmmmdk.", ".kmmmmmmmmmmddk.", ".kmllmmllmdlldk.", ".klmmllmmllddlk.", "..kmmmmmdddddk..", "..kllmdllddllk..", "..lkkllddllkkl..", ".....kkkkkk.....", "................"], { k: "#102a58", l: "#a8d8ff", m: "#4890e0", d: "#2858a8", w: "#f0faff" }],
+    [["................", "................", "................", ".gw....gw....gw.", ".kgk..kggk..kgk.", ".kmk..kmmk..kmk.", ".kmmkkmmmmkkmmk.", ".kmlmmmmmmmmlmk.", ".kmllmmlmmmllmk.", ".kmmmmmmmmmmmmk.", ".kkkkkkkkkkkkkk.", ".kgggggggggggdk.", ".kgpgggpgggpgdk.", ".kgggggggggggdk.", ".kkkkkkkkkkkkkk.", "................"], { k: "#4a1040", m: "#d058b8", l: "#f8a8e8", g: "#f0c040", d: "#b88018", w: "#ffffff", p: "#ff70c8" }],
+    [["................", ".kk.............", ".kwkk...........", ".kwwkwkk........", "..kkwwkwwkk.....", "...kkkkwwkwwkk..", ".......kkkkwwkk.", ".kkkkkkkkkkkkkk.", ".kwwkkwwkkwwkkk.", ".kkkkkkkkkkkkkk.", ".kmmmmmmmmmmmmk.", ".kmllllmmllllmk.", ".kmmmmmmmmmmmdk.", ".kmllmmlllmmmdk.", ".kddddddddddddk.", ".kkkkkkkkkkkkkk."], { k: "#282018", w: "#f8f0c0", y: "#f0d040", m: "#f0d040", l: "#fff8c0", d: "#b89818" }],
+    [["...........wwww.", ".............w..", "....kkkk....w...", "..kkllllkk.wwww.", ".kllllllllk.....", ".klmmmmmmllk....", "kllmkkmmkkmlk...", "klmmmmmmmmmmk...", "klmmmmmmmmmmdk..", "kmmmmmkkmmmmdk..", "kmmmmmmmmmmmddk.", "kmmmmmmmmmmmmdk.", "kmmdmmmmdmmmddk.", "kmdkdmmmdkdmdk..", "kdk.kdmdk.kdk...", ".k...kkk...k...."], { k: "#20103a", l: "#e0d0ff", m: "#a890e0", d: "#6a50a8", w: "#ffffff" }],
+    [["................", ".....kkkkkk.....", "....kccwcccck...", "...kcwggggccck..", "...kccgkgkcck...", "...kccggggccck..", "..kkkkkkkkkkkkk.", ".kllllllllllllk.", "kmmmmmmmmmmmmmdk", "kmymmmymmmymmmdk", ".kddddddddddddk.", "..kkkkkkkkkkkk..", "....y..y...y....", "...y..y...y.....", "................", "................"], { k: "#103818", c: "#b8f0f8", w: "#ffffff", g: "#58c858", l: "#b8f8a8", m: "#78e078", d: "#38a048", y: "#f8f070" }],
+    [["................", "...kkkkkkkkkk...", "...kmmmmlllmk...", "..kmlllmssdmmk..", "..kmssdmmmmllk..", ".kmmmmllllmsdmk.", ".klllmssssmmmmk.", ".ksssmsssdmlllk.", ".kssdmmmmmmssdk.", ".kmmmmmlllmmmmk.", ".kmlllmsssmllmk.", "..kssdmssdmsdk..", "..kmmmmmmmmmmk..", "...kmldmmldmk...", "...kkkkkkkkkk...", "................"], { k: "#202028", m: "#5a5a68", s: "#a8a8b8", l: "#d8d8e4", d: "#7a7a88" }],
+    [[".......gg.......", "......kggk......", "......gggg......", ".......gg.......", ".....kkkkkk.....", "....krrlrrrk....", "....krlrrrrk....", ".....krrrrk.....", "....kggggggk....", ".....krrrrk.....", ".....krlrrk.....", "....krrrrrdk....", "...krrlrrrrdk...", "..kggggggggggk..", "..kgwgggggggdk..", "..kkkkkkkkkkkk.."], { k: "#3a0808", r: "#e05040", l: "#ffa088", d: "#a02820", g: "#f0c040", w: "#ffffff" }],
+  ];
   M.BADGES = BADGES;
-  M.badgeIcon = function (k, x, y) {
-    const c = BADGES[k][1], ctx = M.ctx();
-    ctx.fillStyle = "#f8f8f8"; ctx.fillRect(x + 5, y + 1, 6, 14); ctx.fillRect(x + 1, y + 5, 14, 6);
-    ctx.fillStyle = c; ctx.fillRect(x + 6, y + 2, 4, 12); ctx.fillRect(x + 2, y + 6, 12, 4); ctx.fillRect(x + 4, y + 4, 8, 8);
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(x + 5, y + 5, 2, 2);
+  const badgeC = k => M.getc("badge" + k, () => ART.fromRows(BADGE_ART[k][0], BADGE_ART[k][1], 16));
+  let glint = null;
+  // s = size (1 = 16 px). Every few seconds a glint sweeps across it (each badge at its own moment)
+  M.badgeIcon = function (k, x, y, s) {
+    if (!BADGE_ART[k]) return;
+    const ctx = M.ctx(), img = badgeC(k), w = 16 * (s || 1);
+    ctx.drawImage(img, x, y, w, w);
+    const t = ((Date.now() / 1000) + k * 0.4) % 3.4;
+    if (t > 0.45) return;
+    if (!glint) { glint = document.createElement("canvas"); glint.width = glint.height = 16; }
+    const g = glint.getContext("2d"), p = -6 + t / 0.45 * 28;
+    g.clearRect(0, 0, 16, 16); g.globalCompositeOperation = "source-over"; g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "source-atop"; g.fillStyle = "rgba(255,255,255,.75)";
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p + 3, 0); g.lineTo(p - 13, 16); g.lineTo(p - 16, 16); g.closePath(); g.fill();
+    g.globalCompositeOperation = "source-over";
+    ctx.drawImage(glint, x, y, w, w);
+  };
+  // the moment you win one: the badge spins in big while the message shows
+  M.badgeShow = function (k) {
+    let t = 0;
+    const L = { invisible: false, passthrough: true, update() {}, _res() {},
+      draw() {
+        t++;
+        const f = Math.min(1, t / 18), sc = 3 * (f < 1 ? 0.4 + 0.6 * (1 - Math.pow(1 - f, 3)) + Math.sin(f * Math.PI) * 0.25 : 1), w = Math.round(16 * sc), x = 120 - w / 2, y = 52 - w / 2;
+        const ctx = M.ctx();
+        ctx.fillStyle = "rgba(8,12,28," + (0.5 * f).toFixed(3) + ")"; ctx.fillRect(0, 0, 240, 160);   // the room dims
+        for (let r = 0; r < 12; r++) {   // rays behind it
+          const a = r * Math.PI / 6 + t * 0.02;
+          ctx.fillStyle = r % 2 ? "rgba(255,240,160,.35)" : "rgba(255,255,255,.25)";
+          ctx.beginPath(); ctx.moveTo(120, 52); ctx.lineTo(120 + Math.cos(a) * 70, 52 + Math.sin(a) * 70); ctx.lineTo(120 + Math.cos(a + 0.22) * 70, 52 + Math.sin(a + 0.22) * 70); ctx.closePath(); ctx.fill();
+        }
+        M.badgeIcon(k, Math.round(x), Math.round(y), w / 16);
+        if (t > 18 && t % 40 < 20) { ctx.fillStyle = "#ffffff"; const sx = 120 + w / 2 - 4, sy = 52 - w / 2 + 2; ctx.fillRect(sx, sy - 2, 1, 5); ctx.fillRect(sx - 2, sy, 5, 1); }   // a twinkle
+      } };
+    M.layers.push(L);
+    return () => { const i = M.layers.indexOf(L); if (i >= 0) M.layers.splice(i, 1); };
   };
 })();

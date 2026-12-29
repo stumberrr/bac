@@ -11,7 +11,7 @@ import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of th
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
 import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monMerge, monAfterMerge, monForget } from "./mon.js";
-import { STAMP_SCHEMA, stampRoute, stampMerge, stampForget, stampKtcaSave } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
+import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -129,6 +129,7 @@ function ensureSchema(env) {
     await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users (discord_id)").run();
     await polyUpgrade(env);
     await monUpgrade(env);
+    await stampUpgrade(env);
     const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
     if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
     if (!scols.includes("game")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN game TEXT").run(); } catch { /* another request added it first */ } }   // 'poly' = BACopoly, 'life' = BACLife; empty = Keep the Call Alive
@@ -1513,7 +1514,7 @@ async function gameMove(req, env, url, user, action) {
 }
 
 /* ---------- BACopoly (server/src/poly.js) borrows these helpers ---------- */
-const stampHelpers = { json, fail, cors: corsHeaders, rateGet, rateHit };
+const stampHelpers = { json, fail, cors: corsHeaders, rateGet, rateHit, isAdmin, avUrl };
 const polyHelpers = env => ({ json, fail, cors: corsHeaders, areFriends, fInfo, avUrl, rateGet, rateHit, isAdmin: id => isAdmin(env, id) });
 /* ---------- and so does BACLife (server/src/life.js), plus the name check (a life's name shows on the leaderboards) ---------- */
 const lifeHelpers = env => ({ ...polyHelpers(env), badName: n => BAD_WORDS.test(String(n).replace(/[\s._'\-0-9]/g, "")) });
@@ -1549,6 +1550,7 @@ export default {
       if (path === "/life/board" && m === "GET") return lifeBoard(req, env, url, lifeHelpers(env));
       if (path === "/mon/board" && m === "GET") return monBoard(req, env, url, polyHelpers(env));
       if ((path === "/stamps/news" || path === "/stamps/live") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
+      if (path === "/stamps/top" && m === "GET") return stampRoute(req, env, ctx, url, path, m, await authUser(req, env).catch(() => null), stampHelpers);   // public, plus your place if you're logged in
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
       if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }

@@ -55,7 +55,7 @@ const PolySocial = (() => {
   const verOf = n => { const e = typeof POLY_CHANGELOG !== "undefined" ? POLY_CHANGELOG.find(c => c.n === n) : null; return e ? "v" + e.v : n ? "?" + n : "version unknown"; };
   const when = t => { if (!t) return "never"; const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
   async function admin() {
-    modal(`<h2>🛠 Admin</h2><div class="row" style="justify-content:center;margin:2px 0 8px"><button data-ad="players">👥 Players</button></div>
+    modal(`<h2>🛠 Admin</h2><div class="row" style="justify-content:center;margin:2px 0 8px"><button data-ad="players">👥 Players</button><button data-ad="news">📰 BAC News</button></div>
       <p class="small muted" style="margin:0 0 6px">Every suggestion from every BAC game. Tap a button to send that player a pop-up the next time they open that game (it quotes their suggestion). ✔ = already sent. <b>Hide</b> just removes it from this list.</p>
       <label class="small"><input type="checkbox" data-ad="hidden" ${showHidden ? "checked" : ""}> Show hidden</label><div id="adl" style="margin-top:8px"><span class="spin"></span></div>`, { wide: true, kind: "admin" });
     const r = await Net.api("/admin/suggestions" + (showHidden ? "?hidden=1" : ""));
@@ -76,7 +76,7 @@ const PolySocial = (() => {
     const g = e.target.closest("[data-sg]");
     if (g) { if (g.dataset.sg === "send") send(g); if (g.dataset.sg === "seen") seen(); return; }
     const a = e.target.closest("[data-ad]");
-    if (a && a.tagName === "BUTTON") { if (a.dataset.ad === "players") players(); if (a.dataset.ad === "back") admin(); return; }
+    if (a && a.tagName === "BUTTON") { if (a.dataset.ad === "players") players(); if (a.dataset.ad === "back") admin(); if (a.dataset.ad === "news" && window.BACStamps) { closeModal(); BACStamps.open("admin"); } return; }
     const ak = e.target.closest("[data-adk]"); if (!ak) return;
     const row = ak.closest("[data-s]"), id = +row.dataset.s, kk = ak.dataset.adk;
     if (kk === "hide") {

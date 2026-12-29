@@ -225,6 +225,7 @@
   const AUC_STEP = 10;   // open auctions: the smallest bid, and the smallest raise
   // toBank (house rule, off by default): a bankrupt player's properties go back on the market instead of to whoever they owed
   // aucMort (on by default): in an auction, whoever's turn it is to bid may sell upgrades and mortgage to raise the money first.
+  //   It also covers landing on something you can't afford: raise the money the same way and buy it, so it never goes to auction.
   //   A game started before this rule existed has no aucMort, so it keeps the old way (bid only with the cash you have).
   const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "aucMort"];
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
@@ -586,7 +587,9 @@
   const manageOK = (s, who) => who === s.cur && (s.ph === "roll" || s.ph === "end");
   // the player whose turn it is to bid (open) or who hasn't bid yet (sealed) may raise money first, when the game has the aucMort rule
   const aucRaise = (s, who) => !!(s.set.aucMort && s.ph === "bid" && s.auc && (s.auc.open ? s.auc.turn === who : s.auc.need.includes(who) && s.auc.bids[who] === undefined));
-  const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who) || aucRaise(s, who);
+  // ...and the player who landed on something they can't afford may raise the money to buy it (so it doesn't go to auction)
+  const buyRaise = (s, who) => !!(s.set.aucMort && s.ph === "buy" && isCur(s, who) && s.pl[who].cash < SQ[s.pl[who].pos].price);
+  const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who) || aucRaise(s, who) || buyRaise(s, who);
   // what a player could put up in an auction: their cash, plus (with aucMort) everything they could still sell or mortgage
   const aucCan = (s, j) => s.pl[j].cash + (s.set.aucMort ? raisable(s, j) : 0);
   // the most a player could still raise by selling every upgrade (half price) and mortgaging everything (half the price)
@@ -768,7 +771,7 @@
     r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe && canBankrupt(s, i);
     r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s);
     r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= 50; r.card = r.jail && p.goo[0] + p.goo[1] > 0;
-    r.manage = manageOK(s, i); r.raise = raiseOK(s, i); r.aucRaise = aucRaise(s, i);
+    r.manage = manageOK(s, i); r.raise = raiseOK(s, i); r.aucRaise = aucRaise(s, i); r.buyRaise = buyRaise(s, i);
     OWN.forEach(x => {
       if (s.own[x] !== i) return;
       if (r.manage && !buildErr(s, i, x)) r.build.push(x);
@@ -880,6 +883,11 @@
     return !!(s.set.aucMort && L >= 2 && q && q.t === "p" && GSQ[q.g].filter(x => x !== u.sq).every(x => s.own[x] === i));
   }
   const botWant = (s, i, L) => Math.round(SQ[s.auc.sq].price * (L === 3 ? 1.9 : 1.5) / 5) * 5;
+  // ...and the same bot landing on the last property of its own set without the cash mortgages other things to buy it outright
+  function botBuyFinish(s, i, L) {
+    const sq = s.pl[i].pos, q = SQ[sq];
+    return !!(s.set.aucMort && L >= 2 && q && q.t === "p" && GSQ[q.g].filter(x => x !== sq).every(x => s.own[x] === i) && s.pl[i].cash + raisable(s, i) >= q.price);
+  }
   function botAucRaise(s, i, need) {   // one thing to mortgage (never part of a finished set), while it still needs more cash
     if (s.pl[i].cash >= need) return null;
     const inSet = x => SQ[x].t === "p" && groupFull(s.own, SQ[x].g, i);
@@ -921,7 +929,10 @@
     }
     if (s.ph === "owe" && s.debt && s.debt.p === i) return p.cash >= s.debt.amt ? { a: "pay" } : botRaise(s, i) || { a: "bankrupt" };
     if (i !== s.cur) return null;
-    if (s.ph === "buy") return { a: botBuy(s, i, rng, L, o.afk) ? "buy" : "decline" };
+    if (s.ph === "buy") {
+      if (!o.afk && p.cash < SQ[p.pos].price && botBuyFinish(s, i, L)) { const m = botAucRaise(s, i, SQ[p.pos].price); if (m) return m; }
+      return { a: botBuy(s, i, rng, L, o.afk) ? "buy" : "decline" };
+    }
     if (s.ph === "tim") {
       if (o.afk) return { a: p.cash >= TIM_TERMS ? "terms" : "fight" };
       const sq = s.tim ? s.tim.sq : -1, ow = sq >= 0 ? s.own[sq] : -1;
@@ -995,10 +1006,11 @@
       { id: "glitch", n: "Call Dropped", price: 800 }, { id: "timrek", n: "Timrek Green", lvl: 8 }, { id: "day300", n: "Day 300", ach: "games50" },
       { id: "bacemon", n: "BACemon", x: "dice" }],   // x = unlocked by a stamp from another BAC game (the profile's x, see shared/stampdata.js)
     ring: [{ id: "none", n: "No ring" }, { id: "glow", n: "Committed Glow", lvl: 5 }, { id: "gold", n: "Gold", price: 400 }, { id: "ice", n: "Frozen", price: 500 }, { id: "rainbow", n: "Rainbow", price: 900 },
-      { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }],
+      { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }, { id: "bagelday", n: "Bagel Day", x: "ring" }],
     title: [{ id: "none", n: "No title" }, { id: "newcomer", n: "New Caller", lvl: 2 }, { id: "lurker", n: "Professional Lurker", price: 150 }, { id: "landlord", n: "The Landlord", price: 250 },
       { id: "regular", n: "Regular", lvl: 4 }, { id: "chaos", n: "Agent of Chaos", price: 500 }, { id: "baron", n: "Bagel Baron", ach: "bagel" }, { id: "slayer", n: "Timrek Slayer", ach: "timrek" },
-      { id: "dealer", n: "Dealmaker", ach: "trader" }, { id: "tycoon", n: "Tycoon", ach: "tycoon" }, { id: "committed", n: "Back And Committed", ach: "win10" }, { id: "legend", n: "BAC Legend", lvl: 20 }],
+      { id: "dealer", n: "Dealmaker", ach: "trader" }, { id: "tycoon", n: "Tycoon", ach: "tycoon" }, { id: "committed", n: "Back And Committed", ach: "win10" }, { id: "legend", n: "BAC Legend", lvl: 20 },
+      { id: "bacchamp", n: "BACemon Champion", x: "title_champ" }, { id: "bosshunter", n: "Boss Hunter", x: "title_boss" }],
   };
   const cosOf = (slot, id) => (COS[slot] || []).find(x => x.id === id) || null;
   // prof: { xp, ach: [ids], owned: [ids like "dice:gold"] }

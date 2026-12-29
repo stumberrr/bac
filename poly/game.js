@@ -284,7 +284,7 @@ const Game = (() => {
     let a = "";
     if (free) {
       if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? '<button data-g="bail">💵 Pay ₵50</button>' : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>hold to shake, let go to throw</small></button>`;
-      if (l.decline) { const sq = st.pl[me].pos; a += `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(SQ[sq].price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button><button class="sm" data-g="spot" data-sq="${sq}">🔍 Look</button>`; }
+      if (l.decline) { const sq = st.pl[me].pos, raise = l.buyRaise && (l.mort.length || l.sell.length); a += `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(SQ[sq].price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>${raise ? `<button data-g="spot" data-sq="${sq}">🏦 Raise ${money(SQ[sq].price - st.pl[me].cash)}</button>` : `<button class="sm" data-g="spot" data-sq="${sq}">🔍 Look</button>`}`; }
       if (l.tim) a += `<button class="bad big" data-g="fight">⚔️ Fight (roll ${l.timNeed}+)</button><button data-g="terms">📜 Agree to his terms (₵50)</button>`;
       if (l.bid) a += `<button class="pri big" data-g="bidopen">🔨 ${st.auc && st.auc.open ? "Your bid" : "Place your bid"}</button>`;
       if (l.owe) a += l.bankrupt ? '<button class="bad big" data-g="bankruptask">Go bankrupt</button>'
@@ -414,11 +414,14 @@ const Game = (() => {
     if (myTurnish() && chimed !== key && (st.ph === "roll" || st.ph === "buy")) { chimed = key; if (document.hidden && mode === "online") { try { document.title = "🎲 Your turn! BACopoly"; } catch (e) {} } }
     if (!myTurnish()) try { document.title = "BACopoly"; } catch (e) {}
   }
-  function buySpot() {
-    const l = L(), sq = st.pl[me].pos, q2 = SQ[sq];
-    const acts = `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(q2.price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>`;
+  function buySpot(upd) {
+    const l = L(), sq = st.pl[me].pos, q2 = SQ[sq], short = q2.price - st.pl[me].cash, list = raiseHTML(l, "buy"), plan = !l.buy && l.buyRaise ? planRaise(q2.price) : null;
+    const acts = (plan ? `<button class="ok big" data-g="mortbuy" data-keep>🏦 Mortgage &amp; buy · ${money(q2.price)}</button>` : `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(q2.price)}</button>`)
+      + `<button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>${plan ? `<p class="small spplan">This ${esc(planText(plan))}. Or pick what to mortgage yourself below.</p>` : ""}${list}`;
+    const status = `🏷️ <b>For sale</b> · ${money(q2.price)}${l.buy ? "" : plan ? ` · <span class="bad-t">${money(short)} short</span>, but you can mortgage to buy it` : ' · <span class="bad-t">you can’t afford it</span>'} · you have ${money(st.pl[me].cash)}`;
+    if (upd) { if (buyOpen) Spot.update({ status, acts }); return; }
     buyOpen = true;
-    Spot.open(sq, { st, status: `🏷️ <b>For sale</b> · ${money(q2.price)}${l.buy ? "" : ' · <span class="bad-t">you can’t afford it</span>'} · you have ${money(st.pl[me].cash)}`, acts }).then(() => { buyOpen = false; if (st && !L().decline) Cam.reset(); });
+    Spot.open(sq, { st, status, acts }).then(() => { buyOpen = false; if (st && !L().decline) Cam.reset(); });
   }
   function botStep(i) {
     if (busy || over || mode !== "solo") return;
@@ -558,45 +561,91 @@ const Game = (() => {
     const b = e.target.closest("[data-bd],[data-bs]"); if (!b || !modalOpen("bid")) return;
     const v = $("bidv"); if (!v) return; const lo = +v.min || 0, hi = +v.max || 0;
     v.value = b.dataset.bs !== undefined ? b.dataset.bs : Math.max(lo, Math.min(hi, (+v.value || 0) + +b.dataset.bd));
+    bidPlanUI();
   });
-  // the "Mortgage for auctions" rule: on your turn to bid you may raise money first (sell upgrades, mortgage). A small list inside the auction window.
+  // the "Mortgage to buy or bid" rule (aucMort): short on cash when you land on something, or on your turn to bid? Raise money first (sell upgrades, mortgage).
+  // A small list inside the buy spotlight / the auction window. kind = "buy" or "auc"
   let aucOpenList = false;
-  function aucRaiseHTML(l) {
-    if (!l.aucRaise || !(l.mort.length || l.sell.length)) return "";
+  function raiseHTML(l, kind) {
+    const buy = kind === "buy";
+    if (!(buy ? l.buyRaise : l.aucRaise) || !(l.mort.length || l.sell.length)) return "";
     const rows = POLY.OWN.filter(x => st.own[x] === me && (l.sell.includes(x) || l.mort.includes(x))).map(x => {
-      const sell = l.sell.includes(x), b = sell ? `<button class="sm" data-pa="sell" data-sq="${x}">⬇️ +${money(GROUPS[SQ[x].g].house / 2)}</button>` : `<button class="sm" data-pa="mort" data-sq="${x}">🏦 +${money(SQ[x].price / 2)}</button>`;
+      const sell = l.sell.includes(x), b = sell ? `<button class="sm" data-keep data-pa="sell" data-sq="${x}">⬇️ +${money(GROUPS[SQ[x].g].house / 2)}</button>` : `<button class="sm" data-keep data-pa="mort" data-sq="${x}">🏦 +${money(SQ[x].price / 2)}</button>`;
       return `<div class="prop" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${sell ? "sell an upgrade" : "mortgage it"}</small></div>${b}</div>`;
     }).join("");
+    if (buy) return `<details class="aucraise buyraise" open><summary>🏦 Raise ${money(SQ[st.pl[me].pos].price - st.pl[me].cash)} to buy it (up to ${money(POLY.raisable(st, me))} more)</summary><div class="list">${rows}</div></details>`;
     const need = st.auc && st.auc.open ? st.auc.hi + POLY.AUC_STEP : 0;
     return `<details class="aucraise" id="aucraise"${aucOpenList || st.pl[me].cash < need ? " open" : ""}><summary>🏦 Need more? Raise money first (up to ${money(POLY.raisable(st, me))} more)</summary><div class="list">${rows}</div></details>`;
   }
+  const aucRaiseHTML = l => raiseHTML(l, "auc");
+  // what to mortgage / sell to have `need` in cash: loose properties first (cheapest first), then upgrades, then properties in a finished set.
+  // Returns the moves, or null if even everything isn't enough. Worked out on a copy of the game, so nothing happens until you say so.
+  function planRaise(need) {
+    let s2 = POLY.clone(st); const steps = [];
+    for (let k = 0; k < 60 && s2.pl[me].cash < need; k++) {
+      const l = POLY.legal(s2, me); if (!l.raise) break;
+      const inSet = x => SQ[x].t === "p" && POLY.groupFull(s2.own, SQ[x].g, me);
+      const m1 = l.mort.filter(x => !inSet(x)).sort((a, b) => SQ[a].price - SQ[b].price);
+      const sl = l.sell.slice().sort((a, b) => GROUPS[SQ[a].g].house - GROUPS[SQ[b].g].house || s2.lvl[b] - s2.lvl[a]);
+      const m2 = l.mort.slice().sort((a, b) => SQ[a].price - SQ[b].price);
+      const a = m1.length ? { a: "mort", sq: m1[0] } : sl.length ? { a: "sell", sq: sl[0] } : m2.length ? { a: "mort", sq: m2[0] } : null;
+      if (!a) break;
+      const r = POLY.act(s2, me, a); if (r.error) break; s2 = r.state; steps.push(a);
+    }
+    return s2.pl[me].cash >= need ? steps : null;
+  }
+  const planText = steps => { const m = [], u = []; steps.forEach(a => { if (a.a === "mort") m.push(SQ[a.sq].n); else u.push(SQ[a.sq].n); });
+    return [m.length ? "mortgages " + list(m) : "", u.length ? "sells " + (u.length === 1 ? "an upgrade on " : u.length + " upgrades on ") + list([...new Set(u)]) : ""].filter(Boolean).join(" and "); };
+  const list = a => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+  let raising = false;
+  async function runPlan(steps) {   // do the moves one by one (online: each one goes to the server)
+    raising = true;
+    try { for (const a of steps) { if (!(await act(a))) return false; if (mode === "online") await sleep(120); } return true; }
+    finally { raising = false; }
+  }
+  // the bid box: as you type, it says what a bid above your cash would mortgage (the "Mortgage to buy or bid" rule)
+  function bidPlanUI() {
+    const v = $("bidv"), out = $("bidplan"); if (!v || !out) return;
+    const cash = st.pl[me].cash, want = Math.floor(+v.value || 0), btn = document.querySelector('#modal [data-g="bidraise"],#modal [data-g="bid"]');
+    if (want <= cash || !L().aucRaise) { out.hidden = true; out.innerHTML = ""; if (btn) btn.innerHTML = btn.dataset.g === "bid" ? "Bid" : "🔨 Bid"; return; }
+    const plan = planRaise(want);
+    out.hidden = false;
+    out.innerHTML = plan ? `🏦 You have ${money(cash)}. Bidding ${money(want)} ${esc(planText(plan))} first.` : `<span class="bad-t">Even mortgaging everything only gets you to ${money(cash + POLY.raisable(st, me))}.</span>`;
+    if (btn) btn.innerHTML = plan ? "🏦 Mortgage &amp; bid" : (btn.dataset.g === "bid" ? "Bid" : "🔨 Bid");
+  }
+  document.addEventListener("input", e => { if (e.target && e.target.id === "bidv") bidPlanUI(); });
   document.addEventListener("toggle", e => { if (e.target && e.target.id === "aucraise") aucOpenList = e.target.open; }, true);
   // open auctions: the bidding goes around the table. The window stays open (and updates) while you're in it; your buttons work on your turn.
   let aucKey = "";
   function openAuction() {
     const u = st.auc; if (!u || !u.open || st.ph !== "bid") { if (modalOpen("bid")) closeModal("bid"); return; }
-    const l = L(), q2 = SQ[u.sq], cash = st.pl[me] ? st.pl[me].cash : 0, mine = !!l.bid && !busy, min = u.hi + POLY.AUC_STEP;
+    const l = L(), q2 = SQ[u.sq], cash = st.pl[me] ? st.pl[me].cash : 0, mine = !!l.bid && !busy, min = u.hi + POLY.AUC_STEP, top = cash + (l.aucRaise ? POLY.raisable(st, me) : 0);
     const key = [u.sq, u.turn, u.hi, u.lead, u.in.join("."), mine, cash, st.mort.join(""), st.lvl.join("")].join(":");
     if (modalOpen("bid") && key === aucKey) return;   // nothing changed: keep what you're typing
+    if (raising && modalOpen("bid")) return;          // in the middle of mortgaging for a bid: the bid itself comes next
     aucKey = key;
     const chips = u.in.map(i => `<span class="achip${i === u.turn ? " turn" : ""}${i === u.lead ? " lead" : ""}">${av(st.pl[i].tok, "sm")} ${esc(i === me ? "You" : short(st.pl[i].n))}${i === u.lead ? " 👑" : ""}</span>`).join("");
-    const sug = [min, min + 40, min + 90, Math.round(q2.price / 10) * 10].filter((v, k, a) => v >= min && v <= cash && a.indexOf(v) === k).sort((a, b) => a - b);
-    const body = mine ? `<div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${money(v)}</button>`).join("")}</div>
-        <div class="bidrow" style="margin-top:8px"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="${min}" max="${cash}" step="10" value="${Math.min(cash, min)}"><button class="sm" data-bd="10">+10</button></div>
-        <div class="row end" style="margin-top:12px"><button class="bad" data-g="bidpass">Drop out</button><button class="pri big" data-g="bidraise" ${cash >= min ? "" : "disabled"}>🔨 Bid</button></div>${aucRaiseHTML(l)}`
+    const sug = [min, min + 40, min + 90, Math.round(q2.price / 10) * 10].filter((v, k, a) => v >= min && v <= top && a.indexOf(v) === k).sort((a, b) => a - b);
+    const body = mine ? `<div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${v > cash ? "🏦 " : ""}${money(v)}</button>`).join("")}</div>
+        <div class="bidrow" style="margin-top:8px"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="${min}" max="${top}" step="10" value="${Math.min(top, min)}"><button class="sm" data-bd="10">+10</button></div>
+        <p class="small bidplan" id="bidplan" hidden></p>
+        <div class="row end" style="margin-top:12px"><button class="bad" data-g="bidpass">Drop out</button><button class="pri big" data-g="bidraise" ${top >= min ? "" : "disabled"}>🔨 Bid</button></div>${aucRaiseHTML(l)}`
       : `<p class="muted small" style="text-align:center;margin:10px 0 0">${u.turn >= 0 && st.pl[u.turn] ? `<span class="spin"></span> ${esc(u.turn === me ? "You" : st.pl[u.turn].n)} ${u.turn === me ? "are" : "is"} deciding…` : ""}${l.aucIn ? "" : st.pl[me] && !watching ? "<br>You’re out of this one." : ""}</p>`;
     modal(`<h2>🔨 Auction</h2>${propCard(st, u.sq)}<div class="auchi">${u.lead >= 0 ? `Highest bid: <b>${money(u.hi)}</b> by <b>${esc(u.lead === me ? "you" : st.pl[u.lead].n)}</b>` : `No bids yet: the opening bid is ${money(min)} or more`}</div>
-      <div class="achips">${chips}</div><p class="small muted" style="margin:6px 0 0">${mine ? `Your turn: bid at least ${money(min)} (you have ${money(cash)})${cash < min && l.aucRaise ? ": raise some money below first" : ""}, or drop out.` : "The bidding goes around the table. Raise or drop out: the last bidder standing wins."}</p>${body}`, { kind: "bid" });
+      <div class="achips">${chips}</div><p class="small muted" style="margin:6px 0 0">${mine ? `Your turn: bid at least ${money(min)} (you have ${money(cash)}${l.aucRaise && top > cash ? `, or up to ${money(top)} if you mortgage` : ""}), or drop out.` : "The bidding goes around the table. Raise or drop out: the last bidder standing wins."}</p>${body}`, { kind: "bid" });
+    if (mine) bidPlanUI();
   }
   function openBid() {
     const u = st.auc; if (!u) return;
     if (u.open) { openAuction(); return; }
-    const q2 = SQ[u.sq], cash = st.pl[me].cash, sug = [0, Math.round(q2.price / 2 / 10) * 10, q2.price, Math.round(q2.price * 1.25 / 10) * 10].filter((v, i, a) => v <= cash && a.indexOf(v) === i);
-    const box = modal(`<h2>🔨 Sealed bid</h2>${propCard(st, u.sq)}<p class="small muted">Everyone bids once, in secret. The highest bid wins and pays it. A tie goes to whoever bid first. Bid 0 to pass. You have ${money(cash)}.</p>
-      <div class="bidrow"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="0" max="${cash}" step="5" value="${Math.min(cash, Math.round(q2.price * 0.6 / 5) * 5)}"><button class="sm" data-bd="10">+10</button></div>
-      <div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${v ? money(v) : "Pass (0)"}</button>`).join("")}</div>
+    const l0 = L(), q2 = SQ[u.sq], cash = st.pl[me].cash, top = cash + (l0.aucRaise ? POLY.raisable(st, me) : 0), sug = [0, Math.round(q2.price / 2 / 10) * 10, q2.price, Math.round(q2.price * 1.25 / 10) * 10].filter((v, i, a) => v <= top && a.indexOf(v) === i);
+    const box = modal(`<h2>🔨 Sealed bid</h2>${propCard(st, u.sq)}<p class="small muted">Everyone bids once, in secret. The highest bid wins and pays it. A tie goes to whoever bid first. Bid 0 to pass. You have ${money(cash)}${top > cash ? ` (up to ${money(top)} if you mortgage)` : ""}.</p>
+      <div class="bidrow"><button class="sm" data-bd="-10">−10</button><input type="number" id="bidv" min="0" max="${top}" step="5" value="${Math.min(cash, Math.round(q2.price * 0.6 / 5) * 5)}"><button class="sm" data-bd="10">+10</button></div>
+      <div class="bidrow" style="margin-top:8px">${sug.map(v => `<button class="sm" data-bs="${v}">${v > cash ? "🏦 " : ""}${v ? money(v) : "Pass (0)"}</button>`).join("")}</div>
+      <p class="small bidplan" id="bidplan" hidden></p>
       <div class="row end" style="margin-top:12px"><button class="pri big" data-g="bid">Bid</button></div>${aucRaiseHTML(L())}<div class="small muted" id="bidwho" style="margin-top:6px"></div>`, { kind: "bid" });
     bidWho();
+    bidPlanUI();
   }
   function bidWho() { if (st && st.auc && st.auc.open) { if (modalOpen("bid")) openAuction(); return; } const el = $("bidwho"); if (!el || !st.auc) return; el.innerHTML = "Bids in: " + (st.auc.ord.length ? st.auc.ord.map(i => esc(st.pl[i].n) + " ✔").join(", ") : "none yet"); }
 
@@ -783,7 +832,7 @@ const Game = (() => {
     const tw = e.target.closest("[data-tw]"); if (tw && tr && modalOpen("trade")) { tr.to = +tw.dataset.tw; tr.get = { c: 0, p: [], j: [0, 0] }; Sfx.play("click"); drawTrade(); return; }
     const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; Sfx.play("click"); renderTabs(); renderPane(); return; }
     const pa = e.target.closest("[data-pa]");
-    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (modalOpen("raise")) setTimeout(openRaise, 30); if (modalOpen("bid")) setTimeout(() => { if (st.auc && st.auc.open) openAuction(); else openBid(); }, 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
+    if (pa) { const sq = +pa.dataset.sq, ok = await act({ a: pa.dataset.pa, sq }); if (ok) { if (modalOpen("card")) cardModal(sq); if (modalOpen("build")) setTimeout(openBuild, 30); if (modalOpen("raise")) setTimeout(openRaise, 30); if (modalOpen("bid")) setTimeout(() => { if (st.auc && st.auc.open) openAuction(); else openBid(); }, 30); if (buyOpen && L().decline) setTimeout(() => buySpot(true), 30); if (tab === "mine") setTimeout(renderPane, 30); } return; }
     const ta = e.target.closest("[data-ta]");
     if (ta) {
       const id = +ta.dataset.id, k = ta.dataset.ta;
@@ -801,16 +850,33 @@ const Game = (() => {
     if (k === "giveup") { closeModal(); Spot.close(); await act({ a: "leave" }); return; }
     if (k === "skipend") { finishNow(); return; }
     if (k === "spot") { buySpot(); return; }
+    if (k === "mortbuy") {   // the "Mortgage to buy or bid" rule: raise exactly what's needed, then buy
+      const l = L(); if (!l.decline || l.buy) { if (l.buy) { Spot.close(); await act({ a: "buy" }); } return; }
+      const plan = planRaise(SQ[st.pl[me].pos].price); if (!plan) { toast("Even mortgaging everything isn’t enough."); return; }
+      g.disabled = true; if (await runPlan(plan) && L().buy) { Spot.close(); await act({ a: "buy" }); } else if (buyOpen) buySpot(true);
+      return;
+    }
     if (k === "build") { openBuild(); return; }
     if (k === "full") { bigMode(); return; }
     if (k === "bidopen") { openBid(); return; }
     if (k === "bidraise" || k === "bidpass") {
       const u = st.auc; if (!u || !u.open) return;
       let v = 0;
-      if (k === "bidraise") { v = Math.floor(+$("bidv").value || 0); const min = u.hi + POLY.AUC_STEP; if (v < min) { toast("Bid at least " + money(min) + "."); return; } if (v > st.pl[me].cash) { toast("You only have " + money(st.pl[me].cash) + "."); return; } }
+      if (k === "bidraise") {
+        v = Math.floor(+$("bidv").value || 0); const min = u.hi + POLY.AUC_STEP; if (v < min) { toast("Bid at least " + money(min) + "."); return; }
+        if (v > st.pl[me].cash) {   // the "Mortgage to buy or bid" rule: raise the difference first
+          const plan = L().aucRaise && planRaise(v); if (!plan) { toast("You only have " + money(st.pl[me].cash) + "."); return; }
+          g.disabled = true; const ok = await runPlan(plan); aucKey = "";
+          if (!ok || !st.auc || st.auc.turn !== me) { if (modalOpen("bid")) openAuction(); return; }
+        }
+      }
       g.disabled = true; aucKey = ""; await act({ a: "bid", v }); if (modalOpen("bid")) openAuction(); return;
     }
-    if (k === "bid") { const v = Math.max(0, Math.floor(+$("bidv").value || 0)); if (v > st.pl[me].cash) { toast("You only have " + money(st.pl[me].cash) + "."); return; } closeModal("bid"); await act({ a: "bid", v }); return; }
+    if (k === "bid") {
+      const v = Math.max(0, Math.floor(+$("bidv").value || 0));
+      if (v > st.pl[me].cash) { const plan = L().aucRaise && planRaise(v); if (!plan) { toast("You only have " + money(st.pl[me].cash) + "."); return; } g.disabled = true; if (!(await runPlan(plan))) { if (modalOpen("bid")) openBid(); return; } }
+      closeModal("bid"); await act({ a: "bid", v }); return;
+    }
     if (k === "autoraise") { if (modalOpen("raise")) closeModal(); await autoRaise(); return; }
     if (k === "bankruptask") { modal(`<h2>Go bankrupt?</h2><p>You’re out of the game and ${st.debt && st.debt.to >= 0 ? esc(st.pl[st.debt.to].n) + " gets everything you own" : "your properties go back to the bank"}. Only do this if you really can’t raise ${money(st.debt ? st.debt.amt : 0)}.</p><div class="row end"><button data-x="1">Keep trying</button><button class="bad" data-g="bankrupt">Go bankrupt</button></div>`); return; }
     if (k === "bankrupt") { closeModal(); await act({ a: "bankrupt" }); return; }

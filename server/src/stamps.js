@@ -13,6 +13,9 @@
      POST /stamps/claim      { id }    one of the CLAIMABLE stamps
      GET  /stamps/news       BAC News: real highlights from every game (fixed sentences + leaderboard names only)
      GET  /stamps/live       for the "live nods": KtCA's #1, BACopoly's last online winner, this week's longest BACLife
+     GET  /stamps/top        🏆 the stamp leaderboard (most stamps; a tie goes to whoever got there first) + your place if you're logged in
+     GET  /stamps/admin/news            admins: every headline (newest first), who it's about and whether it's in the public feed
+     POST /stamps/admin/hide  { id, hidden }  admins: take a headline out of the public feed (or put it back)
 
    BAC News never says anything about the daily mayor (that stays inside Keep the Call Alive).
    The catalog (names, looks, rules) is stampdata.js, an IDENTICAL copy of shared/stampdata.js.
@@ -31,7 +34,12 @@ export const STAMP_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_news_user ON news (user_id)",
   "CREATE TABLE IF NOT EXISTS live_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
 ];
-const NEWS_KEEP = 150;
+const NEWS_KEEP = 150, FEED = 30;   // headlines kept, and how many of the newest public ones the games show
+// tables that already existed get their new columns here (index.js calls this once, after STAMP_SCHEMA)
+export async function stampUpgrade(env) {
+  const cols = (await env.DB.prepare("PRAGMA table_info(news)").all()).results.map(c => c.name);
+  if (cols.length && !cols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE news ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }   // 1 = an admin took it out of the feed
+}
 // people who show up on leaderboards (and so may show up in the news): public, not banned, and with a name they chose or a linked Discord
 const VISIBLE = "u.public = 1 AND u.banned = 0 AND (u.name_custom = 1 OR u.discord_id IS NOT NULL)";
 const J = (t, d) => { try { return t ? JSON.parse(t) : d; } catch { return d; } };
@@ -41,8 +49,8 @@ const num = v => (Number.isFinite(+v) ? +v : 0);
 async function facts(env, user) {
   const uid = user.id, one = (q, ...a) => env.DB.prepare(q).bind(...a).first().catch(() => null), all = (q, ...a) => env.DB.prepare(q).bind(...a).all().then(r => r.results).catch(() => []);
   const [sv, cards, arc, gift, fr, pp, ps, pseen, ls, lseen, ms, mslot, mseen, mpvp, bp, bg, nw] = await Promise.all([
-    one("SELECT all_tot, leg, ach, boss_w FROM saves WHERE user_id = ?", uid),
-    one("SELECT COUNT(DISTINCT c.card) AS kinds FROM cards c WHERE c.user_id = ? AND c.n > 0", uid),
+    one("SELECT all_tot, leg, ach, boss_w, play FROM saves WHERE user_id = ?", uid),
+    one("SELECT COUNT(DISTINCT c.card) AS kinds, MAX(c.foil) AS foil, MAX(CASE WHEN c.card LIKE '%-3' THEN 1 ELSE 0 END) AS legend FROM cards c WHERE c.user_id = ? AND c.n > 0", uid),
     one("SELECT COUNT(*) AS n FROM arcade WHERE user_id = ?", uid),
     one("SELECT 1 AS y FROM gifts WHERE sender = ? LIMIT 1", uid),
     one("SELECT COUNT(*) AS n FROM friendships WHERE (a = ? OR b = ?) AND status = 'accepted'", uid, uid),
@@ -57,13 +65,14 @@ async function facts(env, user) {
     one("SELECT wins FROM mon_pvp WHERE user_id = ?", uid),
     one("SELECT total, full, streak, best, last FROM bagel_prof WHERE user_id = ?", uid),
     all("SELECT game, COUNT(*) AS n FROM bagels WHERE user_id = ? GROUP BY game", uid),
-    one("SELECT 1 AS y FROM news WHERE user_id = ? LIMIT 1", uid),
+    one("SELECT 1 AS y FROM news WHERE user_id = ? AND hidden = 0 LIMIT 1", uid),
   ]);
   const T = pp ? J(pp.tot, {}) : {}, g = { ktca: 0, poly: 0, life: 0, mon: 0 };
   bg.forEach(r => { if (r.game in g) g[r.game] = r.n; });
   const visible = user.public && !user.banned && (user.name_custom || user.discord_id);
   return {
-    k: { save: !!sv, tot: sv ? num(sv.all_tot) : 0, leg: sv ? num(sv.leg) : 0, ach: sv ? num(sv.ach) : 0, boss: sv ? num(sv.boss_w) : 0, cards: cards ? num(cards.kinds) : 0, arcade: arc ? num(arc.n) : 0, gift: !!gift },
+    k: { save: !!sv, tot: sv ? num(sv.all_tot) : 0, leg: sv ? num(sv.leg) : 0, ach: sv ? num(sv.ach) : 0, boss: sv ? num(sv.boss_w) : 0, cards: cards ? num(cards.kinds) : 0, arcade: arc ? num(arc.n) : 0, gift: !!gift,
+         play: sv ? num(sv.play) : 0, legcard: !!(cards && num(cards.legend)), foil: !!(cards && num(cards.foil)) },
     p: { seen: !!(pseen || pp || ps), games: Math.max(num(T.games), ps ? num(ps.games) : 0), wins: num(T.wins), online: num(T.online), owins: num(T.owins), tim: num(T.tim), level: pp ? POLY.PROG.levelOf(pp.xp).level : 1, nach: pp ? num(pp.nach) : 0 },
     l: { seen: !!(lseen || ls), lives: ls ? num(ls.lives) : 0, age: ls ? num(ls.best_age) : 0, worth: ls ? num(ls.best_worth) : 0, fol: ls ? num(ls.best_fol) : 0, nach: ls ? num(ls.nach) : 0 },
     m: { seen: !!(mseen || ms || mslot), save: !!(ms || mslot), badges: ms ? num(ms.badges) : 0, dex: ms ? num(ms.dex) : 0, golden: ms ? num(ms.golden) : 0, champ: !!(ms && ms.champ_ms), pct: ms ? num(ms.pct) : 0, pvp: mpvp ? num(mpvp.wins) : 0 },
@@ -71,12 +80,20 @@ async function facts(env, user) {
     x: { friends: fr ? num(fr.n) : 0, news: !!(nw && visible), claim: {} },
   };
 }
-// what the four cross-game stamps unlock (worked out from the games themselves, so it never lags behind)
-const crossFrom = f => ({ dice: f.m.badges >= 1, sticker: f.p.wins >= 1, headset: f.k.boss >= 1 });
-export async function stampCross(env, uid) {
+// what stamps unlock in other games (CROSS in stampdata.js): { dice: true, ring: false, ... }. A stamp, once stamped, keeps its unlock.
+const crossOf = have => { const o = {}; for (const k in SD.CROSS) o[k] = !!have[SD.CROSS[k].stamp]; return o; };
+const CROSS_IDS = [...new Set(Object.values(SD.CROSS).map(c => c.stamp))];
+export async function stampCross(env, uid) {   // BACopoly's shop asks this one (the other games read it from GET /stamps)
   const one = (q, ...a) => env.DB.prepare(q).bind(...a).first().catch(() => null);
-  const [ms, pp, sv] = await Promise.all([one("SELECT badges FROM mon_stats WHERE user_id = ?", uid), one("SELECT tot FROM poly_prof WHERE user_id = ?", uid), one("SELECT boss_w FROM saves WHERE user_id = ?", uid)]);
-  return { dice: !!(ms && ms.badges >= 1), sticker: num(J(pp && pp.tot, {}).wins) >= 1, headset: !!(sv && sv.boss_w >= 1) };
+  const [rows, ms, pp, sv, bp] = await Promise.all([
+    env.DB.prepare(`SELECT id FROM stamps WHERE user_id = ? AND id IN (${CROSS_IDS.map(() => "?").join(",")})`).bind(uid, ...CROSS_IDS).all().then(r => r.results).catch(() => []),
+    one("SELECT badges, champ_ms FROM mon_stats WHERE user_id = ?", uid), one("SELECT tot FROM poly_prof WHERE user_id = ?", uid),
+    one("SELECT boss_w, ach FROM saves WHERE user_id = ?", uid), one("SELECT full, best FROM bagel_prof WHERE user_id = ?", uid)]);
+  const have = {}; rows.forEach(r => { have[r.id] = 1; });
+  // not stamped yet (they haven't opened a BAC page since)? the games' own numbers count too
+  const f = { m: { badges: num(ms && ms.badges), champ: !!(ms && ms.champ_ms) }, p: { wins: num(J(pp && pp.tot, {}).wins) }, k: { boss: num(sv && sv.boss_w), ach: num(sv && sv.ach) }, b: { full: num(bp && bp.full), best: num(bp && bp.best) }, l: {}, x: { claim: {} } };
+  CROSS_IDS.forEach(id => { try { if (!have[id] && SD.BY_ID[id].t(f)) have[id] = 1; } catch (e) { /* needs numbers we didn't read: the stamp itself counts */ } });
+  return crossOf(have);
 }
 
 /* ---------- a player's whole stamp book (and any stamps they just earned) ---------- */
@@ -95,7 +112,7 @@ async function stampState(env, user, extra) {
   const days = {}; cal.forEach(r => { days[r.day] = (days[r.day] || "") + r.game[0]; });
   const yday = SD.dayAdd(today, -1), streak = f.b.last === today || f.b.last === yday ? f.b.streak : 0;
   const prog = { k: f.k, p: f.p, l: f.l, m: { badges: f.m.badges, dex: f.m.dex, golden: f.m.golden, pvp: f.m.pvp }, b: { total: f.b.total, full: f.b.full, best: f.b.best }, x: { friends: f.x.friends } };
-  return Object.assign({ v: SD.VERSION, today, have, fresh, prog, bagels: { today: days[today] || "", total: f.b.total, full: f.b.full, streak, best: f.b.best, days }, cross: crossFrom(f) }, extra || {});
+  return Object.assign({ v: SD.VERSION, today, have, fresh, prog, bagels: { today: days[today] || "", total: f.b.total, full: f.b.full, streak, best: f.b.best, days }, cross: crossOf(have) }, extra || {});
 }
 
 /* ---------- BAC News ---------- */
@@ -132,11 +149,59 @@ async function newsList(req, env, url, H, ctx) {
   let hit = await cache.match(key), payload;
   if (hit) payload = await hit.text();
   else {
-    const rows = (await env.DB.prepare(`SELECT n.id, n.at, n.game, n.kind, n.v, u.name FROM news n JOIN users u ON u.id = n.user_id WHERE ${VISIBLE} ORDER BY n.id DESC LIMIT 30`).all()).results;
+    const rows = (await env.DB.prepare(`SELECT n.id, n.at, n.game, n.kind, n.v, u.name FROM news n JOIN users u ON u.id = n.user_id WHERE ${VISIBLE} AND n.hidden = 0 ORDER BY n.id DESC LIMIT ${FEED}`).all()).results;
     payload = JSON.stringify({ items: rows.map(r => ({ id: r.id, at: r.at, game: r.game, kind: r.kind, name: r.name, text: newsText(r.kind, r.v, r.name) })).filter(r => r.text) });
     ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=60" } })));
   }
   return new Response(payload, { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
+}
+
+// 🛠 admins: every headline, and why one isn't in the feed. ("feed" = one of the newest FEED public ones the games show right now)
+async function newsAdmin(env) {
+  const rows = (await env.DB.prepare("SELECT n.id, n.at, n.game, n.kind, n.v, n.user_id, n.hidden, u.name, u.discord_name, u.public, u.banned, u.name_custom, u.discord_id FROM news n LEFT JOIN users u ON u.id = n.user_id ORDER BY n.id DESC LIMIT 200").all()).results;
+  let shown = 0;
+  const items = rows.map(r => {
+    const text = r.name ? newsText(r.kind, r.v, r.name) : "";
+    const why = r.hidden ? "hidden" : !r.name ? "gone" : r.banned ? "banned" : !r.public ? "private" : !(r.name_custom || r.discord_id) ? "noname" : !text ? "old" : "";
+    const feed = !why && shown < FEED; if (feed) shown++;
+    return { id: r.id, at: r.at, game: r.game, kind: r.kind, text: text || r.kind, name: r.name || "", discord: r.discord_name || "", uid: r.user_id, hidden: !!r.hidden, why: why || (feed ? "" : "older"), feed };
+  });
+  return { items, keep: NEWS_KEEP, feed: FEED };
+}
+async function newsHide(env, url, b) {
+  const id = parseInt(b.id, 10); if (!id) return null;
+  const r = await env.DB.prepare("UPDATE news SET hidden = ? WHERE id = ?").bind(b.hidden === false ? 0 : 1, id).run();
+  try { await caches.default.delete(new Request(url.origin + "/stamps/news")); } catch (e) { /* other places catch up within a minute */ }
+  return !!(r.meta && r.meta.changes);
+}
+
+/* ---------- 🏆 the stamp leaderboard ---------- */
+// the catalog's ids written straight into the SQL (they're our own [a-z0-9_] names, so this is safe, and it avoids the limit on bound values)
+const sqlIds = l => l.map(x => { if (!/^[a-z0-9_]+$/.test(x.id)) throw new Error("bad stamp id"); return "'" + x.id + "'"; }).join(",");
+const ALL_IDS = sqlIds(SD.LIST), GOLD_IDS = sqlIds(SD.LIST.filter(x => x.r === 1)), HOLO_IDS = sqlIds(SD.LIST.filter(x => x.r === 2));
+async function stampTop(req, env, url, H, ctx, user) {
+  const cache = caches.default, key = new Request(url.origin + "/stamps/top");
+  let payload = null;
+  try { const hit = await cache.match(key); if (hit) payload = await hit.text(); } catch (e) {}
+  if (!payload) {
+    const rows = (await env.DB.prepare(`SELECT u.id, u.name, u.avatar, COUNT(*) AS n, MAX(s.at) AS last, SUM(CASE WHEN s.id IN (${GOLD_IDS}) THEN 1 ELSE 0 END) AS g, SUM(CASE WHEN s.id IN (${HOLO_IDS}) THEN 1 ELSE 0 END) AS h
+      FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id IN (${ALL_IDS}) GROUP BY s.user_id ORDER BY n DESC, last ASC LIMIT 50`).all()).results;
+    payload = JSON.stringify({ total: SD.LIST.length, rows: rows.map(r => ({ id: r.id, name: r.name, av: H.avUrl ? H.avUrl(url.origin, r.id, r.avatar) : "", n: r.n, gold: r.g || 0, holo: r.h || 0, at: r.last })) });
+    try { ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" } }))); } catch (e) {}
+  }
+  const out = JSON.parse(payload);
+  if (user) {   // your own place (not cached: it's yours)
+    const mine = await env.DB.prepare(`SELECT COUNT(*) AS n, MAX(at) AS last FROM stamps WHERE user_id = ? AND id IN (${ALL_IDS})`).bind(user.id).first().catch(() => null);
+    const vis = await env.DB.prepare(`SELECT 1 AS y FROM users u WHERE u.id = ? AND ${VISIBLE}`).bind(user.id).first().catch(() => null);
+    const n = mine ? num(mine.n) : 0, last = mine ? num(mine.last) : 0;
+    out.me = { id: user.id, n, hidden: !vis, rank: null, of: 0 };
+    if (vis && n) {
+      const r = await env.DB.prepare(`WITH t AS (SELECT s.user_id, COUNT(*) AS n, MAX(s.at) AS last FROM stamps s JOIN users u ON u.id = s.user_id WHERE ${VISIBLE} AND s.id IN (${ALL_IDS}) GROUP BY s.user_id)
+        SELECT (SELECT COUNT(*) FROM t WHERE t.n > ? OR (t.n = ? AND t.last < ?)) AS above, (SELECT COUNT(*) FROM t) AS of`).bind(n, n, last).first().catch(() => null);
+      if (r) { out.me.rank = num(r.above) + 1; out.me.of = num(r.of); }
+    }
+  }
+  return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
 }
 
 /* ---------- the live nods (BACemon's arcade cabinet, board game and TV) ---------- */
@@ -180,23 +245,32 @@ async function foundBagel(env, user, game) {
 export async function stampRoute(req, env, ctx, url, path, m, user, H) {
   if (path === "/stamps/news" && m === "GET") return newsList(req, env, url, H, ctx);
   if (path === "/stamps/live" && m === "GET") return liveData(req, env, url, H, ctx);
+  if (path === "/stamps/top" && m === "GET") return stampTop(req, env, url, H, ctx, user && !user.banned ? user : null);
   if (!user) return H.fail(req, env, 401, "Log in to collect stamps.");
   if (user.banned) return H.fail(req, env, 403, "This account can’t collect stamps.");
-  if (path === "/stamps" && m === "GET") return H.json(req, env, await stampState(env, user));
+  const adm = !!(H.isAdmin && H.isAdmin(env, user.id)), A = o => (adm ? Object.assign(o || {}, { admin: 1, newsTop: newsTop }) : o);
+  let newsTop = 0; if (adm) newsTop = num(((await env.DB.prepare("SELECT MAX(id) AS m FROM news").first().catch(() => null)) || {}).m);
+  if (path === "/stamps" && m === "GET") return H.json(req, env, await stampState(env, user, A()));
   const body = async () => { try { return await req.json(); } catch { return {}; } };
+  if (path.startsWith("/stamps/admin/")) {
+    if (!adm) return H.fail(req, env, 403, "Not an admin.");
+    if (path === "/stamps/admin/news" && m === "GET") return H.json(req, env, await newsAdmin(env));
+    if (path === "/stamps/admin/hide" && m === "POST") { const ok = await newsHide(env, url, await body()); return ok === null ? H.fail(req, env, 400, "Need a headline number.") : H.json(req, env, { ok: true, changed: ok }); }
+    return null;
+  }
   if (path === "/stamps/bagel" && m === "POST") {
     const b = await body(), game = String(b.game || "");
     if (!SD.BAGEL_GAMES.some(g => g.id === game)) return H.fail(req, env, 400, "That isn’t a BAC game.");
     const rk = "bagel:" + user.id, r = await H.rateGet(env, rk); if (r && r.n >= 40) return H.fail(req, env, 429, "Slow down a little.");
     await H.rateHit(env, rk, 3600e3);
     const res = await foundBagel(env, user, game);
-    return H.json(req, env, await stampState(env, user, { found: game, ...res }));
+    return H.json(req, env, await stampState(env, user, A({ found: game, ...res })));
   }
   if (path === "/stamps/claim" && m === "POST") {
     const b = await body(), id = String(b.id || "");
     if (!SD.CLAIMABLE.includes(id)) return H.fail(req, env, 400, "That stamp can’t be claimed.");
     const r = await env.DB.prepare("INSERT OR IGNORE INTO stamps (user_id, id, at) VALUES (?, ?, ?)").bind(user.id, id, Date.now()).run();
-    const st = await stampState(env, user);
+    const st = await stampState(env, user, A());
     if (r.meta && r.meta.changes && !st.fresh.includes(id)) st.fresh.unshift(id);   // it was new just now: show it
     return H.json(req, env, st);
   }

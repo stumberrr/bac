@@ -4,6 +4,9 @@
    - 🥯 the daily golden bagel hunt: the day's first golden bagel wears a little stamp (game.js spawnGold asks ktcaDailyBagel())
    - 🐾 a wild BACemon sometimes wanders along the bottom of the call. Spot it and it waves (and you get a stamp, nothing else)
    - 📰 BAC News: now and then a real highlight from another BAC game shows up in the ticker line
+   - 🐾 Call Buddy (the First Badge stamp in BACemon): a BACemon sits next to your call. Tap it for the next one
+   - ✨ the golden Hey, look! button (the Bagel Week stamp)
+   Both can be switched off in the Stamp Book's 🎁 Unlocks page (BACStamps.xOn).
    ========================================================================== */
 (() => {
   if (typeof BACStamps === "undefined" || !BACStamps) return;
@@ -60,6 +63,28 @@
     if ((newsIn -= 5) <= 0) { newsIn = (11 + Math.random() * 8) * 60; newsLine().catch(() => {}); }
   }, 5000);
 
-  window.ktcaCross = { visit, newsLine };   // (handy for testing)
+  /* ---------- 🐾 Call Buddy and ✨ the golden button (stamp unlocks; just for show) ---------- */
+  const BUDDY = "ktca-buddy";
+  let buddyEl = null;
+  function buddy() {
+    const cm = $("cmain"), on = BACStamps.xOn("buddy");
+    if (!on || !cm) { if (buddyEl) { buddyEl.remove(); buddyEl = null; } return; }
+    if (buddyEl) return;
+    let k = (+LS.get(BUDDY) || 0) % VISITORS.length;
+    const b = document.createElement("button"); b.className = "buddy"; b.id = "buddy";
+    const show = () => { const [id, name] = VISITORS[k]; b.innerHTML = `<img src="img/visitors/${id}.png" alt="" width="64" height="64" draggable="false"><span class="bt">${name}</span>`; b.setAttribute("aria-label", "Call Buddy: " + name + " (tap for another one)"); b.title = name; };
+    show();
+    b.addEventListener("click", e => {
+      e.stopPropagation(); k = (k + 1) % VISITORS.length; LS.set(BUDDY, String(k));
+      b.classList.remove("hop", "say"); void b.offsetWidth; b.classList.add("hop");
+      setTimeout(() => { show(); b.classList.add("say"); }, 170); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove("say"), 1500);
+    });
+    cm.appendChild(b); buddyEl = b;
+  }
+  function heyGold() { const h = $("hey"); if (h) h.classList.toggle("heygold", BACStamps.xOn("heygold")); }
+  const applyX = () => { buddy(); heyGold(); };
+  BACStamps.on("state", applyX); applyX();
+
+  window.ktcaCross = { visit, newsLine, applyX };   // (handy for testing)
 
 })();

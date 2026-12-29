@@ -132,27 +132,45 @@
     }
   }
 
-  /* ---------- ⭐ the Winner sticker (a BACopoly stamp unlocks it): drawn on the Trainer Card ---------- */
-  M.cardSticker = function (x, y) {
-    if (!BS() || !BS().cross().sticker) return;
-    const img = M.getc("sticker", () => {
+  /* ---------- stickers on the Trainer Card (Stamp Book unlocks): ⭐ Winner (BACopoly), 🥯 golden bagel (Bagel Day), 📞 call (100 KtCA achievements) ---------- */
+  // each is a 20x20 round sticker: a white rim, a dark outline, and a picture in the middle
+  function sticker(key, inner, pal) {
+    return M.getc(key, () => {
       const rows = [];
       for (let j = 0; j < 20; j++) {
         let r = "";
-        for (let i = 0; i < 20; i++) {
-          const d = Math.hypot(i - 9.5, j - 9.5);
-          let c = d <= 7.3 ? "Y" : d <= 8.7 ? "W" : d <= 9.7 ? "k" : ".";
-          if (j >= 3 && j <= 4 && i >= 7 && i <= 10 && c === "Y") c = "o";   // a shine
-          if (i >= 6 && i <= 13 && j >= 6 && j <= 13) c = i === 6 || i === 13 || j === 6 || j === 13 ? "k" : "w";   // a little die showing five
-          if ([[8, 8], [11, 8], [8, 11], [11, 11]].some(([a, b]) => (i === a || i === a + 0) && j === b)) c = "k";
-          if ((i === 9 || i === 10) && (j === 9 || j === 10)) c = i === j ? "k" : "w";
-          r += c;
-        }
+        for (let i = 0; i < 20; i++) { const d = Math.hypot(i - 9.5, j - 9.5); r += d <= 7.3 ? inner(i, j, d) : d <= 8.7 ? "W" : d <= 9.7 ? "k" : "."; }
         rows.push(r);
       }
-      return ART.fromRows(rows, { Y: "#e8b020", W: "#f8f8f8", k: "#283040", w: "#ffffff", o: "#fff4b0" }, 20);
+      return ART.fromRows(rows, Object.assign({ W: "#f8f8f8", k: "#283040" }, pal), 20);
     });
-    M.ctx().drawImage(img, x, y);
+  }
+  const winner = () => sticker("sticker", (i, j) => {
+    let c = "Y";
+    if (j >= 3 && j <= 4 && i >= 7 && i <= 10) c = "o";   // a shine
+    if (i >= 6 && i <= 13 && j >= 6 && j <= 13) c = i === 6 || i === 13 || j === 6 || j === 13 ? "k" : "w";   // a little die showing five
+    if ([[8, 8], [11, 8], [8, 11], [11, 11]].some(([a, b]) => i === a && j === b)) c = "k";
+    if ((i === 9 || i === 10) && (j === 9 || j === 10)) c = i === j ? "k" : "w";
+    return c;
+  }, { Y: "#e8b020", w: "#ffffff", o: "#fff4b0" });
+  const bagelSt = () => sticker("sticker_bagel", (i, j, d) => {
+    const b = Math.hypot(i - 9.5, j - 9.8);
+    if (b < 2.2) return "c";                                       // the hole
+    if (b < 6.3) {                                                 // the bagel: golden, darker underneath, a few sesame seeds
+      if ([[7, 6], [12, 6], [6, 10], [13, 9], [9, 13], [11, 13]].some(([a, q]) => a === i && q === j)) return "s";
+      if (b > 5.2 && j > 10) return "y"; if (b < 3.2 && j < 9) return "y";
+      return (i < 9 && j < 8 && b > 4) ? "o" : "Y";
+    }
+    return "c";
+  }, { c: "#c8e0f8", Y: "#e8a830", y: "#b87818", o: "#f8d878", s: "#fff8e0" });
+  const PHONE = ["...........", ".##........", ".###.......", ".###.......", "..##.......", "..###......", "...###.....", "....####.##", ".....######", "......#####", ".........##"];
+  const callSt = () => sticker("sticker_call", (i, j) => { const r = PHONE[j - 4], c = r && r[i - 4]; return c === "#" ? "w" : (i + j) % 7 === 0 && j < 8 ? "B" : "b"; }, { b: "#3858c8", B: "#5878e0", w: "#ffffff" });
+  M.cardSticker = function (x, y) {
+    const bs = BS(); if (!bs) return;
+    const on = k => (bs.xOn ? bs.xOn(k) : !!bs.cross()[k]), ctx = M.ctx();
+    if (on("sticker_bagel")) ctx.drawImage(bagelSt(), x - 40, y - 28);
+    if (on("sticker_call")) ctx.drawImage(callSt(), x - 38, y);
+    if (on("sticker")) ctx.drawImage(winner(), x, y);
   };
 
   /* ---------- the book: STAMPS in the ONLINE menu (net.js), and the game stops reading keys while it's open ---------- */

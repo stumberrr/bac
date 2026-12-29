@@ -6,6 +6,13 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:11, v:"1.10", date:"Dec 28, 2026", title:"Mortgage to buy", items:[
+  "🏦 The Mortgage for auctions rule is now Mortgage to buy or bid (still on by default). Land on a property you can’t afford and you can mortgage right in its For sale card and buy it, so it never goes to auction. 🏦 Mortgage & buy does it in one tap, or pick what to mortgage yourself.",
+  "🔨 Auctions are easier too: type the bid you want, even more than your cash. The window shows what it will mortgage, and 🏦 Mortgage & bid does it in one tap.",
+  "🤖 Bots mortgage to buy the last property of a set as well.",
+  "🥯 New in the 🛍️ Shop, unlocked by stamps from the other BAC games: a Bagel Day ring, and the BACemon Champion and Boss Hunter titles.",
+  "📮 The Stamp Book has 22 new stamps and a 🏆 stamp leaderboard."
+ ]},
  {n:10, v:"1.9", date:"Dec 28, 2026", title:"No time limit, and stamps", items:[
   "♾️ New games have no round limit by default: play until one player is left. Want a time limit? Pick 20, 40 or 80 rounds in the rules (the old 40-round game is the ⏱️ 40 rounds preset now).",
   "🏦 New house rule, on by default: Mortgage for auctions. On your turn to bid you can sell upgrades and mortgage properties to raise the money first (🏦 in the auction window). Turn it off to bid only with the cash you have. Bots use it too, to finish their sets. Games already going keep their old rules.",

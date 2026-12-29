@@ -92,7 +92,7 @@ const Screens = (() => {
       ${chk("bagels", "Bagels 🥯", "Golden bagels turn up on the board. So do Timrek’s counterfeit ones, and the odd winter bagel…")}
       <div class="ghead">House rules</div>
       <div class="opt"><label>Auctions<small>${!set.auction ? "If someone doesn’t buy a property, it just stays unsold." : set.bidMode === "sealed" ? "If someone doesn’t buy a property, everyone bids on it once, in secret. The highest bid wins." : "If someone doesn’t buy a property, the bidding goes around the table: raise or drop out. The last bidder standing wins."}</small></label><span class="seg">${[["open", "Open"], ["sealed", "Sealed bids"], ["off", "Off"]].map(([v, n]) => `<button data-f="aucmode" data-v="${v}" class="${(!set.auction ? "off" : set.bidMode === "sealed" ? "sealed" : "open") === v ? "on" : ""}">${n}</button>`).join("")}</span></div>
-      ${set.auction ? chk("aucMort", "Mortgage for auctions", "On your turn to bid, you can sell upgrades and mortgage properties to raise the money first. Off: bid only with the cash you have") : ""}
+      ${chk("aucMort", "Mortgage to buy or bid", "Land on a property you can’t afford (or it’s your turn to bid in an auction)? Sell upgrades and mortgage properties to raise the money right there. Off: you need the cash in hand")}
       ${chk("jackpot", "BAC jar", "Taxes, card fines and WAC bail go into a jar in the middle. Land on Back And Committed to take it all")}
       ${chk("jailRent", "Collect rent in WAC", "Players stuck in We Are Committed still collect rent. Off: their properties pay nothing until they’re out")}
       ${chk("firstLap", "First lap", "Nobody can buy anything until they’ve gone round once and passed Welcome In!")}
@@ -260,7 +260,7 @@ const Screens = (() => {
       <h3>Bagels 🥯</h3><p>Golden bagels turn up on the board now and then: land on one for ₵100. Red ones are usually Timrek’s counterfeits (−₵75)… but a few are blessed (+₵250). Watch out for the winter bagel ❄️: it freezes you for a turn.</p>
       <h3>House rules</h3><p>Set them up before a game (they show in the lobby and in the game’s ☰ menu):</p><ul>
         <li><b>Auctions</b> (open): unbought properties are auctioned, with the bidding going around the table. <b>Sealed bids</b>: everyone bids once, in secret. Off: they stay unsold.</li>
-        <li><b>Mortgage for auctions</b> (on): on your turn to bid you can sell upgrades and mortgage to raise money. Off: bid only with the cash you have.</li>
+        <li><b>Mortgage to buy or bid</b> (on): land on a property you can’t afford and you can sell upgrades and mortgage to buy it right away (so it never goes to auction). It works on your turn to bid in an auction too. Off: you need the cash in hand.</li>
         <li><b>BAC jar</b> (off): taxes, card fines and bail pile up on Back And Committed.</li>
         <li><b>Welcome In! pays</b>: ₵100 for passing and ₵200 for landing (BACopoly), ₵200 either way (classic), or ₵200 / ₵400 (house rule).</li>
         <li><b>Collect rent in WAC</b> (on): turn it off and players stuck in WAC collect nothing.</li>

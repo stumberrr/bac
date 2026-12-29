@@ -622,7 +622,9 @@
   async function badge(k, from) {
     const G = M.G; G.badges = G.badges || []; if (!G.badges.includes(k)) G.badges.push(k);
     M.music && M.music(null); M.sfx && M.sfx("badge"); M.vo && M.vo("wedidit");
+    const hide = M.badgeShow ? M.badgeShow(k) : null;   // the badge, big, while the message shows
     await say("{p} received the " + M.BADGES[k][0] + " from " + from + "!");
+    if (hide) hide();
     M.music && M.music(M.curMap() ? M.curMap().def.music : null);
   }
   M.giveBadge = badge;

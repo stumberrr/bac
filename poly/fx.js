@@ -60,7 +60,8 @@ const Dice3 = (() => {
 
 /* ---------- the landing spotlight ----------
    Spot.open(sq, {status, acts, auto}) zooms the square up from the board into a big card and returns a promise that resolves when it closes.
-   status: html for the "who owns it" line. acts: html for buttons (they close the card when pressed). auto: close by itself after this many ms. */
+   status: html for the "who owns it" line. acts: html for buttons (they close the card when pressed, unless they have data-keep). auto: close by itself after this many ms.
+   Spot.update({status, acts}) swaps those two in the card that's open (no zoom, and it keeps its scroll). */
 const Spot = (() => {
   let cur = null;
   function track(q, lvl, owned) {   // the five named upgrades, with the ones built lit up
@@ -94,12 +95,22 @@ const Spot = (() => {
           const sx = Math.max(.08, a.width / b.width), dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
           card.animate([{ transform: `translate(${dx}px,${dy}px) scale(${sx})`, opacity: .4 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,.9,.3,1.12)" });
         }
-        cur = { el, res, t: 0 };
-        el.addEventListener("click", e => { if (e.target.closest("button") || !e.target.closest(".spc") || !(o && o.acts)) close(); });
+        cur = { el, res, t: 0, o: o || {} };
+        el.addEventListener("click", e => {
+          if (!cur || cur.el !== el) return;
+          if ((e.target.closest("button") && !e.target.closest("[data-keep]")) || !e.target.closest(".spc") || !cur.o.acts) close();
+        });
         if (o && o.auto) cur.t = setTimeout(close, o.auto);
       });
     },
     close,
+    update(o) {
+      if (!cur || !o) return false; cur.o = Object.assign({}, cur.o, o);
+      const s = cur.el.querySelector(".spst"), a = cur.el.querySelector(".spacts");
+      if (s && o.status != null) s.innerHTML = o.status;
+      if (a && o.acts != null) a.innerHTML = o.acts;
+      return true;
+    },
     get open_() { return !!cur; },
     track,
   };

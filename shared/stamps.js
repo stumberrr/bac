@@ -6,12 +6,13 @@
    and it all fails quietly (no internet, no login: the book still opens, it's just empty).
 
      BACStamps.init({ game, lock })   game = "hub" | "ktca" | "poly" | "life" | "mon"; lock(on) is called while a window is open (BACemon stops reading keys)
-     BACStamps.open(page)             the book (page = "bac", "ktca", "poly", "life", "mon" or "bagels")
+     BACStamps.open(page)             the book (page = "bac", "ktca", "poly", "life", "mon", "bagels", "unlocks", "top", or "admin" for admins)
      BACStamps.isOpen()
      BACStamps.check(force)           ask the server again (after a save, a finished game...): new stamps get stamped onto the screen
      BACStamps.bagel(game, at)        today's golden bagel was found in this game (at = {x, y} on screen, or an element)
      BACStamps.found(game)            has today's golden bagel in this game been found already?
-     BACStamps.cross()                what other games' stamps unlock here: { dice, sticker, badge, headset }
+     BACStamps.cross()                what stamps unlock in the games (CROSS in stampdata.js): { dice: true, buddy: false, ... }
+     BACStamps.xOn(key)               unlocked AND not switched off in the book's 🎁 Unlocks page (use this to show one)
      BACStamps.claim(id)              one of the two stamps a page reports itself (CLAIMABLE in stampdata.js)
      BACStamps.news() / live()        BAC News items / the live nods data (promises, cached)
      BACStamps.ticker(el)             a scrolling BAC News line inside el
@@ -47,7 +48,7 @@ const BACStamps = (() => {
   const today = () => D.nyDay();
   function setState(j) {
     if (!j || !j.have) return;
-    st = { have: j.have, today: j.today, bagels: j.bagels, cross: j.cross, prog: j.prog, at: Date.now() };
+    st = { have: j.have, today: j.today, bagels: j.bagels, cross: j.cross, prog: j.prog, at: Date.now(), admin: j.admin ? 1 : 0, newsTop: j.newsTop || 0 };
     LS.set(CACHE, JSON.stringify(st)); emit("state", st); refreshButtons();
     if (j.fresh && j.fresh.length) celebrate(j.fresh.filter(id => D.BY_ID[id]));
   }
@@ -63,6 +64,12 @@ const BACStamps = (() => {
   const LOFF = "bac-bagels-lo", localFound = () => { const o = J(LS.get(LOFF), null); return o && o.day === today() ? String(o.g || "") : ""; };
   const found = game => (token() ? !!(st && st.today === today() && st.bagels && st.bagels.today.includes(game[0])) : localFound().includes(game[0]));
   const cross = () => (st && token() && st.cross) || {};
+  // the 🎁 Unlocks page can switch an unlock off on this device (BACopoly's ones are equipped in its own shop instead)
+  const XOFF = "bac-x-off", xOff = () => new Set(J(LS.get(XOFF), []));
+  const xOn = k => !!cross()[k] && !xOff().has(k);
+  function xSet(k, on) { const o = xOff(); if (on) o.delete(k); else o.add(k); LS.set(XOFF, JSON.stringify([...o])); emit("state", st); if (root) draw(false); }
+  const isAdmin = () => !!(st && token() && st.admin);
+  const ADMSEEN = "bac-news-adm", adminNew = () => isAdmin() && (st.newsTop || 0) > (+LS.get(ADMSEEN) || 0);
   function count() { const h = have(), got = Object.keys(h).filter(id => D.BY_ID[id]).length; return { got, total: D.LIST.length, unseen: Object.keys(h).filter(id => D.BY_ID[id] && !seen.has(id)).length }; }
 
   /* ---------- drawing: pixel icons and stamp shapes (one <svg> each; shared gradients and the ink texture live in one hidden <svg>) ---------- */
@@ -103,6 +110,9 @@ const BACStamps = (() => {
     flag: { d: "M8 24 H112 L96 60 L112 96 H8 Z", inner: "M16 32 H98 L86 60 L98 88 H16 Z", ic: 44, cx: 54 },
     cloud: { d: "M32 92 A22 22 0 0 1 26 49 A28 28 0 0 1 78 34 A24 24 0 0 1 104 62 A16 16 0 0 1 96 92 Z", sc: .82, ic: 42, cy: 64 },
     pill: { d: "M38 28 H82 A32 32 0 0 1 82 92 H38 A32 32 0 0 1 38 28 Z", inner: "M40 36 H80 A24 24 0 0 1 80 84 H40 A24 24 0 0 1 40 36 Z", ic: 44 },
+    scallop: { d: P(Array.from({ length: 144 }, (_, k) => { const a = -Math.PI / 2 + k * Math.PI * 2 / 144, rr = 52 + 4.4 * Math.cos(k * Math.PI * 2 / 144 * 18); return [60 + rr * Math.cos(a), 60 + rr * Math.sin(a)]; })), inner: "M60 18 A42 42 0 1 1 59.9 18 Z", ic: 42 },   // a bottle cap
+    arch: { d: "M14 112 V56 A46 46 0 0 1 106 56 V112 Z", inner: "M23 104 V57 A37 37 0 0 1 97 57 V104 Z", ic: 44, cy: 68 },
+    tag: { d: "M38 20 H112 V100 H38 L8 60 Z", inner: "M43 28 H104 V92 H43 L19 60 Z", ic: 44, cx: 68, hole: [28, 60, 5.5] },   // a luggage tag
   };
   let defsDone = false;
   function ensureDefs() {
@@ -129,7 +139,8 @@ const BACStamps = (() => {
     const inner = sh.inner ? `<path d="${sh.inner}" fill="none" stroke="${ink}" stroke-width="1.6"${sh.dash ? ' stroke-dasharray="4 3"' : ""}/>` : `<path d="${sh.d}" transform="translate(60 60) scale(${sh.sc}) translate(-60 -60)" fill="none" stroke="${ink}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     if (!got) {
       const faint = mode === "hidden" ? `<text x="60" y="72" text-anchor="middle" font-size="34" font-weight="800" fill="#7d7464" fill-opacity=".35">?</text>` : `<g opacity=".13">${iconRects(s.ic, x0, y0, px, "#3a3428", .5)}</g>`;
-      return `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="${sh.d}" fill="#0000000a" stroke="#7d7464" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>${faint}</svg>`;
+      const hole = sh.hole ? `<circle cx="${sh.hole[0]}" cy="${sh.hole[1]}" r="${sh.hole[2]}" fill="none" stroke="#7d7464" stroke-opacity=".45" stroke-width="1.6" stroke-dasharray="3 3"/>` : "";
+      return `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="${sh.d}" fill="#0000000a" stroke="#7d7464" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>${hole}${faint}</svg>`;
     }
     let text = "";
     if (sh.text) {
@@ -140,7 +151,7 @@ const BACStamps = (() => {
     }
     const iconG = sh.text ? iconRects(s.ic, 60 - 19, 60 - 19, 38 / 16, ink, .42) : iconRects(s.ic, x0, y0, px, ink, .42);
     return `<svg viewBox="0 0 120 120" aria-hidden="true" shape-rendering="geometricPrecision"><g${s.r ? "" : ' filter="url(#bs-ink)"'}>
-      <path d="${sh.d}" fill="${ink}" fill-opacity="${s.r ? .16 : .08}" stroke="${ink}" stroke-width="3.4" stroke-linejoin="round"/>${inner}${text}<g shape-rendering="crispEdges">${iconG}</g></g></svg>`;
+      <path d="${sh.d}" fill="${ink}" fill-opacity="${s.r ? .16 : .08}" stroke="${ink}" stroke-width="3.4" stroke-linejoin="round"/>${inner}${sh.hole ? `<circle cx="${sh.hole[0]}" cy="${sh.hole[1]}" r="${sh.hole[2]}" fill="#fffef6" stroke="${ink}" stroke-width="2.4"/>` : ""}${text}<g shape-rendering="crispEdges">${iconG}</g></g></svg>`;
   }
   const seed = id => { let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
   const tilt = id => ((seed(id) * 14 - 7).toFixed(1)) + "deg";
@@ -159,6 +170,11 @@ const BACStamps = (() => {
         g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .2); o.connect(g); g.connect(out); o.start(t); o.stop(t + .22);
         const n = ac.createBufferSource(), b = ac.createBuffer(1, ac.sampleRate * .06, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
         const ng = ac.createGain(); ng.gain.value = .35; n.buffer = b; n.connect(ng); ng.connect(out); n.start(t);
+      } else if (kind === "flip") {   // turning a page: a soft paper swish
+        const len = Math.floor(ac.sampleRate * .17), n = ac.createBufferSource(), b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < len; i++) { const x = i / len; d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * x) * (1 - x * .4); }
+        const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = .8; f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(3400, t + .15);
+        const g = ac.createGain(); g.gain.value = .55; n.buffer = b; n.connect(f); f.connect(g); g.connect(out); n.start(t);
       } else {   // a golden bagel: two bright chiptune notes
         [[1319, 0], [1976, .09]].forEach(([f, dt]) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(.18, t + dt); g.gain.exponentialRampToValueAtTime(.001, t + dt + .16); o.connect(g); g.connect(out); o.start(t + dt); o.stop(t + dt + .18); });
       }
@@ -166,6 +182,7 @@ const BACStamps = (() => {
   }
 
   /* ---------- the book ---------- */
+  const SPECIAL = ["bagels", "unlocks", "top", "admin"];   // pages that aren't a game's stamps
   let root = null, page = "bac", detail = null;
   const isOpen = () => !!(root && root.classList.contains("on"));
   function build() {
@@ -174,11 +191,12 @@ const BACStamps = (() => {
     root.innerHTML = '<div class="bs-book"><div class="bs-head"><div class="bs-title"><span class="bs-logo">' + icon("stamp", "#d9ffff", 22) + '</span><b>BAC Stamp Book</b></div><div class="bs-prog" id="bs-prog"></div><button class="bs-b bs-snd" aria-label="Sound"></button><button class="bs-b bs-x" aria-label="Close">✕</button></div><div class="bs-tabs" id="bs-tabs"></div><div class="bs-page" id="bs-page"></div><div class="bs-detail" id="bs-detail" hidden></div></div>';
     document.body.appendChild(root);
     root.addEventListener("click", onClick);
+    root.addEventListener("change", e => { const x = e.target.closest("[data-x]"); if (x) xSet(x.dataset.x, x.checked); });
     addEventListener("keydown", e => { if (!isOpen()) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (detail) closeDetail(); else close(); } }, true);
   }
   function open(p) {
     build();
-    if (p && (PAGE[p] || p === "bagels")) page = p;
+    if (p && (PAGE[p] || SPECIAL.includes(p))) page = p;
     else if (!root.classList.contains("was")) page = PAGE[opts.game] ? opts.game : "bac";   // the first time, open on this game's page
     root.classList.add("on", "was"); document.documentElement.classList.add("bs-lock");
     if (opts.lock) try { opts.lock(true); } catch (e) {}
@@ -193,7 +211,9 @@ const BACStamps = (() => {
   function onClick(e) {
     if (e.target === root || e.target.closest(".bs-x")) { close(); return; }
     if (e.target.closest(".bs-snd")) { LS.set(MUTE, muted() ? "0" : "1"); drawHead(); if (!muted()) snd("thunk"); return; }
-    const t = e.target.closest("[data-tab]"); if (t) { page = t.dataset.tab; draw(true); return; }
+    const t = e.target.closest("[data-tab]"); if (t) { if (page !== t.dataset.tab) snd("flip"); page = t.dataset.tab; draw(true); return; }
+    const ad = e.target.closest("[data-adm]"); if (ad) { admAct(ad); return; }
+    if (e.target.closest(".bs-sw")) return;   // the on/off switches (handled on change)
     const c = e.target.closest("[data-st]"); if (c) { openDetail(c.dataset.st); return; }
     if (e.target.closest(".bs-detail")) { closeDetail(); return; }
   }
@@ -207,12 +227,17 @@ const BACStamps = (() => {
     if (!root) return; drawHead();
     const h = have(), unseenIn = pid => D.LIST.some(s => s.g === pid && h[s.id] && !seen.has(s.id));
     root.querySelector("#bs-tabs").innerHTML = D.PAGES.map(p => { const [a, b] = pageCount(p.id); return `<button data-tab="${p.id}" class="${page === p.id ? "on" : ""}" style="--tc:${p.col}">${p.e} <span>${esc(p.id === "ktca" ? "KtCA" : p.n)}</span> <small>${a}/${b}</small>${unseenIn(p.id) ? "<i></i>" : ""}</button>`; }).join("")
-      + `<button data-tab="bagels" class="${page === "bagels" ? "on" : ""}" style="--tc:#d9731a">🥯 <span>Bagels</span></button>`;
+      + `<button data-tab="bagels" class="${page === "bagels" ? "on" : ""}" style="--tc:#d9731a">🥯 <span>Bagels</span></button>`
+      + `<button data-tab="unlocks" class="${page === "unlocks" ? "on" : ""}" style="--tc:#e0559a">🎁 <span>Unlocks</span></button>`
+      + `<button data-tab="top" class="${page === "top" ? "on" : ""}" style="--tc:#d9a520">🏆 <span>Top</span></button>`
+      + (isAdmin() ? `<button data-tab="admin" class="${page === "admin" ? "on" : ""}" style="--tc:#138a8a">🛠 <span>News</span>${adminNew() ? "<i></i>" : ""}</button>` : "");
+    if (page === "admin" && !isAdmin() && !admD) page = "bac";
     const pg = root.querySelector("#bs-page");
-    pg.innerHTML = page === "bagels" ? bagelsHTML() : pageHTML(page);
+    pg.innerHTML = page === "bagels" ? bagelsHTML() : page === "unlocks" ? unlocksHTML() : page === "top" ? topHTML() : page === "admin" ? adminHTML() : pageHTML(page);
+    const cov = coverOf(), bk = root.querySelector(".bs-book"); bk.classList.toggle("cov-gold", cov === "gold"); bk.classList.toggle("cov-holo", cov === "holo");
     const paper = (PAGE[page] || { paper: "#f7efd9" }).paper; pg.style.setProperty("--paper", paper); root.querySelector(".bs-book").style.setProperty("--paper-tab", paper);
     if (flip && !reduced()) { pg.classList.remove("flip"); void pg.offsetWidth; pg.classList.add("flip"); }
-    pg.scrollTop = 0;
+    if (flip) pg.scrollTop = 0;
     // stamps you've now seen lose their NEW ribbon next time
     if (PAGE[page]) { let ch = 0; D.LIST.forEach(s => { if (s.g === page && h[s.id] && !seen.has(s.id)) { seen.add(s.id); ch = 1; } }); if (ch) saveSeen(); }
   }
@@ -221,41 +246,149 @@ const BACStamps = (() => {
   }
   function pageHTML(pid) {
     const p = PAGE[pid], h = have(), list = D.LIST.filter(s => s.g === pid), [a, b] = pageCount(pid);
-    const head = `<div class="bs-ph"><div><h3>${p.e} ${esc(p.n)}</h3><small>${a} of ${b} stamps${pid === "bac" ? " · stamps for the whole site" : ""}</small></div>${p.href && opts.game !== pid ? `<a class="bs-play" href="${p.href}">Play ▸</a>` : ""}</div>`;
+    const done = token() && a === b, last = done ? Math.max(...list.map(s => +h[s.id] || 0)) : 0;
+    const head = `<div class="bs-ph"><div><h3>${p.e} ${esc(p.n)}</h3><small>${a} of ${b} stamps${pid === "bac" ? " · stamps for the whole site" : ""}</small></div>${done ? postmark(pid, last) : ""}${p.href && opts.game !== pid ? `<a class="bs-play" href="${p.href}">Play ▸</a>` : ""}</div>`;
+    const nx = token() && !done ? closest(list) : null;
+    const hint = nx ? `<button class="bs-next" data-st="${nx.s.id}">🎯 Closest: <b>${esc(nx.s.n)}</b> <span>${esc(fmtPair(nx.s, nx.p))}</span><i style="--w:${Math.round(nx.p[0] / nx.p[1] * 100)}%"></i></button>` : "";
     const cells = list.map(s => {
       const got = !!h[s.id], hide = s.hide && !got, isNew = got && !seen.has(s.id);
       return `<button class="bs-cell${got ? " got" : ""}${s.r ? " r" + s.r : ""}" data-st="${s.id}" style="--r:${tilt(s.id)}" aria-label="${esc(hide ? "Hidden stamp" : s.n)}${got ? " (collected)" : ""}">
         <span class="bs-st">${stampSVG(s, got ? "got" : hide ? "hidden" : "empty")}</span>${isNew ? '<em class="bs-newtag">NEW</em>' : ""}${s.x ? '<em class="bs-gift" title="Unlocks something in another BAC game">🎁</em>' : ""}
         <b>${esc(hide ? "???" : s.n)}</b><small>${got ? when(h[s.id]) : hide ? "Keep playing…" : esc(progText(s) || "")}</small></button>`;
     }).join("");
-    return head + (token() ? "" : loginNote()) + `<div class="bs-grid">${cells}</div>`;
+    return head + (token() ? hint : loginNote()) + `<div class="bs-grid">${cells}</div>`;
+  }
+  // the unearned stamp on this page you're closest to (only ones that count something)
+  function closest(list) {
+    const h = have(); let best = null;
+    list.forEach(s => { if (h[s.id]) return; const p = progPair(s); if (!p || p[0] <= 0 || p[0] >= p[1]) return; const f = p[0] / p[1]; if (!best || f > best.f) best = { s, p, f }; });
+    return best;
+  }
+  // a postmark for a finished page
+  const PM = { bac: "BAC", ktca: "KTCA", poly: "BACOPOLY", life: "BACLIFE", mon: "BACEMON" };
+  function postmark(pid, t) {
+    const id = "bsp" + (++uidN), c = "#b8323f", d = when(t).toUpperCase().replace(",", "");
+    const wave = y => `<path d="M2 ${y} q9 -6 18 0 t18 0 t18 0 t18 0"/>`;
+    return `<span class="bs-done" title="Every stamp on this page!"><svg viewBox="0 0 150 80" aria-label="Page complete"><g fill="none" stroke="${c}" stroke-width="2.2">${wave(22)}${wave(34)}${wave(46)}${wave(58)}
+      <circle cx="110" cy="40" r="36"/><circle cx="110" cy="40" r="27" stroke-width="1.3"/></g>
+      <defs><path id="${id}a" d="M83 40 A27 27 0 0 1 137 40"/><path id="${id}b" d="M80 40 A30 30 0 0 0 140 40"/></defs>
+      <g fill="${c}" font-weight="900" text-anchor="middle" font-family="Nunito,system-ui,sans-serif"><text font-size="10.5" letter-spacing="1.2"><textPath href="#${id}a" startOffset="50%">COMPLETE</textPath></text>
+      <text font-size="7.2" letter-spacing="1.1"><textPath href="#${id}b" startOffset="50%">★ ${PM[pid] || "BAC"} ★</textPath></text><text x="110" y="44" font-size="8">${esc(d)}</text></g></svg></span>`;
+  }
+  // the book's cover: gold at 25 stamps, holographic with every stamp (switch it off in 🎁 Unlocks)
+  const coverOf = () => { if (!token() || xOff().has("cover")) return ""; const h = have(); return h.bac_all ? "holo" : h.bac_s25 ? "gold" : ""; };
+
+  /* ---------- 🎁 Unlocks: what stamps unlock in the other games ---------- */
+  const GAME_N = { ktca: "📞 Keep the Call Alive", poly: "🎲 BACopoly", life: "🌱 BACLife", mon: "🎒 BACemon" };
+  function unlocksHTML() {
+    const h = have(), cr = cross(), off = xOff(), keys = Object.keys(D.CROSS);
+    const got = keys.filter(k => cr[k] || h[D.CROSS[k].stamp]).length;
+    const card = k => {
+      const c = D.CROSS[k], s = D.BY_ID[c.stamp], on = !!(cr[k] || h[c.stamp]), p = !on && progPair(s);
+      const sw = on ? (c.game === "poly" ? `<span class="bs-unnote">Equip it in BACopoly’s 🛍️ shop</span>` : `<label class="bs-sw" title="Show it in the game"><input type="checkbox" data-x="${k}"${off.has(k) ? "" : " checked"}><i></i></label>`) : "";
+      return `<div class="bs-un${on ? " got" : ""}"><button class="bs-unst" data-st="${s.id}" style="--r:${tilt(s.id)}" aria-label="${esc(s.n)}">${stampSVG(s, on ? "got" : "empty")}</button>
+        <div class="bs-unt"><b>${c.e || "🎁"} ${esc(c.n)}</b><small>${esc(c.d)}</small><small class="bs-unhow">${on ? "✅ From" : "🔒 Get"} <b>${esc(s.n)}</b>: ${esc(s.d)}${p ? " " + esc(fmtPair(s, p)) : ""}</small></div>${sw}</div>`;
+    };
+    const groups = Object.keys(GAME_N).map(g => { const ks = keys.filter(k => D.CROSS[k].game === g); return ks.length ? `<h4 class="bs-unh">${GAME_N[g]}</h4>${ks.map(card).join("")}` : ""; }).join("");
+    const cov = D.COVERS.map(c => { const s = D.BY_ID[c.stamp], on = !!h[c.stamp]; return `<div class="bs-un${on ? " got" : ""}"><span class="bs-cov ${c.id}"></span><div class="bs-unt"><b>${esc(c.n)}</b><small class="bs-unhow">${on ? "✅ From" : "🔒 Get"} <b>${esc(s.n)}</b>: ${esc(s.d)}</small></div></div>`; }).join("");
+    const anyCov = D.COVERS.some(c => h[c.stamp]);
+    return `<div class="bs-ph"><div><h3>🎁 Unlocks</h3><small>Some stamps unlock a little something in another BAC game. It’s all just for fun: nothing here changes how a game plays. ${token() ? `<b>${got} of ${keys.length}</b> unlocked.` : ""}</small></div></div>${token() ? "" : loginNote()}
+      ${groups}<h4 class="bs-unh">📮 This book</h4>${cov}${anyCov ? `<label class="bs-swrow"><span>Show the fancy cover</span><span class="bs-sw"><input type="checkbox" data-x="cover"${off.has("cover") ? "" : " checked"}><i></i></span></label>` : ""}`;
+  }
+
+  /* ---------- 🏆 the stamp leaderboard ---------- */
+  let topD = null, topAt = 0, topBusy = false;
+  function loadTop(force) {
+    if (topBusy || (!force && topD && !topD.err && Date.now() - topAt < 60000)) return;
+    topBusy = true;
+    api("/stamps/top").then(r => { topBusy = false; topD = r.ok ? r.j : { err: r.j.error || "Couldn’t load the leaderboard." }; topAt = Date.now(); if (isOpen() && page === "top") draw(false); });
+  }
+  function topHTML() {
+    loadTop();
+    const head = `<div class="bs-ph"><div><h3>🏆 Stamp leaderboard</h3><small>Most stamps from every BAC game. A tie goes to whoever got there first. Players who hide from leaderboards don’t show up.</small></div></div>`;
+    if (!topD) return head + '<div class="bs-load">Loading…</div>';
+    if (topD.err) return head + `<div class="bs-note">${esc(topD.err)}</div>`;
+    const me = topD.me, rows = topD.rows || [], tot = topD.total || D.LIST.length;
+    const mine = me ? (me.hidden ? `<div class="bs-note">🙈 Your profile is hidden from leaderboards, so you aren’t on this one. You have <b>${me.n}</b> stamps.</div>`
+      : me.rank ? `<div class="bs-me">You’re <b>#${me.rank}</b>${me.of ? " of " + me.of : ""} with <b>${me.n}</b> stamps${me.rank > 1 && rows[me.rank - 2] ? ` · ${rows[me.rank - 2].n - me.n + 1} more to pass ${esc(rows[me.rank - 2].name)}` : me.rank === 1 ? " · the most in BAC! 👑" : ""}</div>` : `<div class="bs-note">Collect a stamp to get on the board!</div>`) : (token() ? "" : loginNote());
+    const medal = k => (k < 3 ? ["🥇", "🥈", "🥉"][k] : "#" + (k + 1));
+    const list = rows.length ? rows.map((r, k) => `<div class="bs-lb${me && r.id === me.id ? " me" : ""}${k < 3 ? " t" + (k + 1) : ""}"><span class="bs-lbr">${medal(k)}</span>
+        <span class="bs-lbav" data-l="${esc((r.name || "?").slice(0, 1).toUpperCase())}">${r.av ? `<img src="${esc(r.av)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+        <div class="bs-lbn"><b>${esc(r.name)}</b><div class="bs-bar"><i style="width:${Math.round(r.n / tot * 100)}%"></i></div></div>
+        <span class="bs-lbc"><b>${r.n}</b><small>/ ${tot}</small>${r.gold || r.holo ? `<em>${r.gold ? "✨" + r.gold : ""}${r.holo ? " 🌈" + r.holo : ""}</em>` : ""}</span></div>`).join("")
+      : `<div class="bs-note">Nobody’s on the board yet. Be the first!</div>`;
+    return head + mine + `<div class="bs-lbl">${list}</div>`;
+  }
+
+  /* ---------- 🛠 admins: every BAC News headline ---------- */
+  let admD = null, admBusy = false, admSeen0 = -1;
+  const WHY = { "": "📢 in the feed", older: "older (past the newest ones in the feed)", hidden: "🙈 hidden", private: "not shown: private profile", banned: "not shown: banned", noname: "not shown: no name chosen yet", gone: "account deleted", old: "headline type no longer used" };
+  const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) === 1 ? "1 day ago" : Math.round(m / 1440) + " days ago"; };
+  function loadAdm(force) {
+    if (admBusy || (admD && !force)) return;
+    admBusy = true;
+    api("/stamps/admin/news").then(r => {
+      admBusy = false; admD = r.ok ? r.j : { err: r.status === 403 ? "Only admins can see this." : r.j.error || "Couldn’t load the news." };
+      if (r.ok && admD.items.length) { const top = admD.items[0].id; if (st) st.newsTop = Math.max(st.newsTop || 0, top); }
+      if (isOpen() && page === "admin") draw(false);
+    });
+  }
+  function adminHTML() {
+    if (admSeen0 < 0) admSeen0 = +LS.get(ADMSEEN) || 0;
+    loadAdm();
+    const head = `<div class="bs-ph"><div><h3>🛠 BAC News</h3><small>Only admins see this page. Every headline, newest first, the moment a player does something that makes the news. <b>📢 in the feed</b> = showing in the games right now. <b>Hide</b> takes one out of every game’s feed (give it a minute) and tells the player nothing.</small></div><button class="bs-play" data-adm="reload" aria-label="Reload">↻</button></div>`;
+    if (!admD) return head + '<div class="bs-load">Loading…</div>';
+    if (admD.err) return head + `<div class="bs-note">${esc(admD.err)}</div>`;
+    const items = admD.items || [];
+    if (items.length) LS.set(ADMSEEN, String(Math.max(+LS.get(ADMSEEN) || 0, items[0].id)));
+    const feed = items.filter(i => i.feed).length;
+    const rows = items.map(i => `<div class="bs-ad${i.hidden ? " hid" : i.feed ? " on" : ""}"><div class="bs-adt">${GAME_E[i.game] || "📰"} ${esc(i.text)}${i.id > admSeen0 ? ' <em class="bs-newtag sm">NEW</em>' : ""}</div>
+      <small>${esc(i.name || "?")}${i.discord ? " (" + esc(i.discord) + ")" : ""} · ${ago(i.at)} · ${new Date(i.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · <b>${WHY[i.why] || WHY[""]}</b></small>
+      <button class="bs-adb" data-adm="${i.hidden ? "unhide" : "hide"}" data-id="${i.id}">${i.hidden ? "Unhide" : "Hide"}</button></div>`).join("");
+    return head + `<div class="bs-me">${items.length} headline${items.length === 1 ? "" : "s"} kept · ${feed} in the feed now</div>` + (rows || '<div class="bs-note">No headlines yet. They appear when someone hits a big milestone (a Bagel Day, the BACemon Hall of Fame, an online BACopoly win, living to 100 in BACLife…).</div>');
+  }
+  async function admAct(b) {
+    const k = b.dataset.adm;
+    if (k === "reload") { admD = null; loadAdm(true); draw(false); return; }
+    const id = +b.dataset.id; b.disabled = true;
+    const r = await api("/stamps/admin/hide", { id, hidden: k === "hide" });
+    if (!r.ok) { b.disabled = false; b.textContent = "⚠ " + (r.j.error || "Try again"); return; }
+    const it = admD && admD.items.find(x => x.id === id);
+    if (it) { it.hidden = k === "hide"; if (it.hidden) { it.feed = false; it.why = "hidden"; } else it.why = "older"; }   // ("older" until the list is reloaded)
+    newsP = null;   // the ticker asks again next time
+    if (isOpen() && page === "admin") draw(false);
   }
   // "7 / 25" under stamps that count something (from the numbers the server sent)
   const NUM = {
-    bac_b25: ["b", "total", 25], bac_b100: ["b", "total", 100], bac_b3: ["b", "best", 3], bac_b7: ["b", "best", 7],
-    k_boss50: ["k", "boss", 50], k_ach25: ["k", "ach", 25], k_ach100: ["k", "ach", 100], k_card: ["k", "cards", 25],
-    p_games25: ["p", "games", 25], p_lvl10: ["p", "level", 10], p_ach10: ["p", "nach", 10], l_lives10: ["l", "lives", 10], l_ach: ["l", "nach", 15], m_dex50: ["m", "dex", 50], m_badge8: ["m", "badges", 8],
+    bac_b25: ["b", "total", 25], bac_b100: ["b", "total", 100], bac_b3: ["b", "best", 3], bac_b7: ["b", "best", 7], bac_friend5: ["x", "friends", 5],
+    k_boss50: ["k", "boss", 50], k_boss250: ["k", "boss", 250], k_ach25: ["k", "ach", 25], k_ach100: ["k", "ach", 100], k_ach200: ["k", "ach", 200], k_card: ["k", "cards", 25], k_arcade10: ["k", "arcade", 10], k_play: ["k", "play", 86400, "h"],
+    p_games25: ["p", "games", 25], p_wins10: ["p", "wins", 10], p_owin5: ["p", "owins", 5], p_tim10: ["p", "tim", 10], p_lvl10: ["p", "level", 10], p_lvl20: ["p", "level", 20], p_ach10: ["p", "nach", 10],
+    l_lives10: ["l", "lives", 10], l_lives25: ["l", "lives", 25], l_ach: ["l", "nach", 15], l_ach30: ["l", "nach", 30],
+    m_dex25: ["m", "dex", 25], m_dex50: ["m", "dex", 50], m_dex100: ["m", "dex", 100], m_dex: ["m", "dex", 114], m_badge4: ["m", "badges", 4], m_badge8: ["m", "badges", 8], m_gold3: ["m", "golden", 3], m_pvp10: ["m", "pvp", 10],
   };
-  function progOf(s) {
+  // [have, need] for a stamp that counts something (from the numbers the server sent), or null
+  function progPair(s) {
+    if (/^bac_s\d+$/.test(s.id)) { const need = +s.id.slice(5), c = count().got; return token() && c ? [Math.min(c, need), need] : null; }
     const n = NUM[s.id], pr = st && st.prog; if (!n || !pr || !pr[n[0]]) return null;
     const v = +pr[n[0]][n[1]] || 0; return v > 0 ? [Math.min(v, n[2]), n[2]] : null;
   }
-  function progText(s) {
-    const c = count();
-    if (s.id === "bac_s10" || s.id === "bac_s25" || s.id === "bac_s40") { const need = +s.id.slice(5); return token() && c.got ? Math.min(c.got, need) + " / " + need : ""; }
-    const p = progOf(s); return p ? p[0].toLocaleString("en-US") + " / " + p[1].toLocaleString("en-US") : "";
+  function fmtPair(s, p) {
+    const n = NUM[s.id];
+    if (n && n[3] === "h") return Math.floor(p[0] / 3600) + " / " + Math.round(p[1] / 3600) + " hours";
+    return p[0].toLocaleString("en-US") + " / " + p[1].toLocaleString("en-US");
   }
+  function progText(s) { const p = progPair(s); return p ? fmtPair(s, p) : ""; }
   function openDetail(id) {
     const s = D.BY_ID[id]; if (!s || !root) return;
-    const h = have(), got = !!h[id], hide = s.hide && !got, cr = s.x && D.CROSS[s.x], p = !got && progOf(s);
+    const h = have(), got = !!h[id], hide = s.hide && !got, crs = (s.x || []).map(k => D.CROSS[k]).filter(Boolean), p = !got && progPair(s);
     const box = root.querySelector("#bs-detail"); detail = id;
     box.innerHTML = `<div class="bs-dcard${got ? " got" : ""}${s.r ? " r" + s.r : ""}">
       <div class="bs-dst" style="--r:${tilt(id)}">${stampSVG(s, got ? "got" : hide ? "hidden" : "empty")}</div>
       <h3>${esc(hide ? "???" : s.n)}</h3>
       <p>${esc(hide ? "A secret stamp. Keep playing " + (PAGE[s.g] || {}).n + " to find out." : s.d)}</p>
-      ${got ? `<p class="bs-when">✅ Stamped ${when(h[id])}</p>` : p ? `<div class="bs-bar bs-dprog"><i style="width:${Math.round(p[0] / p[1] * 100)}%"></i></div><p class="bs-when">${p[0].toLocaleString("en-US")} / ${p[1].toLocaleString("en-US")}</p>` : ""}
+      ${got ? `<p class="bs-when">✅ Stamped ${when(h[id])}</p>` : p ? `<div class="bs-bar bs-dprog"><i style="width:${Math.round(p[0] / p[1] * 100)}%"></i></div><p class="bs-when">${esc(fmtPair(s, p))}</p>` : ""}
       ${s.r === 1 ? '<p class="bs-rare">✨ Gold stamp</p>' : s.r === 2 ? '<p class="bs-rare holo">🌈 Holographic stamp</p>' : ""}
-      ${cr && !hide ? `<div class="bs-cross">🎁 <b>${got ? "Unlocked" : "Unlocks"}: ${esc(cr.n)}</b><br><small>${esc(cr.d)}</small></div>` : ""}
+      ${crs.length && !hide ? crs.map(cr => `<div class="bs-cross">${cr.e || "🎁"} <b>${got ? "Unlocked" : "Unlocks"}: ${esc(cr.n)}</b><br><small>${esc(cr.d)}</small></div>`).join("") : ""}
       <small class="bs-tap">Tap anywhere to close</small></div>`;
     box.hidden = false; box.classList.remove("in"); void box.offsetWidth; box.classList.add("in");
   }
@@ -295,12 +428,12 @@ const BACStamps = (() => {
     const it = popQ.shift(); if (!it) { popping = false; return; }
     popping = true; ensureDefs();
     if (!popEl) { popEl = document.createElement("div"); popEl.className = "bs-pop"; document.body.appendChild(popEl); }
-    const many = it.many, s = many ? null : D.BY_ID[it.id], cr = s && s.x && D.CROSS[s.x];
+    const many = it.many, s = many ? null : D.BY_ID[it.id], crs = s && s.x ? s.x.map(k => D.CROSS[k]).filter(Boolean) : [];
     const big = many ? `<div class="bs-pile">${many.slice(0, 6).map((id, k) => `<span class="bs-mini" style="--r:${tilt(id)};--d:${.25 + k * .18}s">${stampSVG(D.BY_ID[id], "got")}</span>`).join("")}</div>`
       : `<div class="bs-pbig${s.r ? " r" + s.r : ""}" style="--r:${tilt(s.id)}">${stampSVG(s, "got")}<span class="bs-splat"></span></div>`;
     popEl.innerHTML = `<div class="bs-pcard${s && s.r ? " r" + s.r : ""}" role="status"><div class="bs-ptop">${many ? "📮 " + many.length + " NEW STAMPS!" : s.r === 2 ? "🌈 HOLOGRAPHIC STAMP!" : s.r === 1 ? "✨ GOLD STAMP!" : "📮 NEW STAMP!"}</div>${big}
       <b>${many ? "Your Stamp Book is filling up" : esc(s.n)}</b><small>${many ? "Everything you’d already done in the BAC games counts. Open the book to see them all." : esc(s.d)}</small>
-      ${cr ? `<div class="bs-cross sm">🎁 Unlocked: <b>${esc(cr.n)}</b> (${esc(cr.d.replace(/^A /, "a "))})</div>` : ""}
+      ${crs.map(cr => `<div class="bs-cross sm">${cr.e || "🎁"} Unlocked: <b>${esc(cr.n)}</b> (${esc(cr.d.replace(/^(A|An|Your) /, m => m.toLowerCase()))})</div>`).join("")}
       <div class="bs-pbtn"><button class="bs-open">📖 Open the book</button><button class="bs-ok">OK</button></div></div>`;
     const card = popEl.firstChild; popEl.classList.add("on");
     let tm = null;
@@ -362,13 +495,22 @@ const BACStamps = (() => {
     const line = items.map(i => `<span>${GAME_E[i.game] || "📰"} ${esc(i.text)}</span>`).join('<span class="bs-dot">·</span>');
     el.hidden = false; el.classList.add("bs-tick");
     el.innerHTML = `<b class="bs-tick-l">📰 BAC News</b><div class="bs-tick-v"><div class="bs-tick-s" style="--t:${Math.max(18, items.length * 7)}s">${line}<span class="bs-dot">·</span>${line}</div></div>`;
+    tickAdm();
   }
+  function tickAdm() {   // admins: the label opens the admin news page (a dot = headlines you haven't seen)
+    document.querySelectorAll(".bs-tick-l").forEach(l => {
+      const a = isAdmin(); l.classList.toggle("adm", a); l.title = a ? "Admin: see every headline" : "";
+      l.innerHTML = "📰 BAC News" + (a ? ' <span class="bs-tadm">🛠' + (adminNew() ? "<i></i>" : "") + "</span>" : "");
+    });
+  }
+  document.addEventListener("click", e => { const l = e.target.closest && e.target.closest(".bs-tick-l.adm"); if (l) open("admin"); });
 
   /* ---------- buttons that open the book (each page makes its own; they get a count and a NEW dot) ---------- */
   function refreshButtons() {
     const c = count();
     document.querySelectorAll("[data-bs-count]").forEach(b => { b.textContent = token() ? c.got + "/" + c.total : ""; });
     document.querySelectorAll("[data-bs-dot]").forEach(b => { b.hidden = !(token() && c.unseen); });
+    tickAdm();
   }
 
   /* ---------- start ---------- */
@@ -382,7 +524,7 @@ const BACStamps = (() => {
     addEventListener("storage", e => { if (e.key === "bac-token") check(true); });
     addEventListener("bac-login", () => check(true));
   }
-  return { init, open, close, isOpen, check, bagel, found, cross, claim, news, live, ticker, icon, on: (k, f) => { (subs[k] = subs[k] || []).push(f); }, count, stampSVG: (id, mode) => stampSVG(D.BY_ID[id], mode || "got"), today, refresh: refreshButtons };
+  return { init, open, close, isOpen, check, bagel, found, cross, xOn, claim, news, live, ticker, icon, on: (k, f) => { (subs[k] = subs[k] || []).push(f); }, count, stampSVG: (id, mode) => stampSVG(D.BY_ID[id], mode || "got"), today, refresh: refreshButtons, isAdmin };
 })();
 
 window.BACStamps = BACStamps;   // pages check window.BACStamps before using it

@@ -4,6 +4,15 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:66, v:"1.63", date:"Dec 28, 2026", title:"More stamps and a stamp leaderboard", items:[
+  "📮 22 new stamps (75 in all), with a few new shapes. Everything you’ve already done counts, so check your book: you might have new ones waiting.",
+  "🏆 A stamp leaderboard: the 🏆 tab in the Stamp Book. The most stamps wins, and a tie goes to whoever got there first.",
+  "🐾 Call Buddy: earn a Gym badge in BACemon and a BACemon hangs out next to your call. Tap it to meet another one.",
+  "✨ Have a Bagel Day seven days in a row and your Hey, look! button turns gold.",
+  "🎁 A new Unlocks page in the Stamp Book shows everything stamps unlock in each BAC game, with switches to turn things off.",
+  "🧭 Each page shows the stamp you’re closest to, a finished page gets a postmark, and the book itself gets fancier as it fills up.",
+  "Stamps are still just for fun: they don’t change your income or anything else in the game."
+ ]},
  {n:65, v:"1.62", date:"Dec 28, 2026", title:"Stamps, bagels and visitors", items:[
   "📮 The BAC Stamp Book: one stamp collection for every BAC game, in fun shapes (some are gold, a few are holographic). Open it from the ⋯ menu. Everything you’ve already done counts, so you might have stamps waiting!",
   "🥯 The daily golden bagel hunt: one golden bagel hides in each BAC game every day. Here, the day’s first golden bagel wears a little 📮. Find all four in one day for a Bagel Day, and keep a streak going.",

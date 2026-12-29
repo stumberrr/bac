@@ -1,5 +1,12 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:4, v:"1.1.1", date:"Dec 2026", title:"Shiny new badges and more stamps", items:[
+  "🏅 Every Gym badge has its own design now, matching its Gym. They glint on your Trainer Card, and winning one shows it off big.",
+  "📮 More stamps for BACemon (and 22 new ones across the BAC games), plus a 🏆 stamp leaderboard in the Stamp Book.",
+  "🥯 A Bagel Day and 📞 100 achievements in Keep the Call Alive each add a sticker to your Trainer Card. Your first badge here also brings a buddy to Keep the Call Alive.",
+  "Don’t want a sticker? Turn it off in the Stamp Book’s 🎁 Unlocks page.",
+  "None of this changes your adventure or your completion %."
+ ]},
  {n:3, v:"1.1", date:"Dec 2026", title:"Stamps and golden bagels", items:[
   "📮 The BAC Stamp Book: one stamp collection for every BAC game. Open it from ONLINE, then STAMPS.",
   "🥯 The daily golden bagel hunt: today’s golden bagel sparkles somewhere in a town you’ve been to. The Bagel Detector knows which one. Find one in every BAC game for a Bagel Day.",

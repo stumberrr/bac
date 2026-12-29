@@ -314,8 +314,11 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 .tok.r-fire .fig{outline:3px solid #ff7a00;outline-offset:1px;animation:fir 1.2s ease-in-out infinite}.pl.r-fire .av,.rprev.r-fire .av{box-shadow:0 0 0 3px #ff7a00,0 0 12px #ff3d00;animation:firs 1.2s ease-in-out infinite}
 @keyframes fir{50%{filter:drop-shadow(0 0 9px #ff3d00)}}@keyframes firs{50%{box-shadow:0 0 0 3px #ffb400,0 0 16px #ff3d00}}
 .tok.r-crown .fig{outline:3px solid #ffd84a;outline-offset:1px}.tok.r-crown::after{content:"👑";position:absolute;left:50%;top:-14px;transform:translateX(-50%);font-size:13px;pointer-events:none}.pl.r-crown .av,.rprev.r-crown .av{box-shadow:0 0 0 3px #ffd84a}
+.tok.r-bagelday .fig{outline:3px solid #e8a33d;outline-offset:1px;filter:drop-shadow(0 0 6px #ffcf4a)}.tok.r-bagelday::after,.rprev.r-bagelday::after{content:"🥯";position:absolute;left:50%;top:-14px;transform:translateX(-50%);font-size:13px;pointer-events:none;animation:bgl 2.4s ease-in-out infinite}
+.pl.r-bagelday .av,.rprev.r-bagelday .av{box-shadow:0 0 0 2px #8a5a1e,0 0 0 4px #e8a33d,0 0 12px #ffcf4a}.rprev.r-bagelday{position:relative}
+@keyframes bgl{50%{transform:translateX(-50%) translateY(-2px) rotate(-8deg)}}
 .rprev{display:inline-flex;padding:4px}
-@media (prefers-reduced-motion:reduce){.tok.r-rainbow .fig,.tok.r-fire .fig,.pl.r-rainbow .av,.pl.r-fire .av,.rprev .av{animation:none}}
+@media (prefers-reduced-motion:reduce){.tok.r-rainbow .fig,.tok.r-fire .fig,.pl.r-rainbow .av,.pl.r-fire .av,.rprev .av,.tok.r-bagelday::after,.rprev.r-bagelday::after{animation:none}}
 /* open auctions (the bidding goes around the table) */
 .auchi{text-align:center;margin:8px 0 4px;font-size:15px}.achips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
 .achip{display:inline-flex;align-items:center;gap:5px;background:var(--card2);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;font-weight:800;opacity:.8}.achip .av{width:22px;height:22px}
@@ -324,6 +327,8 @@ body.shakey .bwrap{animation:shakey .45s}@keyframes shakey{20%{transform:transla
 
 /* the "Mortgage for auctions" rule: raise money inside the auction window */
 .aucraise{margin-top:10px;background:#0003;border-radius:12px;padding:7px 9px}.aucraise summary{cursor:pointer;font-weight:800;font-size:13px;color:var(--gt,#d9ffff)}.aucraise .list{margin-top:6px;max-height:190px;overflow:auto}
+.bidplan{margin:8px 2px 0;padding:7px 10px;border-radius:10px;background:#ffd84a1f;border:1px solid #ffd84a55;text-align:left}.spplan{flex-basis:100%;margin:2px 4px 0;opacity:.85}
+.spacts .buyraise{flex-basis:100%;text-align:left;margin-top:4px;cursor:default}.spacts .buyraise .prop{cursor:default}.spacts .buyraise button{min-width:0}
 /* BACemon dice: a skin that a stamp from BACemon unlocks (FireRed grass green, square pixel pips) */
 .sk-bacemon .f,.dprev.sk-bacemon{background:linear-gradient(145deg,#88d060,#3a8a3a)}
 .sk-bacemon .f i,.dprev.sk-bacemon i{background:#f8f0d8;border-radius:2px;box-shadow:1px 1px 0 #1d4a1d}
