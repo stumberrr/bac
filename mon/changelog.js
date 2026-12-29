@@ -1,5 +1,12 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:6, v:"1.1.3", date:"Dec 2026", title:"No more getting stuck", items:[
+  "🏭 Ride the belts to the top of the Utensils Minus Factory and you couldn't get back down. Now a conveyor on the right side takes you back to the factory floor.",
+  "🚂 Fainting or using a Leave Call partway through a one-way trip could leave you with no way back. Now there's always a ride back.",
+  "💾 Closing the game in the middle of one story scene could leave you stuck. Now the scene picks up where it left off.",
+  "⚔️ Some trainers counted as beaten when you beat a different trainer. Now every trainer battles you.",
+  "🔍 We also checked every spot on every map for other places you could get stuck."
+ ]},
  {n:5, v:"1.1.2", date:"Dec 2026", title:"Stamp rarity and new profiles", items:[
   "👥 Every stamp in the Stamp Book shows what % of players have it, and who.",
   "🌐 Player profiles show their stamps and highlights from every BAC game, including their BACemon progress.",

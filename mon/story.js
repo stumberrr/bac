@@ -984,9 +984,9 @@
       " D....C.......CCCC. ",
       " ..>>>>>>>>>>...... ",
       " CC^______s___<<<<. ",
-      " CC^___s______.^CCC ",
-      " CC^__________.^CCC ",
-      " CC^CCCCCCCCCCC^CCC ",
+      " CC^___s______.^CCv ",   // the v belt on the right is the way back down to the floor
+      " CC^__________.^CCv ",
+      " CC^CCCCCCCCCCC^CCv ",
       " .................. ",
       " .C..............C. ",
       " .................. ",
@@ -1907,15 +1907,31 @@
     warps: [{ x: 6, y: 8, to: "home2", tx: 5, ty: 16, dir: "down" }],
     triggers: [{ x: 6, y: 1, run: boardHarpy }],
     npcs: [
-      { id: "hx_gate", x: 7, y: 2, look: LOOK.conductor, dir: "down", name: "Ticket Taker", talk: () => M.flag("hxBoarded") ? "The Harpy Express is up in the mountains now. Last voyage, last train. Sniff." : "Tickets, please! The Harpy Express is boarding through the gate behind me." },
+      { id: "hx_gate", x: 7, y: 2, look: LOOK.conductor, dir: "down", name: "Ticket Taker", talk: () => M.flag("hxBoarded") && !M.flag("hxDone") ? "The Harpy Express is stuck in the snow up at Harpy Hollow! A snowplow is heading up to help. It'll take you along. Through the gate." : M.flag("hxBoarded") ? "The Harpy Express is up in the mountains now. Last voyage, last train. Sniff." : "Tickets, please! The Harpy Express is boarding through the gate behind me." },
       { id: "hx_s1", x: 3, y: 4, look: LOOK.granny, dir: "up", talk: ["I've ridden the Harpy Express every year since it opened. This is the last voyage. I wouldn't miss it.", "They say when the horn sounds at night, a mystery begins. I've seen eleven of them."] },
       { id: "hx_s2", x: 9, y: 6, look: LOOK.kid, dir: "left", talk: "I don't have a ticket. I just like watching the trains. And the harpies on the roof." },
     ],
   };
+  // Harpy Hollow has no roads. Until the conductor hands over his whistle, the train is the only way up there,
+  // so if you get sent back down early (fainting, a Leave Call), a snowplow takes you back up
+  async function snowplow() {
+    await say("A snowplow train is warming up on the tracks. It's heading up to Harpy Hollow to help dig out the Harpy Express.");
+    if (!(await M.yesno("Ride the snowplow up to Harpy Hollow?"))) { await S.walkP("d"); return; }
+    M.sfx && M.sfx("whistle"); await M.fade(true, 20);
+    await say("The snowplow pushes up into the mountains, throwing snow everywhere...");
+    await M.enter("harpy_hollow", 9, 5, "down", { instant: true });   // right beside the stuck Harpy Express
+    await M.fade(false, 20);
+  }
+  let hxBoarding = false;   // true while the boarding scene plays (never saved)
   async function boardHarpy() {
+    if (M.flag("hxBoarded") && !M.flag("hxDone")) { await snowplow(); return; }
     if (M.flag("hxBoarded")) { await say("The tracks are empty. The Harpy Express is up in the mountains."); await S.walkP("d"); return; }
     if (!M.has("ticket")) { await say("You need a ticket to board."); await S.walkP("d"); return; }
     if (!(await M.yesno("Board the Harpy Express? It's a long trip into the mountains."))) { await S.walkP("d"); return; }
+    hxBoarding = true;
+    try { await boardScene(); } finally { hxBoarding = false; }
+  }
+  async function boardScene() {
     M.setFlag("hxBoarded");
     await say("The ticket taker punches your Harpy Ticket. \"Enjoy the last voyage!\"", "Ticket Taker");
     M.sfx && M.sfx("door"); await M.fade(true, 16);
@@ -1948,6 +1964,19 @@
     await S.walk(d, "rrrrrrr"); S.remove(d);
     M.setFlag("hxMystery");
   }
+  // the game got closed in the middle of the boarding scene: finish the parts the trip needs, so you're never stuck on the train
+  async function hxResume() {
+    if (hxBoarding || !M.flag("hxBoarded") || M.flag("hxMystery")) return;
+    if (!M.has("roomkey")) { await say("Your ticket says cabin 7. Here's your key.", "Conductor"); await S.give("roomkey"); }
+    if (!M.flag("hxStuck")) {
+      M.sfx && M.sfx("screech"); await say("SCREEEEEEEECH! The train jerks to a stop!");
+      M.setFlag("hxStuck");
+      await say("Everyone stay calm! There's a giant snowball on the tracks! We're stuck at Harpy Hollow until it's moved.", "Conductor");
+    }
+    await say("WAIT. MY HARPY WHISTLE! It's gone! It was locked in my cabin!", "Conductor");
+    await say("Please, look around the train for clues. The cabins, the corridors, even outside. Then find the detective in the dining car.", "Conductor");
+    M.setFlag("hxMystery");
+  }
   const clues = () => ["hxClue1", "hxClue2", "hxClue3"].filter(M.flag).length;
   // the passenger car: seats, the conductor, the detective, and a very normal passenger
   MAPS.hx_car = {
@@ -1965,6 +1994,7 @@
     triggers: [
       { x: 0, y: 3, run: async () => { await say("The door to the engine. A sign: \"CREW ONLY. Yes, even you.\""); await S.walkP("r"); } },
       { x: 10, y: 5, run: async () => {
+        if (!M.flag("hxStuck")) await hxResume();
         if (!M.flag("hxStuck")) { await say("The doors are locked while the train is moving."); await S.walkP("u"); return; }
         if (M.flag("ch6Ride") && MAPS.chocolatetown) { await M.enter("chocolatetown", 9, 5, "down"); return; }
         await M.enter("harpy_hollow", 9, 5, "down");
@@ -1977,6 +2007,7 @@
       { id: "hxc_kid", x: 17, y: 2, look: LOOK.kid2, still: true, dir: "down", talk: "I'm going to Chocolatetown at the end of the line! There's a whole park made of chocolate! ...Probably." },
       { id: "hxc_bell", x: 3, y: 4, look: LOOK.bellhop, still: true, dir: "up", talk: "I'm the bellhop from Home 2. Day off. I still carried four people's bags onto the train. It's a curse." },
     ],
+    onEnter: hxResume,
   };
   async function normalGuy() {
     if (M.flag("tr:hx_grunt")) { await say("I'm on VACATION. Leave me alone. ...The boss doesn't know I'm here.", "Normal Passenger"); return; }
@@ -1989,6 +2020,7 @@
     await say("For the record, I didn't take the whistle. I took a lot of free mints, but not the whistle.", "Normal Passenger");
   }
   async function conductorTalk() {
+    if (!M.flag("hxMystery") && M.flag("hxBoarded") && !hxBoarding) { await hxResume(); return; }
     if (!M.flag("hxMystery")) { await say("Welcome aboard! Cabin 7 is in the sleeper car, two cars back.", "Conductor"); return; }
     if (!M.flag("hxWhistle")) { await say("My whistle... Forty years, and I've never lost it once. Please, help the detective find it!", "Conductor"); return; }
     if (!M.flag("hxDone")) {
@@ -3197,10 +3229,10 @@
     hidden: [{ x: 5, y: 14, item: "luckybagel" }, { x: 12, y: 14, item: "sweettea" }, { x: 17, y: 27, item: "maxdnd" }],
     npcs: [
       { id: "sb_steve", x: 4, y: 26, look: LOOK.builder, dir: "up", name: "Builder", talk: () => M.flag("sbBridge") ? "You figured out the generator! Lava plus water makes cobblestone. That's how every SkyBlock island grows." : ["Welcome to SkyBlock! This is the starting island. One tree, one chest. That's it. That's the whole island.", "The bridge to the next island has gaps in it. See that generator? Lava plus water makes cobblestone.", "Make a block, push it into a gap. You'll need the Gorilla Grip to push it."] },
-      { id: "sb_t1", x: 20, y: 25, look: LOOK.builder, dir: "left", sight: 3, trainer: { id: "sb_t1", cls: "builder", name: "Alex", team: [["cubit", 39], ["cubit", 39], ["slimewall", 40]], money: 1200, intro: "You got across the gaps? Nice building! Now battle!", lose: "My blocks crumbled.", after: "There's a block of cobblestone on this island. The bridge north has a gap, too." } },
+      { id: "sky_t1", x: 20, y: 25, look: LOOK.builder, dir: "left", sight: 3, trainer: { id: "sky_t1", cls: "builder", name: "Alex", team: [["cubit", 39], ["cubit", 39], ["slimewall", 40]], money: 1200, intro: "You got across the gaps? Nice building! Now battle!", lose: "My blocks crumbled.", after: "There's a block of cobblestone on this island. The bridge north has a gap, too." } },
       { id: "sb_g1", x: 30, y: 13, look: LOOK.grunt, dir: "left", sight: 3, trainer: { id: "sb_g1", cls: "grunt", name: "", team: [["toxiwac", 39], ["lagbandit", 40]], money: 800, intro: "Hey! We're collecting cobblestone for the boss's Lab! Get your own!", lose: "Fine! We have enough cobblestone anyway!", after: "The boss's Lab needs a LOT of cobblestone. Don't ask why. I don't know why." } },
       { id: "sb_g2", x: 14, y: 13, look: LOOK.grunt, dir: "right", sight: 3, trainer: { id: "sb_g2", cls: "grunt", name: "", team: [["gasmasque", 40], ["kaboombox", 40]], money: 800, intro: "We tried to mine the starting island. It's one block of dirt. We felt bad.", lose: "We should have mined you instead. ...That came out wrong.", after: "The blimp's on the far island. It goes back to the Lab when it's full." } },
-      { id: "sb_t2", x: 31, y: 7, look: LOOK.hiker, dir: "left", sight: 2, trainer: { id: "sb_t2", cls: "ace", name: "Rexford", team: [["raptorock", 40], ["giraffact", 41]], money: 1640, intro: "Dinosaurs AND giraffes? Jax's gym is the best gym. Battle me to prove you're worthy!", lose: "You're worthy. Very worthy.", after: "Jax knows a fact about everything. Mostly giraffes. Also dinosaurs." } },
+      { id: "sky_t2", x: 31, y: 7, look: LOOK.hiker, dir: "left", sight: 2, trainer: { id: "sky_t2", cls: "ace", name: "Rexford", team: [["raptorock", 40], ["giraffact", 41]], money: 1640, intro: "Dinosaurs AND giraffes? Jax's gym is the best gym. Battle me to prove you're worthy!", lose: "You're worthy. Very worthy.", after: "Jax knows a fact about everything. Mostly giraffes. Also dinosaurs." } },
       { id: "sb_kid", x: 18, y: 8, look: LOOK.kid2, move: "wander", range: 2, talk: "Everyone up here started with one island. Now look at it! There's a whole village!" },
       { id: "sb_old", x: 35, y: 9, look: LOOK.old, dir: "left", talk: "I've been on SkyBlock for years. I built the whole village one cobblestone at a time. My back hurts." },
       { id: "sb_dock", x: 33, y: 18, look: LOOK.grunt, dir: "up", hide: "blimpGo", name: "Terrible Grunt", talk: () => (M.G.badges || []).includes(6) ? "You beat Jax? Uh oh. ...The blimp leaves soon. Not that I'm telling you." : "Get lost, kid! This blimp goes straight back to the boss's Lab. Members only!" },
@@ -3348,6 +3380,16 @@
   // Speedrun Shoes-style quality of life: the blimp leaves SkyBlock once it's flown to the Lab
   MAPS.skyblock.blds.find(b => b.kind === "blimp").when = () => !M.flag("labLanded");
   MAPS.skyblock.npcs.find(n => n.id === "sb_dock").hide = "labLanded";
+  // the Lab has no roads and the blimp stays there, so if you get sent back out before the pilot flies you to PVPHQ
+  // (fainting, a Leave Call), the next cobblestone run from the dock takes you back
+  MAPS.skyblock.npcs.push({ id: "sb_supply", x: 33, y: 18, look: LOOK.grunt, dir: "down", name: "Terrible Grunt", show: "labLanded", hide: "blimpPVP", talk: async () => {
+    await say("Ugh. Cobblestone duty. The boss took the big blimp to the Lab, and I'm stuck loading crates.", "Terrible Grunt");
+    if (!(await M.yesno("The next cobblestone run is about to leave for the Lab. Hide in a crate and ride along?"))) { await say("Suit yourself. More room for cobblestone.", "Terrible Grunt"); return; }
+    M.sfx && M.sfx("door"); await M.fade(true, 20);
+    await say("You squeeze into a crate of cobblestone. It's a very bumpy ride. And a very gray one.");
+    await M.enter("lab_hangar", 8, 7, "down", { instant: true });
+    await M.fade(false, 20);
+  } });
 
   /* ---------------- aboard the blimp ---------------- */
   MAPS.blimp_in = {
@@ -4832,11 +4874,15 @@
   /* ================= more trainers out on the routes, in the caves and in the gyms ================= */
   // [look, class, name, team, intro, lose, after], placed beside the paths so nothing gets blocked
   const PAY = { kid: 16, youngster: 16, picnicker: 16, swimmer: 16, bugcatcher: 16, gamer: 20, streamer: 20, speedrunner: 20, grunt: 20, fisher: 20, passenger: 20, hiker: 24, farmer: 24, guest: 24, coaster: 24, pvper: 24, caller: 24, detective: 28, builder: 32, scientist: 32, tourist: 32, ace: 40 };
-  const MORE = (map, spots, list) => list.forEach(([look, cls, name, team, intro, lose, after], k) => {
-    const [x, y, dir, sight] = spots[k], id = "mt_" + map + "_" + k, top = Math.max(...team.map(t => t[1]));
+  const MORE = (map, spots, list) => {
     MAPS[map].npcs = MAPS[map].npcs || [];
-    MAPS[map].npcs.push({ id, x, y, look: LOOK[look], dir, sight, trainer: { id, cls, name, team, money: top * (PAY[cls] || 20), intro, lose, after } });
-  });
+    // a second batch on the same map counts on from the first, so every trainer has their own id (the first batch keeps its old ids)
+    const base = MAPS[map].npcs.filter(n => /^mt_/.test(n.id)).length;
+    list.forEach(([look, cls, name, team, intro, lose, after], k) => {
+      const [x, y, dir, sight] = spots[k], id = "mt_" + map + "_" + (base + k), top = Math.max(...team.map(t => t[1]));
+      MAPS[map].npcs.push({ id, x, y, look: LOOK[look], dir, sight, trainer: { id, cls, name, team, money: top * (PAY[cls] || 20), intro, lose, after } });
+    });
+  };
   // the WAC Road cave is wild all the way through, like the caves in the old games
   MAPS.wac_cave.legend.c = { t: "cfloor", enc: "cave" }; MAPS.wac_cave.wild.cave.rate = 8;
   MORE("route1", [[2, 18, "right", 2], [5, 4, "right", 2]], [
