@@ -65,7 +65,7 @@ async function facts(env, user) {
     one("SELECT 1 AS y FROM mon_slots WHERE user_id = ? LIMIT 1", uid),
     one("SELECT 1 AS y FROM mon_seen WHERE user_id = ?", uid),
     one("SELECT wins FROM mon_pvp WHERE user_id = ?", uid),
-    one("SELECT SUM(b8) AS b8, MAX(CASE WHEN champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS champ, MAX(CASE WHEN b8 = 1 AND b8_deaths = 0 THEN 1 ELSE 0 END) AS clean, MAX(CASE WHEN hard = 1 AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS hard, MAX(CASE WHEN mode = 'solo' AND won = 1 THEN 1 ELSE 0 END) AS w100, SUM(CASE WHEN mode = 'soul' THEN b8 ELSE 0 END) AS sb8, MAX(CASE WHEN mode = 'soul' AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS schamp, MAX(CASE WHEN mode = 'soul' AND won = 1 THEN 1 ELSE 0 END) AS s100 FROM mon_nuz WHERE user_id = ?", uid),
+    one("SELECT SUM(b8) AS b8, MAX(CASE WHEN champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS champ, MAX(CASE WHEN b8 = 1 AND b8_deaths = 0 THEN 1 ELSE 0 END) AS clean, MAX(CASE WHEN hard = 1 AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS hard, MAX(CASE WHEN won = 1 THEN 1 ELSE 0 END) AS w100, SUM(CASE WHEN mode = 'soul' THEN b8 ELSE 0 END) AS sb8, MAX(CASE WHEN mode = 'soul' AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS schamp, MAX(CASE WHEN mode = 'soul' AND won = 1 THEN 1 ELSE 0 END) AS s100 FROM mon_nuz WHERE user_id = ?", uid),
     one("SELECT total, full, streak, best, last FROM bagel_prof WHERE user_id = ?", uid),
     all("SELECT game, COUNT(*) AS n FROM bagels WHERE user_id = ? GROUP BY game", uid),
     one("SELECT 1 AS y FROM news WHERE user_id = ? AND hidden = 0 LIMIT 1", uid),
