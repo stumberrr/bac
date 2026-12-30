@@ -268,20 +268,45 @@
     await M.fade(false, 20);
   }
 
+  // TRY AGAIN (mon/nuzlocke.js): a fresh run in this save file, started from a clean moment (just walking around). The old game in this
+  // file is deleted, like starting over from NEW GAME; the run it had stays on the leaderboards.
+  let restart = null;
+  M.restartRun = nuz => { restart = nuz; };
+  setInterval(async () => {
+    if (!restart || !M.G || M.scene !== M.overworld || M.busy || M.layers.some(L => !L.passthrough && !L.invisible)) return;
+    const nuz = restart; restart = null;
+    M.deleteSlot(M.slot);
+    await newGame(nuz);
+  }, 300);
+
   /* ---------------- naming ---------------- */
   M.nameEntry = function (prompt, max, presets) {
     max = max || 10;
     const rows = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ .-'", "abcdefghij", "klmnopqrst", "uvwxyz0123", "456789!?&:"];
     return new Promise(res => {
-      let name = "", cx = 0, cy = 0;
+      let name = "", cx = 0, cy = 0, pre = -1;
+      const opened = Date.now();
+      // a keyboard types the name: every letter is a letter (Z and X too), Backspace deletes, Enter is OK, Tab tries the next preset.
+      // Those keys stop here, so they never also count as the A and B buttons; the arrows still move the cursor on the letters below
+      // (picked with A on a touch screen or a controller). Held keys don't repeat, and keys in the first moment don't count: that's the
+      // A press that closed the last message.
+      const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
       const onKey = e => {
-        if (e.key === "Enter") { e.preventDefault(); if (name.trim()) done(); return; }
-        if (e.key === "Backspace") { e.preventDefault(); name = name.slice(0, -1); return; }
-        if (e.key.length === 1 && /[A-Za-z0-9 .\-'!?&:]/.test(e.key) && name.length < max) { e.preventDefault(); name += e.key; M.sfx && M.sfx("tick"); }
+        const ch = e.key.length === 1 && /[A-Za-z0-9 .\-'!?&:]/.test(e.key);
+        if (!ch && !["Enter", "Backspace", "Tab", "Escape"].includes(e.key)) return;
+        swallow(e);
+        if (e.repeat && e.key !== "Backspace") return;
+        if (Date.now() - opened < 300) return;
+        if (e.key === "Enter") { if (name.trim()) done(); else M.sfx && M.sfx("bump"); return; }
+        if (e.key === "Backspace" || e.key === "Escape") { name = name.slice(0, -1); M.sfx && M.sfx("back"); return; }
+        if (e.key === "Tab") { if (presets && presets.length) { pre = (pre + 1) % presets.length; name = presets[pre].slice(0, max); M.sfx && M.sfx("tick"); } return; }
+        if (name.length < max) { name += e.key; M.sfx && M.sfx("tick"); }
       };
-      const done = () => { removeEventListener("keydown", onKey, true); M.inputLocked = false; M.finish(L); res(name.trim().replace(/\s+/g, " ")); };
+      const done = () => { removeEventListener("keydown", onKey, true); M.finish(L); res(name.trim().replace(/\s+/g, " ")); };
       const L = {
+        t: 0,
         update(I) {
+          if (this.t++ < 8) return;   // (the A press that closed the last message)
           if (I.hitR("up")) cy = (cy + rows.length) % (rows.length + 1); if (I.hitR("down")) cy = (cy + 1) % (rows.length + 1);
           if (I.hitR("left")) cx = (cx + 9) % 10; if (I.hitR("right")) cx = (cx + 1) % 10;
           if (I.hit("b")) { name = name.slice(0, -1); M.sfx && M.sfx("back"); }
@@ -294,6 +319,7 @@
         draw() {
           M.rect(0, 0, 240, 160, "#203050");
           M.box(8, 6, 224, 30); M.text(prompt, 18, 11);
+          if (M.keyOn) M.rtext("TYPE IT  ENTER = OK", 222, 11, "#8090a8");
           M.text((name + "_".repeat(Math.max(0, max - name.length))).split("").join(" ").slice(0, max * 2), 18, 22, "#283040");
           M.box(8, 40, 224, 116);
           rows.forEach((r, y) => r.split("").forEach((ch, x) => { const px = 26 + x * 20, py = 48 + y * 13; if (x === cx && y === cy) M.rect(px - 4, py - 2, 14, 12, "#a8c8f0"); M.text(ch, px, py); }));
@@ -301,7 +327,7 @@
           for (const [t, x0, w] of opts) { const sel = cy === rows.length && cx >= x0 && cx < x0 + w; if (sel) M.rect(22 + x0 * 20, by - 2, w * 20 - 4, 12, "#a8c8f0"); M.ctext(t, 22 + x0 * 20 + (w * 20 - 4) / 2, by); }
         },
       };
-      M.inputLocked = true; addEventListener("keydown", onKey, true);
+      addEventListener("keydown", onKey, true);
       M.push(L);
     });
   };
@@ -327,7 +353,7 @@
       else if (k === "SAVE") { if (await saveMenu()) return; }
       else if (k === "OPTIONS") await M.optionsMenu();
       else if (k === "QUESTS") await M.questMenu();
-      else if (k === "RUN") await M.nuzMenu();
+      else if (k === "RUN") { if (await M.nuzMenu() === "restart") return; }   // TRY AGAIN: the new run starts once the menu's closed
       else if (k === "ONLINE") await (M.onlineMenu ? M.onlineMenu() : M.say("Online features are loading..."));
       else await M.trainerCard();
     }

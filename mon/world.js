@@ -223,7 +223,7 @@
     const pick = M.pickWild(wild); if (!pick) return;
     const lead = M.G.party.find(m => m.hp > 0);
     if (M.G.repel > 0 && lead && lead.lv > pick.lv) return;
-    runScript(() => M.S.wild(pick.id, pick.lv));
+    runScript(() => M.S.wild(pick.id, pick.lv, { random: true }));   // (random: a Soul Link tells grass and water apart from one-of-a-kind encounters)
   }
   M.pickWild = function (wild) {
     const tot = wild.mons.reduce((a, m) => a + m[1], 0); let r = Math.random() * tot;
@@ -313,7 +313,7 @@
       return;
     }
     if (L && L.cut) { if (M.has("shears")) { if (await M.yesno("This tree looks like it could use a haircut. Use the Barber Shears?")) { M.sfx && M.sfx("cut"); setTile(cur, x, y, cur.outdoor ? "." : "c"); } } else await S.say("This tree could use a haircut."); return; }
-    if (L && L.smash) { if (M.has("pickaxe")) { if (await M.yesno("It's a cracked rock. Use the Pickaxe?")) { M.sfx && M.sfx("smash"); setTile(cur, x, y, cur.outdoor ? "=" : "c"); if (Math.random() < 0.3 && cur.def.wild && cur.def.wild.rock) M.S.wild(...Object.values(M.pickWild(cur.def.wild.rock))); } } else await S.say("A cracked rock. A pickaxe could break it."); return; }
+    if (L && L.smash) { if (M.has("pickaxe")) { if (await M.yesno("It's a cracked rock. Use the Pickaxe?")) { M.sfx && M.sfx("smash"); setTile(cur, x, y, cur.outdoor ? "=" : "c"); if (Math.random() < 0.3 && cur.def.wild && cur.def.wild.rock) { const p = M.pickWild(cur.def.wild.rock); if (p) M.S.wild(p.id, p.lv, { random: true }); } } } else await S.say("A cracked rock. A pickaxe could break it."); return; }
     if (L && L.push) {
       if (!M.has("grip")) { await S.say("It's a big boulder. It won't budge."); return; }
       const bx = x + dx, by = y + dy, nb = infoAt(cur, bx, by), k0 = y * cur.w + x, k1 = by * cur.w + bx;

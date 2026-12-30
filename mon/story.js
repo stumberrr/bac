@@ -374,13 +374,17 @@
     M.showMon = null;
     if (!ok) return;
     if (M.soulStarterClaim) { const no = await M.soulStarterClaim(sp); if (no) { await say(no); return; } }   // a Soul Link run: you two can't both have it (mon/soullink.js)
-    const m = BATTLE.mk(sp, 5, { met: { map: "Mortimer's House", lv: 5 } });
+    const m = BATTLE.mk(sp, 5, { met: { map: "Mortimer's House", lv: 5 } }); m.named = 1;   // (named just below)
     if (M.G.nuz && M.G.nuz.mode === "soul") m.nuzArea = "Mortimer's House";   // the first pair
     M.addMon(m); M.setFlag("gotStarter"); M.setFlag("took_" + sp); M.G.starter = sp;
     S.hide("ball_" + sp);
     M.sfx && M.sfx("keyitem");
     await say("{p} got " + DATA.SPECIES[sp].name + "!");
-    if (await M.yesno("Give " + DATA.SPECIES[sp].name + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [DATA.SPECIES[sp].name]); if (nn && nn !== DATA.SPECIES[sp].name) m.nick = nn; }
+    // a Nuzlocke run with the nicknames rule: your first pick gets a name too (and in a Soul Link, your partner sees it: mon/soullink.js)
+    const mustName = M.nuzRule && M.nuzRule("nick");
+    if (mustName) await say("Give " + DATA.SPECIES[sp].name + " a name. It's part of the team now.");
+    if (mustName || await M.yesno("Give " + DATA.SPECIES[sp].name + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [DATA.SPECIES[sp].name]); if (nn && nn !== DATA.SPECIES[sp].name) m.nick = nn; }
+    if (m.nick && M.nuzSoulName) M.nuzSoulName("Mortimer's House", m.nick);
     // Bagel takes the one that beats yours
     const rv = COUNTER[sp], bg = S.npc("bagel"), rb = S.npc("ball_" + rv);
     await say("Then I'll take this one!", "Bagel");
@@ -1112,7 +1116,7 @@
       const table = m.def.wild && (m.def.wild.fish || m.def.wild.water);
       if (!table || Math.random() < 0.3) { M.vo && M.vo("nothing", { chance: 0.4, cool: 120 }); await say("Not even a nibble..."); return; }
       await say("Oh! A bite!");
-      const pick = M.pickWild(table); if (pick) await S.wild(pick.id, pick.lv, { bg: "water" });
+      const pick = M.pickWild(table); if (pick) await S.wild(pick.id, pick.lv, { bg: "water", random: true });
     });
     return "close";
   };

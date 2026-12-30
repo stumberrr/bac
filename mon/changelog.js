@@ -1,5 +1,19 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:11, v:"1.3.1", date:"Dec 30, 2026", title:"Smoother Soul Links", items:[
+  "🏷️ Soul Link partners see each other's nicknames now (on RUN → LINKED too), and you get a heads-up when your partner catches, names or loses a BACemon.",
+  "🏁 Met the same BACemon at the same time? Whoever met theirs first can catch it. The other one is told why and keeps looking, and their catch in that area stays open.",
+  "💔 If your partner's BACemon in an area gets away (knocked out or ran from), your catch from that area is gone too, even if you caught yours first. If it happens before you get there, there's no catch for you there, so nobody has to wait.",
+  "🌱 A whole evolution line counts as one BACemon, so you can't both end up with one. And if the only one in a place is one your partner already has, that place just has no catch for you.",
+  "⚔️ If your partner's BACemon falls while you're in a battle, the one linked to it falls right there, before it gets another turn.",
+  "👥 Your teams match now: only pairs can be on a team. Gifts stay in the PC, and a catch waits there until its partner is caught, then they join your teams together. Put a pair in the PC or take one out, and its partner does the same in the other game.",
+  "🕊️ Letting a linked BACemon go from the PC takes its partner with it (it asks first). And if you have no pair left to battle with, the run is over.",
+  "🪦 The GRAVEYARD, on RUN in the START menu: everyone who fell on your run, what got them and where. In a Soul Link, each one stands next to the partner it was linked to, so you see your partner's fallen too.",
+  "🔁 Run over? TRY AGAIN on RUN starts a fresh one in that save file with the same rules. In a Soul Link it invites your partner again, or joins their new run if they pressed it first.",
+  "✏️ With the nicknames rule on, you name your first pick too (and gifts, in a Nuzlocke).",
+  "⌨️ Naming with a keyboard works properly now: Z and X type letters instead of pressing buttons. Enter is OK and Backspace deletes.",
+  "🔊 Volumes go down in smaller steps, all the way to off, and stay set after a refresh. The BAC Radio has its own volume now, separate from the music."
+ ]},
  {n:10, v:"1.3", date:"Dec 30, 2026", title:"Nuzlocke and Soul Link runs", items:[
   "🛡️ Nuzlocke runs: pick NUZLOCKE after NEW GAME. You can only catch the first wild BACemon you meet in each area, a BACemon that faints is gone for good, and if your whole team faints the run is over.",
   "📋 Pick extra rules when you start: nicknames, and the hardcore ones, level caps and no items in battle. Every rule only makes the run harder, each one says what it does on the rules screen, and they all lock once the run starts.",

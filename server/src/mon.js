@@ -42,7 +42,8 @@ export const MON_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS mon_nuz (user_id TEXT NOT NULL, created INTEGER NOT NULL, mode TEXT NOT NULL DEFAULT 'solo', rules TEXT NOT NULL DEFAULT '', rp INTEGER NOT NULL DEFAULT 0, hard INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, pct INTEGER NOT NULL DEFAULT 0, pct_at INTEGER NOT NULL DEFAULT 0, b8 INTEGER NOT NULL DEFAULT 0, b8_deaths INTEGER, champ_ms INTEGER, champ_deaths INTEGER, won INTEGER NOT NULL DEFAULT 0, won_ms INTEGER, status TEXT NOT NULL DEFAULT 'live', partner TEXT, updated INTEGER NOT NULL, PRIMARY KEY (user_id, created))",
   "CREATE INDEX IF NOT EXISTS idx_mon_nuz_mode ON mon_nuz (mode, pct)",
   // Soul Link: two friends' Nuzlocke runs, linked (mon/soullink.js). status invite | live | over | won | cancelled.
-  // state: { a: side, b: side, dead: [area...] }, side = { areas: {area: species or "-"}, starter, badges, champ, oc, steps, got, full, deaths, card, bl, look, won, over }
+  // state: { a: side, b: side, dead: [area...], rel: [areas let go from a PC], team: [pairs on both teams] }, side = { areas: {area: species, "-" missed or "=" no catch},
+  //   names: {area: nickname}, meet: {sp, area, at}, starter, badges, champ, oc, steps, got, full, deaths, card, bl, look, grave: [the fallen, short], won, over }
   "CREATE TABLE IF NOT EXISTS mon_links (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, status TEXT NOT NULL, goal TEXT NOT NULL, rules TEXT NOT NULL, a_save INTEGER, b_save INTEGER, state TEXT NOT NULL DEFAULT '{}', rev INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_mon_links_a ON mon_links (a, status)",
   "CREATE INDEX IF NOT EXISTS idx_mon_links_b ON mon_links (b, status)",
@@ -209,14 +210,16 @@ export async function monAdminPlayers(env) {
 /* ---------- Soul Link: two friends play their own Nuzlocke runs at the same time, linked (mon/soullink.js) ----------
    The same area's catches are a pair: when one falls, so does the other. Partners can't own the same species. Each player's
    game holds itself back until the other catches up (it reads both sides here). A wipe on either side ends both runs. */
+const MEET_MS = 5 * 60e3;   // how long meeting a BACemon holds it for you (the battle), if your game never says how it went
 const LINK_ACTIVE = 3, AREA_RE = /^[\w .'&!,()-]{1,40}$/;
 const sideOf = (L, uid) => (L.a === uid ? "a" : L.b === uid ? "b" : null);
-const blankSide = () => ({ areas: {}, starter: "", badges: 0, champ: 0, oc: 0, steps: 0, got: 0, full: 0, deaths: 0, card: null, bl: [], look: null, won: 0, over: null });
+const blankSide = () => ({ areas: {}, names: {}, starter: "", badges: 0, champ: 0, oc: 0, steps: 0, got: 0, full: 0, deaths: 0, card: null, bl: [], look: null, grave: [], won: 0, over: null });
+const nickOf = v => String(v || "").replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim().slice(0, 12);   // the pixel font's letters only
 function linkState(L) { const st = J(L.state, {}) || {}; st.a = Object.assign(blankSide(), st.a || {}); st.b = Object.assign(blankSide(), st.b || {}); st.dead = Array.isArray(st.dead) ? st.dead : []; return st; }
 async function linkOut(env, L, uid) {
   const me = sideOf(L, uid), them = me === "a" ? "b" : "a", st = linkState(L);
   const p = await env.DB.prepare("SELECT id, name FROM users WHERE id = ?").bind(L[them]).first();
-  return { id: L.id, status: L.status, goal: L.goal, rules: J(L.rules, {}), me, mine: st[me], theirs: st[them], dead: st.dead, partner: { id: L[them], name: p ? p.name : "?" }, save: L[me + "_save"] || 0, created: L.created, updated: L.updated };
+  return { id: L.id, status: L.status, goal: L.goal, rules: J(L.rules, {}), me, mine: st[me], theirs: st[them], dead: st.dead, rel: st.rel || [], team: Array.isArray(st.team) ? st.team : null, partner: { id: L[them], name: p ? p.name : "?" }, save: L[me + "_save"] || 0, created: L.created, updated: L.updated };
 }
 async function linkRoute(req, env, url, path, m, user, H, body) {
   const { json, fail } = H, now = Date.now();
@@ -228,6 +231,14 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
   if (path === "/mon/link/new" && m === "POST") {
     const b = await body(), fid = String(b.friend || ""), goal = "all";   // always "all": every run goes for 100%
     if (!fid || fid === user.id || !(await H.areFriends(env, user.id, fid))) return fail(req, env, 403, "You can only start a Soul Link with a friend.");
+    if (b.retry) {   // TRY AGAIN after a run ended: join the friend's new invite if they sent one first, or keep the one you already sent (never two invites)
+      const inv = await env.DB.prepare("SELECT * FROM mon_links WHERE status = 'invite' AND ((a = ? AND b = ?) OR (a = ? AND b = ?)) ORDER BY id DESC LIMIT 1").bind(fid, user.id, user.id, fid).first();
+      if (inv && inv.a === fid) {
+        await env.DB.prepare("UPDATE mon_links SET status = 'live', b_save = ?, updated = ?, rev = rev + 1 WHERE id = ? AND status = 'invite'").bind(int(b.save) || 0, now, inv.id).run();
+        return json(req, env, { link: await linkOut(env, await get(inv.id), user.id), joined: true });
+      }
+      if (inv) return json(req, env, { link: await linkOut(env, inv, user.id) });
+    }
     const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM mon_links WHERE (a = ? OR b = ?) AND status IN ('invite', 'live')").bind(user.id, user.id).first()).n;
     if (n >= LINK_ACTIVE) return fail(req, env, 429, "You already have " + LINK_ACTIVE + " Soul Link runs going. Finish or end one first.");
     const r0 = b.rules && typeof b.rules === "object" ? b.rules : {}, rules = {}; for (const k of ["nick", "caps", "noitems"]) rules[k] = r0[k] ? 1 : 0;
@@ -254,19 +265,54 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
     for (let tries = 0; tries < 4; tries++) {
       const cur = tries ? await get(id) : L;
       // the one who sent the invite can start playing before the friend joins (the friend's game catches up after)
-      if (!(cur.status === "live" || (cur.status === "invite" && me === "a"))) return fail(req, env, 409, cur.status === "invite" ? "Your friend hasn't joined yet." : "This Soul Link run isn't going any more.", { link: await linkOut(env, cur, user.id) });
+      // (the GRAVEYARD can still be brought up to date once a run is over, so your partner sees who fell at the very end)
+      const late = String(b.kind || "") === "grave" && (cur.status === "over" || cur.status === "won");
+      if (!late && !(cur.status === "live" || (cur.status === "invite" && me === "a"))) return fail(req, env, 409, cur.status === "invite" ? "Your friend hasn't joined yet." : "This Soul Link run isn't going any more.", { link: await linkOut(env, cur, user.id) });
       const st = linkState(cur), mine = st[me], theirs = st[me === "a" ? "b" : "a"], k = String(b.kind || "");
-      const has = sp => sp && sp !== "-" && (theirs.starter === sp || Object.values(theirs.areas).includes(sp));
+      // your partner has one from the same evolution line (a whole line counts as the same BACemon)
+      const caught = v => v && v !== "-" && v !== "=" && D.SPECIES[v];
+      const has = sp => caught(sp) && [theirs.starter].concat(Object.values(theirs.areas)).some(v => caught(v) && D.familyOf(v) === D.familyOf(sp));
+      // your partner met one from the same line first (a few minutes ago at most, and that area isn't settled yet)
+      const tm = theirs.meet, metFirst = sp => !!(tm && now - tm.at < MEET_MS && theirs.areas[tm.area] === undefined && caught(sp) && D.familyOf(tm.sp) === D.familyOf(sp));
       let status = cur.status;
       if (k === "area" || k === "starter") {
+        // an area's catch: a species, "-" (missed: knocked out, ran, got away; the partner's catch there falls too) or "=" (no catch, nobody's fault:
+        // the partner missed there first, or the only BACemon there is one the partner has)
         const area = String(b.area || "").slice(0, 40), sp = String(b.sp || "");
-        if (!AREA_RE.test(area) || !(sp === "-" || D.SPECIES[sp])) return fail(req, env, 400, "That doesn't look right.");
+        if (!AREA_RE.test(area) || !(sp === "-" || sp === "=" || D.SPECIES[sp])) return fail(req, env, 400, "That doesn't look right.");
         if (mine.areas[area] !== undefined) return json(req, env, { link: await linkOut(env, cur, user.id) });   // told already
-        if (has(sp)) return fail(req, env, 409, "Your partner already has that BACemon.", { taken: true, link: await linkOut(env, cur, user.id) });
+        if (has(sp) || metFirst(sp)) return fail(req, env, 409, "Your partner already has that BACemon.", { taken: true, met: metFirst(sp), link: await linkOut(env, cur, user.id) });
         mine.areas[area] = sp; if (k === "starter") mine.starter = sp;
-      } else if (k === "dead") {
+        if (mine.meet && mine.meet.area === area) mine.meet = null;
+        if (caught(sp) && b.nick !== undefined) mine.names[area] = nickOf(b.nick);
+        if (sp === "-" && !st.dead.includes(area)) st.dead.push(area);   // a missed catch: the partner's catch from that area is gone too
+        if (sp === "-" && Array.isArray(st.team)) st.team = st.team.filter(a => a !== area);
+      } else if (k === "meet") {   // a wild BACemon you could catch, the moment you meet it: if you both meet one at once, it's whoever met theirs first
+        const area = String(b.area || "").slice(0, 40), sp = String(b.sp || "");
+        if (!AREA_RE.test(area) || !D.SPECIES[sp]) return fail(req, env, 400, "That doesn't look right.");
+        if (has(sp) || metFirst(sp)) return fail(req, env, 409, "Your partner got to that BACemon first.", { taken: true, met: metFirst(sp), link: await linkOut(env, cur, user.id) });
+        mine.meet = { sp, area, at: now };
+      } else if (k === "name") {   // a name given after the catch (your first pick)
         const area = String(b.area || "").slice(0, 40);
-        if (AREA_RE.test(area) && !st.dead.includes(area)) st.dead.push(area);
+        if (AREA_RE.test(area) && caught(mine.areas[area])) mine.names[area] = nickOf(b.nick);
+      } else if (k === "dead") {   // a BACemon from that area fainted, or was let go from the PC (why: "release"): its partner goes too
+        const area = String(b.area || "").slice(0, 40);
+        if (AREA_RE.test(area) && !st.dead.includes(area)) { st.dead.push(area); if (b.why === "release") (st.rel = st.rel || []).push(area); }
+        if (Array.isArray(st.team)) st.team = st.team.filter(a => a !== area);
+      } else if (k === "team" || k === "teaminit") {
+        // your teams match: st.team is the list of pairs on both teams (the two BACemon from one area, both alive), 6 at most.
+        // "team" puts one on or takes one off; "teaminit" starts the list once (a run from before teams matched, or a new one)
+        const pair = a => typeof a === "string" && AREA_RE.test(a) && caught(st.a.areas[a]) && caught(st.b.areas[a]) && !st.dead.includes(a);
+        if (k === "teaminit") { if (!Array.isArray(st.team)) st.team = [...new Set(Array.isArray(b.init) ? b.init : [])].filter(pair).slice(0, 6); }
+        else {
+          const area = String(b.area || "").slice(0, 40), team = Array.isArray(st.team) ? st.team : [];
+          if (!b.on) st.team = team.filter(a => a !== area);
+          else if (!team.includes(area)) {
+            if (!pair(area)) return fail(req, env, 409, "Those two aren't a pair.", { link: await linkOut(env, cur, user.id) });
+            if (team.length >= 6) return fail(req, env, 409, "Your team already has 6 pairs.", { full: true, link: await linkOut(env, cur, user.id) });
+            st.team = team.concat([area]);
+          }
+        }
       } else if (k === "prog") {
         mine.badges = Math.max(mine.badges, Math.min(8, int(b.badges) || 0)); mine.champ = mine.champ || (b.champ ? 1 : 0); mine.oc = mine.oc || (b.oc ? 1 : 0);
         // the run's Trainer Card page: its steps (badges, Champion, post-game battles: what they keep in step), how much is filled, and full yet
@@ -276,6 +322,11 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
         if (b.card && typeof b.card === "object") { const c = mine.card && typeof mine.card === "object" ? mine.card : {}; for (const k of D.RUN_KEYS) c[k] = Math.max(c[k] | 0, Math.min(999, Math.max(0, int(b.card[k]) || 0))); mine.card = c; }
         if (Array.isArray(b.bl)) mine.bl = [...new Set(b.bl.filter(x => Number.isInteger(x) && x >= 0 && x < 8))].sort((x, y) => x - y);
         if (b.look && typeof b.look === "object") mine.look = lookOf({ look: b.look });
+
+      } else if (k === "grave") {   // the GRAVEYARD: who fell, so the partner can see them. [species, name, level, where, to whom, play time, area caught in, golden, when]
+        const txt = (v, n) => String(v || "").replace(/[^\x20-\x7E]/g, "").slice(0, n);
+        if (Array.isArray(b.grave)) mine.grave = b.grave.slice(-120).filter(g => Array.isArray(g) && D.SPECIES[g[0]])
+          .map(g => [String(g[0]), nickOf(g[1]), Math.max(1, Math.min(100, int(g[2]) || 1)), txt(g[3], 40), txt(g[4], 40), Math.max(0, int(g[5]) || 0), AREA_RE.test(String(g[6] || "")) ? String(g[6]) : "", g[7] ? 1 : 0, Math.max(0, int(g[8]) || 0)]);
       } else if (k === "won") {
         mine.won = 1; if (theirs.won) status = "won";
       } else if (k === "over") {

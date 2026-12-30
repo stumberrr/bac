@@ -542,11 +542,15 @@
   }
   // a Soul Link partner's card, from the numbers their game sends (mon/soullink.js): the same rows as yours
   function runCardOf(keys, won) { return runBuild(runParts(null).map(r => [r[0], keyOf(keys, r[3], r[2]), r[2], r[3]]), !!won); }
+  // the first BACemon of an evolution line (a Soul Link counts a whole line as the same BACemon: mon/soullink.js, server/src/mon.js)
+  const FAMILY = {};
+  for (const id of Object.keys(SPECIES)) for (const e of SPECIES[id].evo || []) if (e.to && !FAMILY[e.to]) FAMILY[e.to] = id;
+  function familyOf(id) { let k = id, n = 0; while (FAMILY[k] && n++ < 6) k = FAMILY[k]; return k; }
   // a Soul Link's % is the two of you averaged, so it's the same number in both games: a = { got, need, full }, b = { got, full }
   function soulPct(a, b) {
     if (a.full && b.full) return 100;
     return Math.min(99, Math.floor((a.got + Math.max(0, Math.min(a.need, b.got | 0))) * 100 / (2 * a.need)));
   }
 
-  return { TYPES, TYPE_COLOR, eff, MOVES, TYPE_POOL, SPECIES, DEX, learnset, movesAt, expFor, ITEMS, DISCS, canLearnDisc, CLASSES, COMPLETE, completion, RUN_KEYS, runCard, runCardOf, soulPct };
+  return { TYPES, TYPE_COLOR, eff, MOVES, TYPE_POOL, SPECIES, DEX, learnset, movesAt, expFor, ITEMS, DISCS, canLearnDisc, CLASSES, COMPLETE, completion, RUN_KEYS, runCard, runCardOf, soulPct, familyOf };
 });

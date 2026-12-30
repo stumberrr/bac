@@ -410,6 +410,8 @@
       if (G.party.length <= 1) { await M.say("You can't deposit your last BACemon!"); return; }
       const k = await M.partyMenu({ pick: true, msg: "Deposit which BACemon?" }); if (k === null || k < 0) return;
       if (G.boxes[G.box].length >= 30) { await M.say("This box is full. Change boxes first."); return; }
+      const no = M.nuzSoulLeave ? M.nuzSoulLeave(G.party[k]) : null;   // a Soul Link: your last pair stays, and its partner goes to the PC too
+      if (no) { await M.say(no); continue; }
       const m = G.party.splice(k, 1)[0]; B.healFull(m); G.boxes[G.box].push(m);
       await M.say(B.name(m) + " was stored in Box " + (G.box + 1) + ".");
       if (G.party.length <= 1) return;
@@ -420,6 +422,8 @@
     for (;;) {
       if (G.party.length >= 6) { await M.say("Your party is full!"); return; }
       const k = await boxGrid("Withdraw which one?"); if (k < 0) return;
+      const no = M.nuzSoulJoin ? await M.nuzSoulJoin(G.boxes[G.box][k]) : null;   // a Soul Link: only a pair, and its partner joins your partner's team
+      if (no) { await M.say(no); continue; }
       const m = G.boxes[G.box].splice(k, 1)[0]; G.party.push(m); await M.say(B.name(m) + " joined your team.");
     }
   }
@@ -430,8 +434,18 @@
       const c = await M.menu(["SUMMARY", "WITHDRAW", "RELEASE", "CANCEL"], { x: 160, y: 60 });
       const box = G.boxes[G.box];
       if (c === 0) await M.summary(box, k);
-      else if (c === 1) { if (G.party.length >= 6) await M.say("Your party is full!"); else { const m = box.splice(k, 1)[0]; G.party.push(m); await M.say(B.name(m) + " joined your team."); } }
-      else if (c === 2) { const m = box[k]; if (await M.yesno("Release " + B.name(m) + "? It's gone forever after this.", { no: true })) { box.splice(k, 1); await M.say(B.name(m) + " went back to the wild. Bye, " + B.name(m) + "!"); } }
+      else if (c === 1) {
+        if (G.party.length >= 6) await M.say("Your party is full!");
+        else { const no = M.nuzSoulJoin ? await M.nuzSoulJoin(box[k]) : null; if (no) await M.say(no); else { const m = box.splice(k, 1)[0]; G.party.push(m); await M.say(B.name(m) + " joined your team."); } }
+      }
+      else if (c === 2) {
+        const m = box[k], ask = M.nuzSoulReleaseAsk ? M.nuzSoulReleaseAsk(m) : null;   // a Soul Link: its partner goes too (mon/soullink.js)
+        if (await M.yesno(ask || "Release " + B.name(m) + "? It's gone forever after this.", { no: true })) {
+          box.splice(k, 1);
+          if (M.nuzSoulRelease) M.nuzSoulRelease(m);
+          await M.say(B.name(m) + " went back to the wild. Bye, " + B.name(m) + "!");
+        }
+      }
     }
   }
   function boxGrid(msg) {
@@ -507,34 +521,37 @@
   }
 
   /* ---------------- options ---------------- */
+  // the three volumes (for this device: audio.js) and what each one covers
+  const VOLS = [["MUSIC", "music", "The game's music. Saved on this device."], ["RADIO", "radio", "The BAC Radio and songs from speakers."], ["SOUND", "sfx", "Sound effects and voice lines."]];
   M.optionsMenu = async function () {
     const G = M.G, o = G.opts;
     let i = 0;
     await M.push({
       update(I) {
-        const rows = 9;
+        const rows = 10;
         if (I.hitR("up")) i = (i + rows - 1) % rows; if (I.hitR("down")) i = (i + 1) % rows;
         const d = I.hitR("left") ? -1 : I.hitR("right") ? 1 : 0;
         if (d) {
           if (i === 0) o.text = (o.text + d + 4) % 4;
           if (i === 1) o.anim = o.anim ? 0 : 1;
-          if (i === 2) { o.music = Math.max(0, Math.min(10, o.music + d)); M.setVolume && M.setVolume(); }
-          if (i === 3) { o.sfx = Math.max(0, Math.min(10, o.sfx + d)); M.setVolume && M.setVolume(); M.sfx && M.sfx("select"); }
-          if (i === 4) o.vo = o.vo === 0 ? 1 : 0;
-          if (i === 5) o.amb = o.amb === 0 ? 1 : 0;
-          if (i === 6) o.frame = ((o.frame || 0) + d + M.FRAMES.length) % M.FRAMES.length;
-          M.sfx && i !== 3 && M.sfx("move");
+          if (i >= 2 && i <= 4) { const k = VOLS[i - 2][1]; if (M.setVol) M.setVol(k, M.vol(k) + d); }   // the volumes: for this device (audio.js)
+          if (i === 5) o.vo = o.vo === 0 ? 1 : 0;
+          if (i === 6) o.amb = o.amb === 0 ? 1 : 0;
+          if (i === 7) o.frame = ((o.frame || 0) + d + M.FRAMES.length) % M.FRAMES.length;
+          M.sfx && M.sfx(i === 4 ? "select" : "move");
         }
-        if (I.hit("a") && i === 7 && M.showControls) { M.sfx && M.sfx("select"); M.showControls(); return; }
-        if (I.hit("b") || I.hit("start") || (I.hit("a") && i === 8)) { M.save && G.name && M.save(true); M.finish(this); }
+        if (I.hit("a") && i === 8 && M.showControls) { M.sfx && M.sfx("select"); M.showControls(); return; }
+        if (I.hit("b") || I.hit("start") || (I.hit("a") && i === 9)) { M.save && G.name && M.save(true); M.finish(this); }
       },
       draw() {
         M.rect(0, 0, 240, 160, "#3a6a8a");
         M.box(4, 4, 232, 20); M.text("OPTIONS", 14, 10);
         M.box(4, 26, 232, 130);
-        const rows = [["TEXT SPEED", ["SLOW", "MID", "FAST", "INSTANT"][o.text]], ["BATTLE SCENE", o.anim ? "ON" : "OFF"], ["MUSIC", "■".repeat(o.music) + "□".repeat(10 - o.music)], ["SOUND", "■".repeat(o.sfx) + "□".repeat(10 - o.sfx)], ["VOICE LINES", o.vo === 0 ? "OFF" : "ON"], ["RADIO MOMENTS", o.amb === 0 ? "OFF" : "ON"], ["FRAME", M.FRAMES[o.frame || 0].name], ["CONTROLS", "SHOW"], ["DONE", ""]];
-        rows.forEach(([a, b], k) => { const y = 32 + k * 13; M.text(a, 22, y); M.rtext(b.replace(/■/g, "|").replace(/□/g, "."), 226, y, k === i ? "#e04848" : M.TEXT); if (k === i) M.cursor(12, y); });
-        M.text("Z = A   X = B   Enter = START", 12, 147, "#6080a0", null);
+        const vol = k => { const v = M.vol ? M.vol(k) : 10; return v ? "|".repeat(Math.ceil(v / 2)).padEnd(10, ".") + " " + v * 5 + "%" : "OFF"; };
+        const rows = [["TEXT SPEED", ["SLOW", "MID", "FAST", "INSTANT"][o.text]], ["BATTLE SCENE", o.anim ? "ON" : "OFF"]].concat(VOLS.map(([label, k]) => [label, vol(k)]),
+          [["VOICE LINES", o.vo === 0 ? "OFF" : "ON"], ["RADIO MOMENTS", o.amb === 0 ? "OFF" : "ON"], ["FRAME", M.FRAMES[o.frame || 0].name], ["CONTROLS", "SHOW"], ["DONE", ""]]);
+        rows.forEach(([a, b], k) => { const y = 31 + k * 11; M.text(a, 22, y); M.rtext(b, 226, y, k === i ? "#e04848" : M.TEXT); if (k === i) M.cursor(12, y); });
+        M.text(i >= 2 && i <= 4 ? VOLS[i - 2][2] : i === 6 ? "Some places play songs by themselves." : "Z = A   X = B   Enter = START", 12, 147, "#6080a0", null);
       },
     });
   };

@@ -197,7 +197,8 @@
     const foe = B.mk(id, lv, { gold: o.gold !== undefined ? o.gold : Math.random() * goldRate < 1 });
     const nuz = M.nuzWild ? M.nuzWild(foe, o) : null;   // a Nuzlocke run: is this the area's one catch? (mon/nuzlocke.js)
     if (nuz && nuz.wait) { await M.say(nuz.wait); return "run"; }   // a Soul Link run: your partner hasn't caught up yet
-    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch, nuz });
+    if (nuz && nuz.can && M.nuzSoulMeet) nuz.claim = M.nuzSoulMeet(foe, nuz, o);   // a Soul Link run: if you both meet one at once, whoever met theirs first
+    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch, random: !!o.random, nuz });
   };
   S.battle = async function (tr, npc) {
     if (tr.cls === "rival") M.vo && M.vo("heylook", { chance: 0.6, cool: 300 });
@@ -275,6 +276,7 @@
       if (foe.gold) { M.sfx && M.sfx("shiny"); M.vo && M.vo("lookwhat"); for (let i = 0; i < 12; i++) V.parts.push({ k: "spark", x0: EN.x + 32, y0: EN.y + 36, a: i / 12 * Math.PI * 2, r: 30, c: "#f8e060", t: 0, life: 40 }); }
       V.ebox = 0; await tween(16, k => { V.ebox = k; });
       await msg((foe.gold ? "Whoa! A Golden " : o.legendary || o.host ? "" : "A wild ") + B.name(foe) + (o.host ? ", the Host of the call, appeared!" : " appeared!") + (foe.gold ? " It's shining!" : ""));
+      if (o.nuz && o.nuz.claim) await o.nuz.claim;   // (a Soul Link: the answer is back by now)
       if (o.nuz && o.nuz.note) await msg(o.nuz.note);
       if (o.boost) await msg(B.name(foe) + "'s aura is huge! Its stats went up!");
     } else {
@@ -290,6 +292,8 @@
     await sendOut(0, st.sides[0].act, o);
     // turns
     for (;;) {
+      // a Soul Link run: a linked BACemon that just fell in your partner's game falls here too (mon/soullink.js)
+      if (M.nuzSoulMidBattle) { const ev = M.nuzSoulMidBattle(st); if (ev) { await playEvents(ev, o); if (st.over) break; } }
       if (st.need) { const k = await M.partyMenu({ battle: true, forced: true, st }); await playEvents(B.switchIn(st, k), o); continue; }
       const a = await chooseAction(o);
       if (!a) continue;
@@ -338,6 +342,7 @@
     for (;;) {
       V.msg = null;
       const pick = await actionMenu(me);
+      if (pick < 0) return null;   // a linked BACemon just fell in your partner's game: the turn loop plays that first
       if (pick === 0) {   // FIGHT
         if (!me.moves.some(x => x.pp > 0)) { await msg(B.name(me) + " has no moves left!"); return { k: "move", i: 0, struggle: true }; }
         const mi = await moveMenu(me);
@@ -350,6 +355,7 @@
         if (!r) continue;
         if (r.ball) {
           if (o.kind === "trainer") { await msg("You can't catch another trainer's BACemon!"); continue; }
+          if (o.nuz && M.nuzSoulBall) await M.nuzSoulBall(o);   // a Soul Link run: still yours? (your partner may have caught one since)
           if (o.nuz && !o.nuz.can) { await msg(o.nuz.why); continue; }   // a Nuzlocke run: not this one (the ball isn't used)
           M.removeItem(r.item); return { k: "ball", item: r.item };
         }
@@ -371,6 +377,7 @@
     return M.push({
       i: M._lastAct || 0,
       update(I) {
+        if (M.nuzSoulFallNow && M.nuzSoulFallNow()) { M.finish(this, -1); return; }   // (a Soul Link run, mon/soullink.js)
         if (I.hit("up") || I.hit("down")) { this.i ^= 2; M.sfx && M.sfx("move"); }
         if (I.hit("left") || I.hit("right")) { this.i ^= 1; M.sfx && M.sfx("move"); }
         if (I.hit("a")) { M.sfx && M.sfx("select"); M._lastAct = this.i; M.finish(this, this.i); }
@@ -444,6 +451,7 @@
     return M.push({
       i: Math.min(M._lastMove || 0, me.moves.length - 1),
       update(I) {
+        if (M.nuzSoulFallNow && M.nuzSoulFallNow()) { M.finish(this, -1); return; }   // (back to the action menu, which steps aside for a Soul Link fall)
         const n = me.moves.length;
         if (I.hit("up") || I.hit("down")) { const j = this.i ^ 2; if (j < n) { this.i = j; M.sfx && M.sfx("move"); } }
         if (I.hit("left") || I.hit("right")) { const j = this.i ^ 1; if (j < n) { this.i = j; M.sfx && M.sfx("move"); } }
@@ -636,7 +644,7 @@
     const mustName = M.nuzRule && M.nuzRule("nick");   // a Nuzlocke run with the nicknames rule: every catch gets a name
     if (mustName) await msg("Give " + B.name(m) + " a name. It's part of the team now.", { wait: true });
     if (mustName || await M.yesno("Give the caught " + B.name(m) + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [B.name(m)]); if (nn && nn !== D.SPECIES[m.id].name) m.nick = nn; }
-    m.hp = Math.max(1, m.hp); m.st = m.st || null;
+    m.hp = Math.max(1, m.hp); m.st = m.st || null; m.named = 1;
     const r = M.addMon(m);
     if (r.where === "box") await M.say(B.name(m) + " was sent to Box " + (r.box + 1) + " on the PC.");
     else if (r.where === "full") await M.say("Every box is full! " + B.name(m) + " had to be released...");

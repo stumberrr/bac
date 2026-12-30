@@ -35,10 +35,26 @@
     crushCurve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; crushCurve[i] = Math.round(x * 7) / 7; }
   }
   const opt = (k, d) => (M.G && M.G.opts && M.G.opts[k] !== undefined ? M.G.opts[k] : d);
+  /* volume: music, the radio (songs from music/: the BAC Radio and the places with speakers) and sound (effects and voice lines).
+     0-20 (5% steps), one setting for this device: kept through a refresh, the same on the title screen and in every save file.
+     Until it's first set, it follows the old per-save setting (0-10). */
+  const AKEY = "bacemon-audio", VDEF = { music: 12, radio: 12, sfx: 14 };
+  let vols = null; try { vols = JSON.parse(localStorage.getItem(AKEY) || "null"); } catch (e) { vols = null; }
+  M.vol = k => {
+    if (vols && Number.isFinite(vols[k])) return vols[k];
+    const g = M.G && M.G.opts; if (k !== "radio" && g && Number.isFinite(g[k])) return g[k] * 2;
+    return k === "radio" && g && Number.isFinite(g.music) ? g.music * 2 : VDEF[k];
+  };
+  M.setVol = (k, v) => {
+    vols = vols || { music: M.vol("music"), radio: M.vol("radio"), sfx: M.vol("sfx") };
+    vols[k] = Math.max(0, Math.min(20, Math.round(v)));
+    try { localStorage.setItem(AKEY, JSON.stringify(vols)); } catch (e) { /* private mode: just for now */ }
+    setVolume();
+  };
   function setVolume() {
     if (!ac) return;
-    const mv = opt("music", 6) / 10, sv = opt("sfx", 7) / 10;
-    musicBus.gain.value = 0.34 * mv * mv; sfxBus.gain.value = 0.42 * sv * sv; radioBus.gain.value = 0.55 * mv * mv; voBus.gain.value = 0.9 * sv;
+    const mv = M.vol("music") / 20, rv = M.vol("radio") / 20, sv = M.vol("sfx") / 20;
+    musicBus.gain.value = 0.34 * mv * mv; sfxBus.gain.value = 0.42 * sv * sv; radioBus.gain.value = 0.55 * rv * rv; voBus.gain.value = 0.9 * sv * sv;
   }
   M.setVolume = setVolume;
   M.unlockAudio = () => {
