@@ -7,8 +7,8 @@
 <meta property="og:url" content="https://stumberrr.github.io/bac/bacemon.html"><meta property="og:image" content="https://stumberrr.github.io/bac/img/bacemon-card.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="BACemon"><meta name="twitter:description" content="BACemon: a retro monster-catching adventure in the BAC universe. Pick your first BACemon, battle trainers, earn badges and fill the BACedex.">
 <meta name="theme-color" content="#14151d">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="BACemon">
-<link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png"><link rel="apple-touch-icon" href="img/icons/apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="mon/mon.css"><link rel="stylesheet" href="shared/social.css"><link rel="stylesheet" href="shared/stamps.css"><link rel="stylesheet" href="shared/scroll.css"></head><body>
+<link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png"><link rel="apple-touch-icon" href="img/icons/apple-touch-icon.png"><link rel="manifest" href="manifest-bacemon.webmanifest">
+<link rel="stylesheet" href="mon/mon.css"><link rel="stylesheet" href="shared/social.css"><link rel="stylesheet" href="shared/stamps.css"><link rel="stylesheet" href="shared/scroll.css"><script src="shared/app.js"></script></head><body>
 <div id="game">
   <div id="screen"><canvas id="scr" width="240" height="160"></canvas></div>
   <div id="pad" aria-hidden="true">
@@ -60,9 +60,13 @@
   const apply = () => { document.body.classList.toggle("padon", on); fit(); };
   document.getElementById("padtog").onclick = () => { on = !on; try { localStorage.setItem(key, on ? "1" : "0"); } catch (e) {} apply(); };
   // scale the screen: whole steps when there's room, so the pixels stay even
+  // the notch and the home bar (on phones that have them) take a little room too
+  const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+  document.body.appendChild(probe);
+  const safe = () => { const c = getComputedStyle(probe); return [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].map(v => parseFloat(v) || 0); };
   function fit() {
-    const sc = document.getElementById("screen"), bar = 30, padH = on ? (innerWidth > innerHeight * 1.2 ? 0 : 210) : 0;
-    const aw = innerWidth - (on && innerWidth > innerHeight * 1.2 ? 330 : 0), ah = innerHeight - bar - padH - 8;
+    const sc = document.getElementById("screen"), bar = 30, side = on && innerWidth > innerHeight * 1.2, padH = on ? (side ? 0 : 210) : 0, [st, sr, sb, sl] = safe();
+    const aw = innerWidth - (side ? 340 + sl + sr : sl + sr), ah = innerHeight - bar - padH - 8 - st - sb;
     let s = Math.min(aw / 240, ah / 160); if (s >= 2) s = Math.floor(s);
     sc.style.width = Math.floor(240 * s) + "px"; sc.style.height = Math.floor(160 * s) + "px";
   }
@@ -71,7 +75,7 @@
   const modal = document.getElementById("modal"), mbox = document.getElementById("mbox");
   const row = (k, v) => '<tr><td style="padding:4px 12px 4px 0;white-space:nowrap"><b>' + k + '</b></td><td style="padding:4px 0">' + v + '</td></tr>';
   function controls() {
-    mbox.innerHTML = '<h2>Controls</h2><table style="border-collapse:collapse;font-size:15px">' +
+    mbox.innerHTML = '<button class="x" data-x="1" aria-label="Close">✕</button><h2>Controls</h2><table style="border-collapse:collapse;font-size:15px">' +
       row("Move", "Arrow keys or WASD") + row("A", "Z, Space or J: talk, check, confirm") + row("B", "X, Backspace or K: back, cancel. Hold it to run once you have the Running Shoes") +
       row("START", "Enter or M: the menu (BACemon, bag, quests, save...)") + row("SELECT", "Shift or C: use the item you registered in the bag") + row("Full screen", "F, or the ⛶ button") +
       '</table><p>On a phone or tablet, tap 🎮 for touch buttons. A game controller works too: plug it in and press a button.</p><p>Text speed, battle animations, music and sound are in OPTIONS on the menu.</p><div class="row end"><button class="pri" id="keysok">Got it</button></div>';
@@ -85,7 +89,7 @@
     const on = document.fullscreenElement || document.webkitFullscreenElement;
     if (on) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
     if (canFs) { const r = (root.requestFullscreen || root.webkitRequestFullscreen).call(root); if (r && r.catch) r.catch(() => {}); return; }
-    mbox.innerHTML = '<h2>Full screen</h2><p>This browser can\'t go full screen. On an iPhone or iPad, tap Share, then <b>Add to Home Screen</b>, and open BACemon from there: it plays full screen.</p><div class="row end"><button class="pri" id="fsok">OK</button></div>';
+    mbox.innerHTML = '<button class="x" data-x="1" aria-label="Close">✕</button><h2>Full screen</h2><p>This browser can\'t go full screen. On an iPhone or iPad, tap Share, then <b>Add to Home Screen</b>, and open BACemon from there: it plays full screen.</p><div class="row end"><button class="pri" id="fsok">OK</button></div>';
     modal.dataset.kind = "fs"; modal.classList.add("on"); M.inputLocked = true;
     document.getElementById("fsok").onclick = () => { modal.classList.remove("on"); modal.dataset.kind = ""; M.inputLocked = false; };
   }

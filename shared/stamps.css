@@ -228,3 +228,6 @@ html.bs-lock,html.bs-lock body{overflow:hidden}
 .bs-lb[data-prof]{cursor:pointer;transition:transform .12s}.bs-lb[data-prof]:hover{transform:translateX(3px)}
 @media (max-width:560px){.bs{padding:0}.bs-book{height:100%;border-radius:0;padding:8px}.bs-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}.bs-st{width:84px;height:84px}.bs-stats{grid-template-columns:repeat(2,1fr)}.bs-tabs button span{display:none}.bs-tabs button.on span{display:inline}}
 @media (prefers-reduced-motion:reduce){.bs *,.bs-pop *,.bs-track,.bs-fly,.bs-tick-s{animation:none!important;transition:none!important}}
+/* phones and the Home Screen app: the book stays clear of the notch and the home bar */
+.bs{padding:max(10px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px))}
+@media (max-width:560px){.bs{padding:0}.bs-book{padding:max(8px,env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}}

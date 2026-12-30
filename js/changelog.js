@@ -4,6 +4,10 @@
    everyone who hasn't read it sees a glowing 🆕 button until they open the window. Brand-new players (under 2 minutes of play) never see a badge.
    ========================================================================== */
 const CHANGELOG = [
+ {n:68, v:"1.65", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
+  "📱 Playing from your Home Screen (or on any phone)? Every window now keeps a way out in reach, and your phone’s Back button closes the window on top instead of leaving the game.",
+  "🏠 Tap the BAC logo to get to all the BAC games."
+ ]},
  {n:67, v:"1.64", date:"Dec 28, 2026", title:"Stamp rarity, new profiles and scrollbars", items:[
   "👥 Every stamp shows what % of players have it, just like achievements here. Tap a stamp to see how many players have it, and who.",
   "🌐 BAC profiles got a makeover: highlights from every game, their Stamp Book with their rarest stamps, and their place on the stamp leaderboard. Open one with 🌐 BAC profile on a leaderboard profile, or tap someone on the stamp leaderboard.",

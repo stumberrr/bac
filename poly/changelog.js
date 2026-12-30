@@ -6,6 +6,10 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:14, v:"2.0.1", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
+  "📱 On a phone, and in the Home Screen app, a window’s ✕ stays at the top while you scroll, and nothing hides under the notch or the home bar.",
+  "⬅️ Your phone’s Back button closes the window on top or goes back a screen. In a game, press it twice to leave, so a stray swipe can’t take you out."
+ ]},
  {n:13, v:"2.0", date:"Dec 30, 2026", title:"BACopoly 2.0", items:[
   "🎮 Minigames! Turn them on in the rules (or play 🎉 Party or 🌀 BAC chaos) and every few rounds everyone plays the same quick minigame for a little ₵. There are 15, from Complete the Bridge to Bagel Golf. Practice any of them from 🎮 Minigames in the menu.",
   "⚔️ Bets, on by default: instead of a trade, put something up against someone else’s and settle it with a coin flip, a high roll, rock paper scissors, a quick draw or a minigame. Bots bet too, and they trade more.",

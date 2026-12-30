@@ -492,3 +492,21 @@ const Screens = (() => {
   return { show, menu, solo, soloStart, online, settings, help, boot, openGame, refreshMenu: () => { if (cur === "menu" && !modalOpen()) menu(); } };
 })();
 Screens.boot();
+
+/* ---------- the phone's Back button (shared/app.js): it closes the window on top, or goes back a screen ---------- */
+if (window.BACApp) {
+  BACApp.layer({ el: () => document.querySelector("#modal.show"), close(el) { const x = el.querySelector("[data-x]"); if (x) x.click(); else el.click(); } });   // a window you have to answer stays open
+  BACApp.layer({ el: () => document.querySelector(".mg:not([hidden])"), close(el) {   // a minigame: Back closes practice and the results, never a game in progress
+    const c = el.querySelector("[data-mgclose]"); if (c) { c.click(); return; }
+    const s = el.querySelector('[data-mg="skip"]'); if (s && /Close/.test(s.textContent)) s.click();
+  } });
+  BACApp.layer({ el: () => document.querySelector("#scr-solo.on,#scr-online.on,#scr-board.on,#scr-help.on"), z: 1,
+    close(el) { const b = [...el.querySelectorAll("header button")].find(x => x.textContent.trim().startsWith("←")); if (b) b.click(); else Screens.menu(); } });
+  let backAt = 0;   // in a game: Back twice to leave it (so a stray swipe doesn't take you out of a game)
+  BACApp.layer({ el: () => document.querySelector("#scr-lobby.on,#scr-game.on"), z: 1, close(el) {
+    if (el.id === "scr-lobby") { const lb = el.querySelector('[data-m="lobbyleave"]'); toast("Tap <b>" + esc(lb ? lb.textContent : "Leave") + "</b> to leave the lobby."); return; }
+    if (document.body.classList.contains("big")) { const x = document.querySelector(".bigx"); if (x) x.click(); return; }
+    if (Date.now() - backAt < 2500) { backAt = 0; const h = el.querySelector('[data-g="menu"]'); if (h) h.click(); return; }
+    backAt = Date.now(); toast("Press Back again to leave the game (you can come back to it from the menu).", 2500);
+  } });
+}

@@ -17,8 +17,8 @@ const BACActivity = (() => {
   const open1 = new Set();                             // players whose session list is showing
 
   const css = `
-.ba-bg{position:fixed;inset:0;background:#0009;z-index:9000;display:flex;align-items:center;justify-content:center;padding:12px}.ba-bg[hidden]{display:none}
-.ba{background:#1f212d;color:#f2f3f7;border-radius:20px;box-shadow:0 20px 60px #000a;width:min(780px,100%);max-height:min(90vh,880px);display:flex;flex-direction:column;overflow:hidden;font-family:Nunito,system-ui,sans-serif;font-weight:600}
+.ba-bg{position:fixed;inset:0;background:#0009;z-index:9000;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}.ba-bg[hidden]{display:none}
+.ba{background:#1f212d;color:#f2f3f7;border-radius:20px;box-shadow:0 20px 60px #000a;width:min(780px,100%);max-height:min(90vh,880px,100%);display:flex;flex-direction:column;overflow:hidden;font-family:Nunito,system-ui,sans-serif;font-weight:600}
 .ba-h,.ba-tabs,.ba-ctl,.ba-sum{flex-shrink:0}.ba-h{display:flex;align-items:center;gap:10px;padding:14px 16px 6px}.ba-h h3{margin:0;font-family:"Comic Sans MS","Comic Relief",cursive;font-size:22px;flex:1}
 .ba-x{border:0;background:#2a2d3d;color:#f2f3f7;border-radius:999px;width:34px;height:34px;font:inherit;font-size:16px;cursor:pointer}
 .ba-tabs{display:flex;gap:6px;padding:6px 14px;overflow-x:auto;scrollbar-width:none}.ba-tabs::-webkit-scrollbar{display:none}

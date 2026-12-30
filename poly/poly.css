@@ -517,3 +517,11 @@ body[data-board="life"]{--bwbg:radial-gradient(circle at 50% 45%,#ffb3d1,#5b3a8a
 .rprev{position:relative}
 @media (prefers-reduced-motion:reduce){.dice3.sk-holo .f,.dprev.sk-holo,.tok.r-notes .fig,.tok.r-storm .fig,.tok.r-party .fig,.pl.r-storm .av,.pl.r-party .av{animation:none}}
 @media(max-width:600px){.center .bt{display:none}.itb{font-size:11px;padding:3px 8px 3px 4px}.itb span{font-size:14px}.center .acts{gap:5px}}
+
+/* ---------- phones and the Home Screen app: windows stay clear of the notch and the home bar, and a window's ✕ never scrolls away ---------- */
+.wrap{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+.modal{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.modal>.box{max-height:100%}
+.box .x{position:sticky;top:8px;right:auto;display:block;width:-webkit-fit-content;width:fit-content;height:28px;margin:-8px -8px -20px auto;padding:0 9px;line-height:28px;background:rgba(10,11,18,.8);box-shadow:0 2px 8px #0005}
+.bigx{top:max(10px,env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px))}
+.newver{width:max-content;text-align:center}

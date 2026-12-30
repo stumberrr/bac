@@ -6,6 +6,10 @@
    in the BACLife menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const LIFE_CHANGELOG = [
+ {n:6, v:"1.2.3", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
+  "📱 On a phone, and in the Home Screen app, a window’s ✕ stays at the top while you scroll, and nothing hides under the notch or the home bar.",
+  "⬅️ Your phone’s Back button closes the window on top, or takes you back to the menu."
+ ]},
  {n:5, v:"1.2.2", date:"Dec 28, 2026", title:"New profiles and scrollbars", items:[
   "🌐 Player profiles got a makeover, with their stamps (and how rare each one is) and highlights from every BAC game.",
   "📜 New scrollbars: always visible (phones too), so you can tell when your year’s story keeps going."

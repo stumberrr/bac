@@ -80,3 +80,5 @@
 .sx-stinfo small{color:#6d6454}
 .sx-gph{font-size:12px;font-weight:800;color:#c8ccdf;margin:12px 0 5px}
 .sx-sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:5px}
+/* phones and the Home Screen app: clear of the notch and the home bar on every side */
+.sx{padding-right:max(10px,env(safe-area-inset-right,0px));padding-bottom:max(12px,env(safe-area-inset-bottom,0px));padding-left:max(10px,env(safe-area-inset-left,0px))}

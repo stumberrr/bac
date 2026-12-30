@@ -635,3 +635,9 @@ const LifeSocial = (() => {
   };
 })();
 Life.boot();
+
+/* ---------- the phone's Back button (shared/app.js): it closes the window on top, or goes back to the menu ---------- */
+if (window.BACApp) {
+  BACApp.layer({ el: () => document.querySelector("#modal.show"), close(el) { const x = el.querySelector("[data-x]"); if (x) x.click(); else el.click(); } });   // a choice you have to make stays open
+  BACApp.layer({ el: () => document.querySelector("#scr-life.on,#scr-end.on,#scr-board.on"), z: 1, close(el) { const h = el.querySelector('[data-m="menu"]'); if (h) h.click(); } });
+}

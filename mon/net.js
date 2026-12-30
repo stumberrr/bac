@@ -20,9 +20,10 @@
   const anySave = () => [1, 2, 3].some(n => LS.get(M.slotKey(n)));
 
   /* ---------- windows and toasts (the game stops reading keys while a window is open) ---------- */
+  const XBTN = '<button class="x" data-x="1" aria-label="Close">✕</button>';   // a ✕ that stays at the top of a window, like the other BAC games
   function modal(html, o) {
     o = o || {}; const m = $("modal"), b = $("mbox");
-    b.innerHTML = html; b.style.maxWidth = o.wide ? "640px" : "";
+    b.innerHTML = (o.lock ? "" : XBTN) + html; b.style.maxWidth = o.wide ? "640px" : "";
     m.dataset.kind = o.kind || ""; m.dataset.lock = o.lock ? "1" : ""; m.classList.add("on"); M.inputLocked = true;
   }
   function closeModal() { const m = $("modal"); m.classList.remove("on"); m.dataset.kind = ""; if (!(window.BACSocial && BACSocial.isOpen()) && !(window.BACStamps && BACStamps.isOpen())) M.inputLocked = false; }
@@ -283,14 +284,14 @@
   }
   async function drawLobby(quiet) {
     const r = await Net.api("/mon/pvp/list"); if (!modalOpen("pvp")) return;
-    if (!r.ok) { if (!quiet) $("mbox").innerHTML = '<h2>⚔️ Online battles</h2><p>Couldn’t reach the server right now.</p><div class="row end"><button data-x="1">Close</button></div>'; return; }
+    if (!r.ok) { if (!quiet) $("mbox").innerHTML = XBTN + '<h2>⚔️ Online battles</h2><p>Couldn’t reach the server right now.</p><div class="row end"><button data-x="1">Close</button></div>'; return; }
     lobby = r.j;
     const live = lobby.mine.find(b => b.status === "live" && b.made);
     if (live && quiet) { startBattle(live.id); return; }   // someone joined the battle you opened
     if (pickFriend) return;   // the friends list is showing: leave it alone
     const p = lobby.pvp, st = (n, v) => `<div><b>${v}</b><span>${n}</span></div>`;
     const lives = lobby.mine.filter(b => b.status === "live"), waiting = lobby.mine.filter(b => b.status !== "live" && b.made), invites = lobby.mine.filter(b => b.status === "invite" && !b.made);
-    $("mbox").innerHTML = `<h2>⚔️ Online battles</h2>
+    $("mbox").innerHTML = XBTN + `<h2>⚔️ Online battles</h2>
       <p class="small" style="margin-top:0">Battle other BAC trainers with your party. Every BACemon above level 50 battles at level 50, so it’s fair. Nothing is lost: no EXP, no items, and your team is fine afterwards.</p>
       <div class="stats">${st("wins", p.wins)}${st("losses", p.losses)}${st("draws", p.draws)}${st("rating", p.rating)}</div>
       <div class="row"><button class="pri" data-pv="open">📣 Open a battle</button><button data-pv="friends">✉️ Challenge a friend</button></div>
@@ -303,10 +304,10 @@
   }
   async function friendPicker() {
     pickFriend = true;
-    $("mbox").innerHTML = '<h2>✉️ Challenge a friend</h2><p><span class="spin"></span></p>';
+    $("mbox").innerHTML = XBTN + '<h2>✉️ Challenge a friend</h2><p><span class="spin"></span></p>';
     const r = await Net.api("/friends/state"); if (!modalOpen("pvp")) return;
     const fr = r.ok ? r.j.friends || [] : [];
-    $("mbox").innerHTML = `<h2>✉️ Challenge a friend</h2>${fr.length ? fr.map(f => `<div class="li"><img src="${esc(f.avatar || "")}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;background:#333" onerror="this.style.visibility='hidden'"><div class="grow"><b>${esc(f.name)}</b></div><button class="sm pri" data-pv="invite" data-id="${esc(f.id)}">Challenge</button></div>`).join("") : '<p class="muted">You don’t have any friends on your BAC account yet. Add some with 👥 Friends.</p>'}
+    $("mbox").innerHTML = XBTN + `<h2>✉️ Challenge a friend</h2>${fr.length ? fr.map(f => `<div class="li"><img src="${esc(f.avatar || "")}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;background:#333" onerror="this.style.visibility='hidden'"><div class="grow"><b>${esc(f.name)}</b></div><button class="sm pri" data-pv="invite" data-id="${esc(f.id)}">Challenge</button></div>`).join("") : '<p class="muted">You don’t have any friends on your BAC account yet. Add some with 👥 Friends.</p>'}
       <div class="row end" style="margin-top:10px"><button data-pv="back">← Back</button></div>`;
   }
   async function pvpClick(b) {
@@ -405,4 +406,44 @@
   };
   M.netToast = toast;
   M.net = { submitRanked: () => { if (M.G) { M.save(true); upload(false, false); } } };
+
+  /* ---------- "A new version is out" (like the other BAC games). The Home Screen app has no reload button, so every minute this reads
+     the newest number in mon/changelog.js; if it's higher than the one this page started with, a banner offers to update.
+     It saves first, and waits until you're just walking around (not in a battle, a menu or a conversation). ---------- */
+  let stale = 0, lastCheck = 0;
+  async function versionCheck() {
+    if (stale || document.hidden || Date.now() - lastCheck < 30000) return; lastCheck = Date.now();
+    try {
+      const r = await fetch("mon/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+      const m = (await r.text()).match(/MON_CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
+      if (m && +m[1] > newsTop()) showStale();
+    } catch (e) {}
+  }
+  function showStale() {
+    stale = Date.now();
+    const b = document.createElement("button"); b.className = "newver"; b.textContent = "✨ A new version of BACemon is out. Tap to update.";
+    b.onclick = async () => {
+      if (M.G && (M.busy || (M.layers && M.layers.length))) { toast("Finish what you’re doing first (a battle, a menu or a chat), then tap to update."); return; }
+      b.textContent = "Updating…"; b.disabled = true;
+      if (M.G) M.save(true);
+      // re-download every file past the browser cache first, then reload (a plain reload can keep the old scripts)
+      const urls = [location.pathname, ...[...document.querySelectorAll("script[src], link[rel=stylesheet][href]")].map(e => e.getAttribute("src") || e.getAttribute("href"))].filter(u => u && !/^([a-z]+:)?\/\//i.test(u));
+      try { await Promise.race([Promise.all(urls.map(u => fetch(u, { cache: "reload" }).catch(() => {}))), new Promise(r => setTimeout(r, 6000))]); } catch (e) {}
+      location.reload();
+    };
+    document.body.appendChild(b);
+  }
+  setTimeout(versionCheck, 15000); setInterval(versionCheck, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(versionCheck, 1500); });
+
+  /* ---------- the phone's Back button (shared/app.js): it closes the window on top, and in the game it works like B ---------- */
+  if (window.BACApp) {
+    BACApp.layer({ el: () => document.querySelector("#modal.on"), close(el) { const x = el.querySelector("[data-x]"); if (x) x.click(); else el.click(); } });   // a choice you have to make stays open
+    BACApp.layer({ el: () => (M.G && M.layers && M.layers.length ? $("screen") : null), z: 1,   // a menu, a battle, someone talking
+      close() { M.touch("b", true); setTimeout(() => { M.touch("b", false); BACApp.sync(); }, 90); } });
+    // (a menu opening or closing on the game screen changes nothing on the page itself, so tell it)
+    const push = M.push, fin = M.finish;
+    M.push = function () { const p = push.apply(this, arguments); BACApp.sync(); return p; };
+    M.finish = function () { const r = fin.apply(this, arguments); BACApp.sync(); return r; };
+  }
 })();

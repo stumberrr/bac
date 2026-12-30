@@ -103,3 +103,10 @@ h1,h2,h3{font-family:var(--cs);margin:0}
 .hset{display:inline-flex;vertical-align:-3px;margin-left:4px;color:#d9ffff}
 .tomb h1 .hset{color:inherit}
 @media (prefers-reduced-motion:reduce){.lbagel,.lbagel svg{animation:none}}
+
+/* ---------- phones and the Home Screen app: windows stay clear of the notch and the home bar, and a window's ✕ never scrolls away ---------- */
+.wrap{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+.modal{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.modal>.box{max-height:100%}
+.box .x{position:sticky;top:8px;right:auto;display:block;width:-webkit-fit-content;width:fit-content;height:28px;margin:-8px -8px -20px auto;padding:0 9px;line-height:28px;background:rgba(10,11,18,.8);box-shadow:0 2px 8px #0005}
+.newver{width:max-content;text-align:center;top:max(10px,env(safe-area-inset-top,0px))}

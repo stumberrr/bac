@@ -1,5 +1,11 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:8, v:"1.2.1", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
+  "📱 Every button above the game fits on a phone now (a few were cut off the edge).",
+  "✖️ Every window has a ✕ at the top that stays put while you scroll.",
+  "⬅️ Your phone’s Back button closes windows, and in the game it works like B.",
+  "🔄 Sideways in the Home Screen app, the touch buttons stay clear of the notch. On Android, the Home Screen app can turn sideways now too."
+ ]},
  {n:7, v:"1.2", date:"Dec 29, 2026", title:"The Old Call", items:[
   "🏝️ The Old Call: a whole new story after the Hall of Fame. Once you're the Champion, head back to Lobby Town. Somebody is waiting at Mortimer's door.",
   "🐾 48 new BACemon (the BACedex now goes up to 162), 30 new moves and 10 new Move Discs.",

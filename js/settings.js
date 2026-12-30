@@ -73,21 +73,18 @@ window.capsLoad = async function (n) {             // called by cutOpen() for ea
 };
 ccb.onclick = () => { SET.cc = !SET.cc; saveSet(); capsApply(); };
 
-/* ---------- the phone's Back button closes the top menu instead of leaving the game ---------- */
-const OV = ".tree.show,#frp.show,#setm.show,#newsm.show,#sugm.show,#admm.show", CLOSERS = "#tclose,#sclose,#apclose,#aclose,#lclose,#frx,#vmx,#newsx,#sugx,#admx";
-let pushed = false;
-const shownMenus = () => [...document.querySelectorAll(OV)];
-function ovSync() {
-  const n = shownMenus().length;
-  if (n && !pushed) { try { history.pushState({ bacov: 1 }, ""); pushed = true; } catch (e) {} }
-  else if (!n && pushed) { pushed = false; try { if (history.state && history.state.bacov) history.back(); } catch (e) {} }
+/* ---------- the phone's Back button closes the window on top instead of leaving the game (shared/app.js does the work) ---------- */
+if (window.BACApp) {
+  BACApp.layers([
+    ["#setm.show", "#vmx"], ["#pzm.show", "#pz-go"], ["#modal.show", "#mB"], ["#amodal.show", "[data-x=later]"],
+    ["#tree.show", "#tclose"], ["#stats.show", "#sclose"], ["#achp.show", "#apclose"], ["#acct.show", "#aclose"], ["#lbd.show", "#lclose"],
+    ["#newsm.show", "#newsx"], ["#sugm.show", "#sugx"], ["#admm.show", "#admx"], ["#admp.show", "#admpx"], ["#mayorm.show", "#mayorx"],
+    ["#cardm.show", "#cardx"], ["#ntcm.show", "#ntcok"], ["#dailym.show", "#dailylater"], ["#frp.show", "#frx"],
+    [".cut.show", "#cx"], [".trl.show", "#tskip:not([hidden]),#tsk:not([hidden])"], ["#more.open", "#more-btn"],
+  ]);
+  // a minigame: Back closes the window before or after a run, but never ends a run you're in the middle of
+  BACApp.layer({ el: () => document.querySelector("#mg.show:not(.min)"), close() { const o = $("mgo"); if (o && !o.hidden) $("mgq").click(); } });
 }
-new MutationObserver(ovSync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-addEventListener("popstate", () => {
-  if (!pushed) return; pushed = false;
-  const top = shownMenus().pop(); if (top) { const b = top.querySelector(CLOSERS); if (b) b.click(); else top.classList.remove("show"); }
-  ovSync();
-});
 
 /* ---------- tabbed out with "Pause when I switch tabs" on: the music pauses too, as the sign the game is paused ---------- */
 document.addEventListener("visibilitychange", () => { try { Aud.snooze(!!(document.hidden && SET.pauseHidden)); } catch (e) {} });
