@@ -132,18 +132,31 @@
     await S.give("moonseed");
     await say("{p} got 300 bonus tickets, too!");
   }
-  // the prize counter
-  const PRIZES = [["ultracall", 20], ["luckybagel", 40], ["maxrejoin", 60], ["zebrabread", 80], ["moonseed", 120], ["plagiarizard", 1000]];
+  // the prize counter. A prize restocks a while after you buy one (real time, so a pile of tickets can't all be cashed in at once),
+  // and there's only one Plagiarizard per save file. [prize, tickets, minutes until the next one]
+  const PRIZES = [["ultracall", 20, 15], ["luckybagel", 40, 180], ["maxrejoin", 60, 60], ["zebrabread", 80, 120], ["moonseed", 120, 720], ["plagiarizard", 1000, 0]];
+  const restock = id => Math.max(0, ((M.G.arcCd || {})[id] || 0) - Date.now());
+  const gone = id => id === "plagiarizard" && !!(M.flag("arcPlag") || (M.G.dex && M.G.dex.caught && M.G.dex.caught.plagiarizard));
+  const later = ms => { const mi = Math.ceil(ms / 60e3); return mi >= 60 ? Math.ceil(mi / 60) + "h" : mi + "m"; };   // short, for the menu
+  const laterWords = ms => { const mi = Math.ceil(ms / 60e3); if (mi < 60) return mi + (mi === 1 ? " minute" : " minutes"); const h = Math.ceil(mi / 60); return h + (h === 1 ? " hour" : " hours"); };
+  const prizeName = id => (id === "plagiarizard" ? "Plagiarizard" : DATA.ITEMS[id].name);
   async function prizeCounter() {
     await say("Welcome to the BAC Arcade! Trade tickets for prizes. You have " + tickets().toLocaleString("en-US") + " tickets.", "Prize Clerk");
     for (;;) {
-      const names = PRIZES.map(([id, c]) => (id === "plagiarizard" ? "Plagiarizard" : DATA.ITEMS[id].name) + " " + c);
-      const c = await M.menu(names.concat(["Done"]), { x: 120, y: 4, w: 118 });
+      const names = PRIZES.map(([id, c]) => ({ t: prizeName(id), r: gone(id) ? "out" : restock(id) ? later(restock(id)) : String(c) }));
+      const c = await M.menu(names.concat([{ t: "Done" }]), { x: 112, y: 4, w: 126, info: k => {
+        if (k >= PRIZES.length) return; const id = PRIZES[k][0], left = restock(id);
+        M.box(4, 122, 232, 36); M.wrap(gone(id) ? "There's only one Plagiarizard, and it's yours." : left ? "Sold out for now. The next one comes in about " + laterWords(left) + "." : "Prizes restock a while after you buy one.", 214).slice(0, 2).forEach((ln, j) => M.text(ln, 12, 127 + j * 13));
+      } });
       if (c < 0 || c >= PRIZES.length) { await say("Come back soon! The high scores aren't going anywhere. Mostly the High Scorer's.", "Prize Clerk"); return; }
-      const [id, cost] = PRIZES[c];
+      const [id, cost, mins] = PRIZES[c];
+      if (gone(id)) { await say("There's only one Plagiarizard, and you've got it. It's still copying the cabinets, I bet.", "Prize Clerk"); continue; }
+      if (restock(id)) { await say("We're out of those for now. The next " + prizeName(id) + " comes in about " + laterWords(restock(id)) + ".", "Prize Clerk"); continue; }
       if (tickets() < cost) { await say("You need " + cost + " tickets for that. You have " + tickets() + ".", "Prize Clerk"); continue; }
       M.G.tickets = tickets() - cost;
+      if (mins) M.G.arcCd = Object.assign({}, M.G.arcCd || {}, { [id]: Date.now() + mins * 60e3 });
       if (id === "plagiarizard") {
+        M.setFlag("arcPlag");
         const m = BATTLE.mk("plagiarizard", 25, { met: { map: "BAC Arcade", lv: 25 } }), r = M.addMon(m);
         M.sfx && M.sfx("keyitem"); await say("{p} got Plagiarizard!");
         if (r.where === "box") await say("Plagiarizard was sent to Box " + (r.box + 1) + " on the PC.");

@@ -1,5 +1,9 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:12, v:"1.3.2", date:"Dec 30, 2026", title:"Lucky Bagels and the Arcade", items:[
+  "🥯 Lucky Bagels work differently now: eat one and your BACemon get 1.5x EXP from battles for the next 30 minutes of play. Each one after that adds 30 more minutes, up to 3 hours, and the bag shows how long is left.",
+  "🎟️ The Arcade's prizes restock a while after you buy one, from 15 minutes for an Ultra Call to 12 hours for a Moon Seed, and there's one Plagiarizard per save file. The prize list shows when each one is back."
+ ]},
  {n:11, v:"1.3.1", date:"Dec 30, 2026", title:"Smoother Soul Links", items:[
   "🏷️ Soul Link partners see each other's nicknames now (on RUN → LINKED too), and you get a heads-up when your partner catches, names or loses a BACemon.",
   "🏁 Met the same BACemon at the same time? Whoever met theirs first can catch it. The other one is told why and keeps looking, and their catch in that area stays open.",

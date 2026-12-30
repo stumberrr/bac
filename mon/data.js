@@ -387,7 +387,7 @@
     ["musclerub", "Muscle Rub", "item", 300, "Cures paralysis.", { cure: "par" }],
     ["energydrink", "Energy Drink", "item", 1200, "Restores 10 PP to one move.", { pp: 10 }],
     ["maxenergy", "Max Energy", "item", 0, "Restores all PP to one move.", { pp: 99 }],
-    ["luckybagel", "Lucky Bagel", "item", 0, "A lucky bagel. A BACemon that eats it goes up one level.", { candy: 1 }],
+    ["luckybagel", "Lucky Bagel", "item", 0, "Eat it for 1.5x EXP from battles for the next 30 minutes of play.", { lucky: 30 }],
     ["dnd", "Do Not Disturb", "item", 350, "Wild BACemon leave you alone for 100 steps.", { repel: 100 }],
     ["superdnd", "Super DND", "item", 500, "Wild BACemon leave you alone for 200 steps.", { repel: 200 }],
     ["maxdnd", "Max DND", "item", 700, "Wild BACemon leave you alone for 250 steps.", { repel: 250 }],

@@ -203,10 +203,23 @@
     } else {
       let d = it ? it.desc : o.battle ? "Choose an item to use." : "Close the bag.";
       if (it && it.fx && it.fx.toggle === "group") d += M.G.group ? " It's ON." : " It's OFF.";
+      if (it && it.fx && it.fx.lucky && M.luckyLeft() > 0) d = "Lucky now: " + M.luckyText(M.luckyLeft()) + " left. Eat another to add 30 minutes (up to 3 hours).";
       if (it && it.fx && it.fx.use === "callback") { const left = 100 - ((M.G.steps || 0) - (M.G.cbAt === undefined ? -1000 : M.G.cbAt)); d = d.replace(" Recharges as you walk.", "") + (left > 0 ? " Charging: " + left + " more steps." : " Charged and ready!"); }
       M.wrap(d, 218).slice(0, 2).forEach((ln, j) => M.text(ln, 12, 126 + j * 14));
     }
   }
+  /* ---------- the Lucky Bagel's boost: G.lucky is the play time (G.ms) it runs out at ---------- */
+  const LUCKY_MAX = 3 * 3600e3;
+  let luckyTold = true;
+  M.luckyLeft = () => { const G = M.G; return G && G.lucky ? Math.max(0, G.lucky - (G.ms || 0)) : 0; };
+  M.luckyOn = () => M.luckyLeft() > 0;
+  M.luckyText = ms => { const mi = Math.max(1, Math.ceil(ms / 60e3)); return mi >= 60 ? Math.floor(mi / 60) + " h" + (mi % 60 ? " " + (mi % 60) + " min" : "") : mi + " min"; };
+  if (typeof document !== "undefined" && document.body) setInterval(() => {   // it wore off: say so once
+    const G = M.G; if (!G || !G.lucky) return;
+    if (M.luckyLeft() > 0) { luckyTold = false; return; }
+    delete G.lucky;
+    if (!luckyTold) { luckyTold = true; M.toast && M.toast("🥯 Your Lucky Bagel wore off. Back to normal EXP.", { life: 300 }); }
+  }, 2000);
   async function useItem(id) {
     const it = D.ITEMS[id], fx = it.fx, G = M.G;
     if (fx.revive && M.nuzOn && M.nuzOn()) { await M.say("In a Nuzlocke, a BACemon that faints is gone for good. No bringing it back."); return; }
@@ -219,14 +232,12 @@
         const r = B.applyItem(m, it, mv); M.removeItem(id); M.sfx && M.sfx("heal2"); await M.say(r.msg); return;
       }
     }
-    if (fx.candy) {
-      const cap = M.nuzCap ? M.nuzCap() : 0;   // a Nuzlocke level cap
-      const k = await M.partyMenu({ pick: true, msg: "Feed it to which BACemon?", filter: m => m.lv >= 100 ? "It's already at the top level!" : cap && m.lv >= cap ? "It's at the level cap (Lv " + cap + ")!" : null }); if (k === null || k < 0) return;
-      const m = G.party[k], s = D.SPECIES[m.id]; M.removeItem(id);
-      const ev = []; B.addExp(m, D.expFor(s.grow, m.lv + 1) - m.exp, ev, k);
-      M.sfx && M.sfx("levelUp"); await M.say(B.name(m) + " grew to Lv. " + m.lv + "!");
-      for (const e of ev) if (e.t === "learn") await M.learnMove(m, e.move); else if (e.t === "text" && /learned/.test(e.s)) await M.say(e.s);
-      const to = B.canEvolve(m); if (to) await M.evolve(m, to);
+    if (fx.lucky) {   // a Lucky Bagel: 1.5x EXP from battles for a while (play time). Another one adds more time, up to 3 hours in all.
+      const left = M.luckyLeft(), add = fx.lucky * 60e3;
+      if (left + add > LUCKY_MAX) { await M.say("You're as lucky as you can get right now: " + M.luckyText(left) + " of Lucky Bagel left. Save this one for later!"); return; }
+      if (!(await M.yesno(left ? "Eat another Lucky Bagel? It adds " + fx.lucky + " minutes to the " + M.luckyText(left) + " you have left." : "Eat the Lucky Bagel? For the next " + fx.lucky + " minutes of play, your BACemon get 1.5x EXP from battles."))) return;
+      M.removeItem(id); G.lucky = (G.ms || 0) + left + add; luckyTold = false;
+      M.sfx && M.sfx("levelUp"); await M.say("Lucky! Your BACemon get 1.5x EXP from battles for the next " + M.luckyText(left + add) + " of play.");
       return;
     }
     if (fx.evo) {

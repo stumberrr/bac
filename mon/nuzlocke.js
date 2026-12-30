@@ -364,7 +364,7 @@
     const stone = (x, y) => {   // an arched headstone, 26 wide
       M.rect(x + 4, y, 18, 2, "#4c4a5c"); M.rect(x + 1, y + 2, 24, 16, "#4c4a5c");
       M.rect(x + 5, y + 1, 16, 2, "#b4b2c6"); M.rect(x + 2, y + 3, 22, 14, "#b4b2c6");
-      M.rect(x + 2, y + 13, 22, 4, "#8f8da4"); M.rect(x + 9, y + 5, 8, 1, "#8f8da4"); M.rect(x + 12, y + 3, 2, 6, "#8f8da4");
+      M.rect(x + 2, y + 13, 22, 4, "#8f8da4"); M.rect(x + 7, y + 6, 12, 1, "#8f8da4"); M.rect(x + 9, y + 9, 8, 1, "#8f8da4");   // (engraved lines, no symbols)
     };
     const plot = (x, y, r, txt, f) => {   // a fallen BACemon: its ghost over its headstone, its name below. Or an empty plot.
       const cx = x + 13;

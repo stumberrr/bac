@@ -211,7 +211,7 @@
     if (!G.party.some(m => m.hp > 0)) return "lose";
     M.music && M.music(o.music);
     await transition(o.kind === "trainer");
-    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun, canCatch: o.canCatch, cap: M.nuzCap ? M.nuzCap() : 0 });
+    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun, canCatch: o.canCatch, cap: M.nuzCap ? M.nuzCap() : 0, xpMul: M.luckyOn && M.luckyOn() ? 1.5 : 1 });
     if (o.boost) for (const k in o.boost) if (k in st.sides[1].v.stg) st.sides[1].v.stg[k] = o.boost[k];   // a Host BACemon starts with its stats raised
     V = view(); V.bg = o.bg || bgFor();
     const prevScene = M.scene; M.scene = M.battleScene;
@@ -576,7 +576,7 @@
     // the level-up text was already queued; skip the duplicate
     e._shown = true;
   }
-  // also used outside battle (Lucky Bagels, Discs, evolutions)
+  // also used outside battle (Discs, evolutions)
   M.learnMove = learnMove;
   async function learnMove(m, mid) {
     const mv = D.MOVES[mid], say = V ? (s, w) => msg(s, { wait: w }) : (s) => M.say(s);

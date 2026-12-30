@@ -46,6 +46,7 @@
       canCatch: o.kind !== "trainer" && o.canCatch !== false, canRun: o.kind !== "trainer" && o.canRun !== false,
       sides: [side(o.party), side(o.foe)], took: new Set(), items: (o.trainer && o.trainer.items ? o.trainer.items.slice() : []), payday: 0,
       cap: Math.max(0, Math.min(100, Math.floor(o.cap) || 0)),   // a Nuzlocke level cap (0 = none): no EXP past it
+      xpMul: o.xpMul > 1 && o.xpMul <= 2 ? o.xpMul : 1,          // a Lucky Bagel is working: more EXP from this battle
     };
     st.sides[0].act = Math.max(0, o.party.findIndex(m => m.hp > 0));
     st.took.add(st.sides[0].act);
@@ -311,9 +312,10 @@
       if (!took && !st.group) return;
       if (m.lv >= cap) { if (took) ev.push(text(name(m) + " is at the level cap (Lv " + cap + "), so it can't grow any more for now.")); return; }
       let g = took ? gain : Math.max(1, Math.floor(gain / 4));   // the Group Call shares a quarter with everyone who sat out, so the level curve stays like the old games
+      const lucky = (st.xpMul || 1) > 1; if (lucky) g = Math.floor(g * st.xpMul);   // a Lucky Bagel
       if (cap < 100) g = Math.max(0, Math.min(g, D.expFor(SPECIES[m.id].grow, cap) - m.exp));   // stops right at the cap
       if (!g) return;
-      ev.push(text(name(m) + " gained " + g + " EXP. Points!"));
+      ev.push(text(name(m) + " gained " + g + " EXP. Points!" + (lucky ? " (Lucky!)" : "")));
       addExp(m, g, ev, k);
     });
     st.took = new Set([st.sides[0].act]);
