@@ -753,12 +753,13 @@
     await say("{p}! You got the GG Badge? Nice! I'm going back to get mine. Right after I beat you.", "Bagel");
     await say("Let's see whose BACemon got stronger. Battle me!", "Bagel");
     const ace = M.G.rival || "sizzlet";
-    const r = await S.battle({ id: "rival2", cls: "rival", name: "Bagel", portrait: "bagel", team: [["coocall", 12], [ace, 14]], money: 700, canLose: true, music: "rival",
+    const r = await S.battle({ id: "rival2", cls: "rival", name: "Bagel", portrait: "bagel", team: [["coocall", 12], [ace, 14]], money: 700, music: "rival",
       lose: "Okay, that's twice. I'm writing this down.", win: "Bagel approved! See? Strategy." });
+    if (r !== "win") { S.remove(bg); return; }   // you lost: you blacked out to the Center (like any trainer battle), and Bagel is back here for a rematch
     M.setFlag("rival2Done");
     await say(r === "win" ? "You're getting good. Like, annoyingly good. I'll catch up. Smell ya in the call!" : "Don't worry, you'll get me next time. Probably not. Smell ya in the call!", "Bagel");
     await S.walk(bg, "rrrr"); S.remove(bg);
-    S.heal();
+    if (!(M.nuzOn && M.nuzOn())) S.heal();   // (a Nuzlocke run: no free heal after a rival battle, so it carries over)
   }
   const P = () => M.P;
   // the BeagleSMP base: a little Minecraft house
@@ -1220,15 +1221,16 @@
     await say("{p}! You made it to MCC Island! I've been practicing Battle Box all morning.", "Bagel");
     await say("I'm basically the second-best MCCI player of all time now. Want to see?", "Bagel");
     const evo = { bacorn: "saplink", sizzlet: "sizzlehog", ravepup: "raverfin" }[M.G.rival] || "sizzlehog";
-    const r = await S.battle({ id: "rival3", cls: "rival", name: "Bagel", portrait: "bagel", team: [["hootcall", 21], ["bagelet", 20], [evo, 23]], money: 1150, canLose: true, music: "rival",
+    const r = await S.battle({ id: "rival3", cls: "rival", name: "Bagel", portrait: "bagel", team: [["hootcall", 21], ["bagelet", 20], [evo, 23]], money: 1150, music: "rival",
       lose: "Okay, so maybe third-best. Fourth, tops.", win: "Bagel approved! Battle Box practice pays off!" });
+    if (r !== "win") { S.remove(bg); return; }   // you lost: you blacked out to the Center (like any trainer battle), and Bagel is back here for a rematch
     M.setFlag("rival3Done");
     await say(r === "win" ? "You're really good at this. Like, suspiciously good." : "GG! Go get that Crown Badge. Blocks is tough.", "Bagel");
     await say("Oh! I made something. A Bagel Detector! It beeps when something's hidden nearby. Mostly it finds bagels.", "Bagel");
     await S.give("detector");
     await say("I made two. Mine keeps finding the same bagel. Smell ya in the call!", "Bagel");
     await S.walk(bg, "uu"); S.remove(bg);
-    S.heal();
+    if (!(M.nuzOn && M.nuzOn())) S.heal();   // (a Nuzlocke run: no free heal after a rival battle, so it carries over)
   }
   center("mcc_center", "MCC Island", ["mcc", 24, 17], { npcs: [
     { id: "mccc1", x: 11, y: 5, look: LOOK.gamer, move: "wander", range: 1, talk: "I got knocked out of Battle Box in the first ten seconds. I'm just here to rejoin. Emotionally." },
@@ -1519,14 +1521,15 @@
     await say("We were going to have the biggest pool party ever, and then the power went out. Now we're just sharks standing around.", "Bagel");
     await say("Battle me! It's the only fun thing left to do in this whole town.", "Bagel");
     const evo = { bacorn: "saplink", sizzlet: "sizzlehog", ravepup: "raverfin" }[M.G.rival] || "sizzlehog";
-    const r = await S.battle({ id: "rival4", cls: "rival", name: "Bagel", portrait: "bagel", team: [["hootcall", 27], ["bagelet", 27], ["staticat", 26], [evo, 29]], money: 1450, canLose: true, music: "rival",
+    const r = await S.battle({ id: "rival4", cls: "rival", name: "Bagel", portrait: "bagel", team: [["hootcall", 27], ["bagelet", 27], ["staticat", 26], [evo, 29]], money: 1450, music: "rival",
       lose: "Sharks don't lose! ...This shark lost.", win: "Shark attack! Bagel approved!" });
+    if (r !== "win") { S.remove(bg); return; }   // you lost: you blacked out to the Center (like any trainer battle), and Bagel is back here for a rematch
     M.setFlag("rival4Done");
     await say(r === "win" ? "Wow. You're good even in the dark." : "GG! I've been training in a onesie. It's harder than it looks.", "Bagel");
     await say("The people in purple went up to the roof of the hotel. You need the staff lift to get up there, though.", "Bagel");
     await say("If you can get the power back on, the Ravers will throw the best party ever. Smell ya in the call!", "Bagel");
     await S.walk(bg, "rrr"); S.remove(bg);
-    S.heal();
+    if (!(M.nuzOn && M.nuzOn())) S.heal();   // (a Nuzlocke run: no free heal after a rival battle, so it carries over)
     M.music && M.music(MAPS.home2.music);
   }
   async function raverMP() {
@@ -2754,15 +2757,16 @@
     await say("Welcome to Hersheypark! It's a BAC meetup! Everyone's here!", "Bagel");
     await say("But first, let's see how strong you got. Battle!", "Bagel");
     const fin = { bacorn: "committree", sizzlet: "searhog", ravepup: "ravershark" }[M.G.rival] || "searhog";
-    const r = await S.battle({ id: "rival5", cls: "rival", name: "Bagel", portrait: "bagel", team: [["megaphowl", 37], ["everybagel", 37], ["voltabby", 36], ["cocoadrop", 36], [fin, 39]], money: 1950, canLose: true, music: "rival",
+    const r = await S.battle({ id: "rival5", cls: "rival", name: "Bagel", portrait: "bagel", team: [["megaphowl", 37], ["everybagel", 37], ["voltabby", 36], ["cocoadrop", 36], [fin, 39]], money: 1950, music: "rival",
       lose: "Whoa. You're on a whole different level.", win: "Bagel approved! The meetup magic is real!" });
+    if (r !== "win") { S.remove(bg); return; }   // you lost: you blacked out to the Center (like any trainer battle), and Bagel is back here for a rematch
     M.setFlag("rival5Done");
     await say(r === "win" ? "Okay, you're really, REALLY good. Like, Champion good." : "GG! Don't worry, the coasters will cheer you up.", "Bagel");
     await say("Everyone's up on the hill by the old wooden coaster. Come find us!", "Bagel");
     await say("Oh! And we've been asking everybody in the park if they're Ironman. Nobody's said yes yet. Try it!", "Bagel");
     M.setFlag("ironQuest");
     await S.walk(bg, "uu"); S.remove(bg);
-    S.heal();
+    if (!(M.nuzOn && M.nuzOn())) S.heal();   // (a Nuzlocke run: no free heal after a rival battle, so it carries over)
     M.music && M.music("park");
   }
   async function ironKid() {

@@ -1,5 +1,9 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:15, v:"1.3.5", date:"Dec 30, 2026", title:"Bagel means business", items:[
+  "🥊 After your first battle with Bagel, losing to him counts: you black out like in any trainer battle, and he waits where you met him for a rematch. What he has for you comes once you beat him.",
+  "🛡️ In a Nuzlocke or Soul Link, Bagel doesn't heal your team after your battles with him anymore, so the damage carries over."
+ ]},
  {n:14, v:"1.3.4", date:"Dec 30, 2026", title:"Soul Links in sync", items:[
   "🔗 Soul Links sync in about a second now: catches, names and falls get across right away. If the connection drops, it says so, and everything catches up once it's back.",
   "💔 When your partner's BACemon falls, yours falls right away, even in the middle of a battle (it doesn't get another turn), and no battle starts until a fall that's on its way has happened.",
