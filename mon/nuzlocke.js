@@ -3,11 +3,12 @@
    --------------------------------------------------------------------------
    A Nuzlocke is a save file with extra rules, kept in G.nuz. Always on:
      - one catch per area: only the first wild BACemon you meet in each area (a map's name) can be caught,
-       even if it gets away or you knock it out
+       even if it gets away or you knock it out. One you already have doesn't count (its evolution line is in your BACedex, or
+       in a Soul Link your partner's): keep looking. If nothing you can find there is new, there's no catch there (so nobody gets stuck)
      - a BACemon that faints is gone for good: it goes to the graveyard (G.nuz.grave)
      - if your whole team faints, the run is over
    Picked when the run starts and locked after that (G.nuz.rules): nicknames, and the hardcore ones. Every one of them makes the run
-   harder or changes nothing: no clauses that let you catch more (no dupes or golden clause).
+   harder or changes nothing: no clauses that let you catch more (no golden clause).
    The goal: the run's own 100%, its page on the Trainer Card (DATA.runCard): everything but the BACedex, while the run is going, minus
    what a run can't always do (quests and discs that need particular BACemon caught, and the BACoffs Cup), so it can't get stuck. Reaching 8 badges and the Champion along the way are kept (G.nuz.marks)
    for the stamps and the Fastest boards. END RUN on RUN stops a run whenever you like; the card keeps how far it got (G.nuz.card).
@@ -41,7 +42,7 @@
   // the three that are always on, in every run: the game never reads a setting for them, so nothing can turn them off.
   // They're listed (with what they do) on the rules screen, RUN → RULES and a friend's Soul Link invite.
   const ALWAYS = [
-    ["ONE CATCH PER AREA", "Always on: you can only catch the first wild BACemon you meet in each area, even if it runs or faints."],
+    ["ONE CATCH PER AREA", "Always on: only the first wild BACemon you meet in each area, even if it runs or faints. One you already have doesn't count: keep looking."],
     ["FAINTED = GONE", "Always on: a BACemon that faints is gone for good. It goes to the GRAVEYARD (RUN on the START menu). Nothing brings it back."],
     ["TEAM WIPE = RUN OVER", "Always on: if your whole team faints, the run is over. In a Soul Link, it's over for both of you."],
   ];
@@ -67,7 +68,7 @@
     o = o || {};
     if (!o.quiet) {
       await M.say("A Nuzlocke is a tougher way to play. Three rules are always on.");
-      await M.say("One: you can only catch the first wild BACemon you meet in each area.");
+      await M.say("One: you can only catch the first wild BACemon you meet in each area. One you already have (a whole evolution line counts) doesn't count, so keep looking.");
       await M.say("Two: a BACemon that faints is gone for good. Three: if your whole team faints, the run is over.");
       await M.say("The goal is the run's own 100% on your Trainer Card: everything but the BACedex. Badges, the Champion, discs, side quests and the post-game.");
       await M.say("Pick the rest. Once the run starts, they're locked in.");
@@ -110,7 +111,29 @@
     const n = nz(), area = areaName(), had = n.areas[area];
     if (had) return { can: false, area, why: had.skip ? "There's no catch for you in " + area + " this run." : "You've already had your one catch in " + area + "." };
     if (M.nuzSoul) { const s = M.nuzSoul(foe, area, o); if (s) return s; }   // Soul Link: your partner's BACemon (mon/soullink.js)
+    // one you already have (anything in your BACedex: a whole evolution line counts as one) doesn't count: keep looking. If nothing else
+    // here is new to you (or your Soul Link partner), there's no catch for you here, so a run never gets stuck.
+    const fam = D.familyOf(foe.id);
+    if (ownFams().has(fam)) {
+      const what = "You already have " + (M.G.dex.caught[foe.id] ? "a " + D.SPECIES[foe.id].name : "one from the " + D.SPECIES[fam].name + " line");
+      if (!M.nuzAnyLeft(foe.id)) return { can: false, skip: true, first: true, area, why: what + ", and nothing else here is new to you, so there's no catch for you in " + area + ".", note: what + ". Nothing else here is new, so there's no catch for you in " + area + "." };
+      return { can: false, dupe: true, first: false, area, why: what + ", so this one doesn't count. Keep looking in " + area + "!", note: what + ", so it doesn't count. Your catch in " + area + " is still open." };
+    }
     return { can: true, first: true, area, note: "This is your one chance to catch a BACemon in " + area + "!" };
+  };
+  // the evolution lines in your BACedex (everything you've caught or been given this run), and in a Soul Link your partner's too
+  const famsOf = ids => new Set(ids.filter(id => D.SPECIES[id]).map(id => D.familyOf(id)));
+  const ownFams = () => famsOf(Object.keys((M.G && M.G.dex && M.G.dex.caught) || {}));
+  M.nuzHave = () => { const f = ownFams(), t = M.nuzSoulFams && M.nuzSoulFams(); if (t) t.forEach(x => f.add(x)); return f; };
+  // could you still catch something here: a line neither of you has (other than but's), in a table you can reach right now
+  // (grass and caves always; the water needs the Shark Onesie or a rod, fishing a rod, cracked rocks the Pickaxe)
+  // (an area is a map's name, and a few places are more than one map: all of them count)
+  M.nuzAnyLeft = function (but) {
+    const here = M.curMap(), def = here && here.def; if (!def) return false;
+    const defs = Object.values(M.MAPS || {}).filter(d => d && d.wild && d.name === def.name); if (def.wild && !defs.includes(def)) defs.push(def);
+    const have = M.nuzHave(); if (but) have.add(D.familyOf(but));
+    const reach = (k, w) => k === "water" ? M.has("onesie") || (!w.fish && M.has("rod")) : k === "fish" ? M.has("rod") : k === "rock" ? M.has("pickaxe") : true;
+    return defs.some(d => Object.entries(d.wild).some(([k, t]) => t && Array.isArray(t.mons) && reach(k, d.wild) && t.mons.some(x => D.SPECIES[x[0]] && !have.has(D.familyOf(x[0])))));
   };
   // after a wild battle: the first one in an area uses it up, caught or not
   M.nuzEndWild = function (o, result) {

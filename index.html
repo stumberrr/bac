@@ -68,10 +68,25 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 .strip{display:flex;gap:10px;align-items:stretch;margin-top:16px;flex-wrap:wrap}.strip #news{flex:1 1 320px;min-width:0}
 .bgl{flex:0 0 auto;font:inherit;font-weight:800;font-size:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#3a2c08,#6b5212);color:#ffe9a8;padding:8px 14px;cursor:pointer;box-shadow:inset 0 0 0 1px #ffd97066}.bgl:hover{filter:brightness(1.15)}
 .frb i.dot{min-width:0;width:11px;height:11px;padding:0;top:-3px;right:-3px}
+/* 📰 What's new in every game */
+.wnm{position:fixed;inset:0;z-index:70;background:#000b;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.wnbox{background:var(--card);border-radius:20px;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;box-shadow:0 20px 60px #000c;overflow:hidden}
+.wnh{display:flex;align-items:center;gap:8px;padding:14px 14px 6px}.wnh h2{font-family:var(--cs);margin:0;font-size:22px;flex:1}
+.wnx{font:inherit;font-weight:800;border:0;border-radius:12px;background:var(--card2);color:var(--ink);min-width:40px;height:40px;font-size:18px;cursor:pointer}
+.wnt{display:flex;gap:6px;overflow-x:auto;padding:4px 14px 10px;scrollbar-width:none}.wnt::-webkit-scrollbar{display:none}
+.wnt button{flex:none;position:relative;font:inherit;font-weight:800;font-size:13px;border:0;border-radius:999px;background:var(--card2);color:var(--ink);padding:7px 12px;cursor:pointer}.wnt button.on{background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt)}
+.wnt button i{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:#3ddc97}
+.wnl{overflow:auto;padding:0 14px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.wne{background:var(--card2);border-radius:14px;padding:11px 13px;margin-top:8px}.wne h3{margin:0;font-size:15px;line-height:1.35}.wne .meta{font-size:12px;color:var(--muted);margin:3px 0 6px}
+.wne ul{margin:0;padding-left:18px;line-height:1.45;font-size:14px}.wne li{margin:3px 0}
+.wne .gm{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;margin-right:6px;color:#fff;vertical-align:1px}.wne .nw{background:#3ddc97;color:#06281a;font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
+.wnmore{display:block;margin:12px auto 0;font:inherit;font-weight:800;border:0;border-radius:12px;background:var(--card2);color:var(--ink);padding:10px 16px;cursor:pointer}
+.wnl .muted{color:var(--muted)}
+@media(max-width:560px){.wnm{padding:0}.wnbox{border-radius:0;height:100%;max-height:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}}
 .frb i{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff5d73;color:#fff;font-style:normal;font-size:11px;line-height:18px;text-align:center}
 </style>
 <link rel="stylesheet" href="shared/social.css"><link rel="stylesheet" href="shared/stamps.css"><link rel="stylesheet" href="shared/scroll.css"><script src="shared/app.js"></script></head><body><div class="wrap">
-<header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span><button class="frb" id="frb" hidden aria-label="Friends">👥 Friends<i id="frn" hidden></i></button><button class="frb" id="adm" hidden aria-label="Player activity (admins)">🛠 Activity</button><button class="frb" id="stb" aria-label="Stamp Book">📮 Stamps <span class="bs-count" data-bs-count></span><i class="dot" data-bs-dot hidden></i></button></header>
+<header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span><button class="frb" id="frb" hidden aria-label="Friends">👥 Friends<i id="frn" hidden></i></button><button class="frb" id="adm" hidden aria-label="Player activity (admins)">🛠 Activity</button><button class="frb" id="wnb" aria-label="What’s new in every game">📰 What’s new<i class="dot" id="wnd" hidden></i></button><button class="frb" id="stb" aria-label="Stamp Book">📮 Stamps <span class="bs-count" data-bs-count></span><i class="dot" data-bs-dot hidden></i></button></header>
 <div class="strip"><div id="news" hidden></div><button class="bgl" id="bgl" title="The daily golden bagel hunt">🥯 <span id="bgn">Golden bagel hunt</span></button></div>
 <div class="games">
  <a class="game" href="call.html" id="g1"><span class="tag upd" id="t1" hidden>Updated</span><div class="art a1"><span class="pt"><img src="img/callers/mortimer.png" alt=""></span><span class="big">Keep the Call Alive</span></div>
@@ -105,12 +120,85 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
       var m = /\{\s*n\s*:\s*(\d+)/.exec(t), seen = +get(key) || 0, el = document.getElementById(tagId);
       if (!m || !el || +m[1] <= seen || (tagId === "t2" && turnTag)) return;
       el.className = "tag upd"; el.textContent = "Updated"; el.hidden = false;
+      document.getElementById("wnd").hidden = false;
     }).catch(function () {});
   }
   newsTag("js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
   newsTag("poly/changelog.js", "bacopoly-seen-news", played2, "t2");
   newsTag("life/changelog.js", "baclife-seen-news", played3, "t3");
   newsTag("mon/changelog.js", "bacemon-news", played4, "t4");
+  /* ---------- 📰 What's new in every BAC game: each game's own notes (js/, poly/, life/ and mon/changelog.js), all together (newest first)
+     or one game at a time. The files are read as text, because Keep the Call Alive's also builds that game's own window. Reading a game's
+     notes here counts as reading them in the game (its "Updated" tag and its in-game badge go away). ---------- */
+  var set = function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} };
+  var GAMES = [
+    { k: "call", n: "Keep the Call Alive", e: "📞", file: "js/changelog.js", arr: "CHANGELOG", key: "bac-seen-news", tag: "t1", col: "#4b49e0" },
+    { k: "poly", n: "BACopoly", e: "🎲", file: "poly/changelog.js", arr: "POLY_CHANGELOG", key: "bacopoly-seen-news", tag: "t2", col: "#9a52c8" },
+    { k: "life", n: "BACLife", e: "🧬", file: "life/changelog.js", arr: "LIFE_CHANGELOG", key: "baclife-seen-news", tag: "t3", col: "#22996a" },
+    { k: "mon", n: "BACemon", e: "🐾", file: "mon/changelog.js", arr: "MON_CHANGELOG", key: "bacemon-news", tag: "t4", col: "#b8901a" }
+  ];
+  var wn = { list: null, tab: "all", shown: 15, seen: null, top: {} };
+  function notesOf(text, name) {   // just the list out of a changelog file
+    var i = text.indexOf("const " + name + " = ["); if (i < 0) return [];
+    var a = text.indexOf("[", i), b = text.indexOf("\n];", a); if (b < 0) return [];
+    try { var l = Function('"use strict"; return (' + text.slice(a, b + 2) + ");")(); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+  }
+  function wnLoad() {
+    if (wn.list) return Promise.resolve(wn.list);
+    return Promise.all(GAMES.map(function (g) {
+      return fetch(g.file, { cache: "no-cache" }).then(function (r) { return r.ok ? r.text() : ""; }).catch(function () { return ""; }).then(function (t) {
+        return notesOf(t, g.arr).filter(function (u) { return u && u.n; }).map(function (u) { wn.top[g.k] = Math.max(wn.top[g.k] || 0, u.n); return { g: g, n: u.n, v: u.v || "", date: u.date || "", title: u.title || "", items: u.items || [], t: Date.parse(u.date) || 0 }; });
+      });
+    })).then(function (all) {
+      var fresh = function (u) { var s0 = wn.seen[u.g.k]; return s0 !== null && u.n > s0 ? 1 : 0; };   // (on the same day, the ones you haven't read come first)
+      wn.list = [].concat.apply([], all).sort(function (a, b) { return b.t - a.t || fresh(b) - fresh(a) || GAMES.indexOf(a.g) - GAMES.indexOf(b.g) || b.n - a.n; });
+      return wn.list;
+    });
+  }
+  function wnEntry(u, chip) {
+    var s0 = wn.seen[u.g.k], fresh = s0 !== null && u.n > s0;
+    return '<section class="wne"><h3>' + (chip ? '<span class="gm" style="background:' + u.g.col + '">' + u.g.e + " " + esc(u.g.n) + "</span>" : "") + esc(u.title) + (fresh ? '<span class="nw">NEW</span>' : "") + "</h3>"
+      + '<div class="meta">' + (u.v ? "v" + esc(u.v) : "") + (u.v && u.date ? " · " : "") + esc(u.date) + "</div><ul>" + u.items.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></section>";
+  }
+  function wnRead(g) {   // read here = read in the game
+    var top = wn.top[g.k]; if (!top) return;
+    if ((+get(g.key) || 0) < top) set(g.key, String(top));
+    var el = document.getElementById(g.tag); if (el && /upd/.test(el.className)) el.hidden = true;
+  }
+  function wnDraw() {
+    var tabs = [{ k: "all", n: "All games" }].concat(GAMES.map(function (g) { return { k: g.k, n: g.e + " " + g.n, g: g }; }));
+    document.getElementById("wnt").innerHTML = tabs.map(function (t) {
+      var un = t.g ? wn.seen[t.k] !== null && (wn.top[t.k] || 0) > (+get(t.g.key) || 0) : false;
+      return '<button data-wt="' + t.k + '" class="' + (wn.tab === t.k ? "on" : "") + '">' + esc(t.n) + (un ? "<i></i>" : "") + "</button>";
+    }).join("");
+    var list = (wn.list || []).filter(function (u) { return wn.tab === "all" || u.g.k === wn.tab; });
+    var h = list.slice(0, wn.shown).map(function (u) { return wnEntry(u, wn.tab === "all"); }).join("") || '<p class="muted">No notes to show right now. Check your connection and try again.</p>';
+    if (list.length > wn.shown) h += '<button class="wnmore" data-wmore="1">Show older updates</button>';
+    document.getElementById("wnl").innerHTML = h;
+    (wn.tab === "all" ? GAMES : GAMES.filter(function (g) { return g.k === wn.tab; })).forEach(wnRead);
+    document.getElementById("wnd").hidden = !GAMES.some(function (g) { var el = document.getElementById(g.tag); return el && /upd/.test(el.className) && !el.hidden; });
+  }
+  function wnClose() { var m = document.getElementById("wnm"); if (m) { m.hidden = true; m.classList.remove("on"); document.body.style.overflow = ""; } }
+  function wnOpen() {
+    var m = document.getElementById("wnm");
+    if (!m) {
+      m = document.createElement("div"); m.id = "wnm"; m.className = "wnm"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "What’s new");
+      m.innerHTML = '<div class="wnbox"><div class="wnh"><h2>📰 What’s new</h2><button class="wnx" id="wnx" aria-label="Close">✕</button></div><nav class="wnt" id="wnt"></nav><div class="wnl" id="wnl"></div></div>';
+      document.body.appendChild(m);
+      m.addEventListener("click", function (e) { if (e.target === m) wnClose(); });
+      document.getElementById("wnx").onclick = wnClose;
+      document.getElementById("wnt").onclick = function (e) { var b = e.target.closest("[data-wt]"); if (!b) return; wn.tab = b.dataset.wt; wn.shown = 15; wnDraw(); document.getElementById("wnl").scrollTop = 0; };
+      document.getElementById("wnl").onclick = function (e) { if (e.target.closest("[data-wmore]")) { wn.shown += 15; wnDraw(); } };
+      if (window.BACApp) BACApp.layers([["#wnm.on", "#wnx"]]);   // the phone's Back button closes it
+      if (window.BACScroll) BACScroll.attach(document.getElementById("wnl"));   // a scrollbar you can always see
+    }
+    if (!wn.seen) { wn.seen = {}; GAMES.forEach(function (g) { var v = get(g.key); wn.seen[g.k] = v === null ? null : +v || 0; }); }   // what was read before (for the NEW tags)
+    wn.tab = "all"; wn.shown = 15; m.hidden = false; m.classList.add("on"); document.body.style.overflow = "hidden";
+    document.getElementById("wnt").innerHTML = ""; document.getElementById("wnl").innerHTML = '<p class="muted">Loading the notes…</p>';
+    wnLoad().then(function () { if (!m.hidden) { wnDraw(); if (window.BACScroll) BACScroll.refresh(); } });
+  }
+  document.getElementById("wnb").onclick = wnOpen;
+  addEventListener("keydown", function (e) { if (e.key === "Escape") wnClose(); });
   // 📮 the Stamp Book, 🥯 the daily golden bagel hunt and 📰 BAC News (shared/stamps.js)
   if (window.BACStamps) {
     BACStamps.init({ game: "hub" });

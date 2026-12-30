@@ -122,10 +122,12 @@
     // badges, Champion, The Old Call and the run's Trainer Card page (its steps, how much is filled, full yet?): tell the server when they go up
     const G = M.G, f = G.flags || {}, rep = n.link.rep || (n.link.rep = { b: 0, c: 0, o: 0 }), cd = card();
     const b = badges(G), c = f.champion ? 1 : 0, o = f.ocDone ? 1 : 0, k = cd.steps, g = cd.got, u = cd.full ? 1 : 0, d = n.deaths | 0, mine = link.mine;
-    if (b > rep.b || c > rep.c || o > rep.o || k > (rep.k | 0) || g > (rep.g | 0) || u > (rep.u | 0) || d > (rep.d | 0) || !rep.lk
-      || b > mine.badges || c > mine.champ || k > (mine.steps | 0) || g > (mine.got | 0) || u > (mine.full | 0) || d > (mine.deaths | 0) || !mine.look) {
-      Object.assign(rep, { b, c, o, k, g, u, d }); rep.lk = 1;
-      act("prog", { badges: b, champ: c, oc: o, steps: k, got: g, full: u, card: cd.keys, deaths: d, bl: (G.badges || []).slice(0, 8), look: G.look });
+    const dx = Object.keys((G.dex && G.dex.caught) || {}).length, mdx = Array.isArray(mine.dex) ? mine.dex.length : -1;
+    if (b > rep.b || c > rep.c || o > rep.o || k > (rep.k | 0) || g > (rep.g | 0) || u > (rep.u | 0) || d > (rep.d | 0) || !rep.lk || dx > (rep.dx | 0)
+      || b > mine.badges || c > mine.champ || k > (mine.steps | 0) || g > (mine.got | 0) || u > (mine.full | 0) || d > (mine.deaths | 0) || !mine.look || (mdx >= 0 && dx > mdx)) {
+      Object.assign(rep, { b, c, o, k, g, u, d, dx }); rep.lk = 1;
+      act("prog", { badges: b, champ: c, oc: o, steps: k, got: g, full: u, card: cd.keys, deaths: d, bl: (G.badges || []).slice(0, 8), look: G.look, dex: Object.keys((G.dex && G.dex.caught) || {}) })
+        .then(r => { if (!r || !r.ok) rep.dx = 0; });   // (didn't get there: your BACedex goes again next time)
     }
     // your GRAVEYARD, for your partner's (when someone falls, or the server's copy is behind)
     const gl = Math.min(n.grave.length, 120), mg = Array.isArray(mine.grave) ? mine.grave.length : -1;
@@ -154,7 +156,10 @@
   const theirName = a => { const t = link && link.theirs, v = t && t.areas[a]; return (t && t.names && t.names[a]) || (caught(v) ? spn(v) : "BACemon"); };
   const pairGone = (L, a) => caught(L.theirs.areas[a]) && (L.dead || []).includes(a);
   // your partner has one from that evolution line (a whole line counts as one BACemon)
-  const theirsHas = (L, sp) => [L.theirs.starter].concat(Object.values(L.theirs.areas || {})).some(v => caught(v) && D.familyOf(v) === D.familyOf(sp));
+  const theirsHas = (L, sp) => theirIds(L).some(v => D.familyOf(v) === D.familyOf(sp));
+  // everything your partner has had: their first pick, their area catches and their whole BACedex (gifts too)
+  const theirIds = L => [L.theirs.starter].concat(Object.values(L.theirs.areas || {}), Array.isArray(L.theirs.dex) ? L.theirs.dex : []).filter(caught);
+  M.nuzSoulFams = function () { const L = fresh() || link; return soul() && L ? new Set(theirIds(L).map(v => D.familyOf(v))) : null; };
   const card = () => M.nuzCard(M.G) || { got: 0, need: 96, steps: 0, stepsNeed: 27, full: false };
   // in step: the badges, the Champion and the post-game battles (DATA.runCard steps). Discs and side quests never make anyone wait.
   const myCard = () => card().steps;
@@ -274,22 +279,23 @@
     if (L.theirs.areas[area] === "-") return { can: false, skip: true, area, why: lostMsg(area), note: lostMsg(area) };
     if (pairGone(L, area)) return { can: false, skip: true, area, why: goneMsg(area), note: goneMsg(area) };
     if (L.theirs.areas[area] === undefined && ahead(L)) { waited = Date.now(); return { wait: once("w:" + area, waitMsg("catch up with you")), can: false }; }
-    if (theirsHas(L, foe.id)) return hasIt(foe, area, !o.random);
+    if (theirsHas(L, foe.id)) return hasIt(foe, area, !M.nuzAnyLeft(foe.id));   // (keep looking, unless nothing else here is new to either of you)
     return null;
   };
   const lostMsg = area => pname() + " lost their encounter in " + area + ", so there's no catch for you here either.";
   const goneMsg = area => ((link && link.rel || []).includes(area) ? pname() + " let their " + theirName(area) + " go" : pname() + "'s " + theirName(area) + " from " + area + " is gone") + ", so there's no catch for you here.";
   // one your partner has (or met first): you can't catch it. Keep looking, unless it's one of a kind (then this area has no catch for you)
   function hasIt(foe, area, one, met) {
-    const what = pname() + (met ? " found a " + spn(foe.id) + " first" : " already has " + (D.familyOf(foe.id) === foe.id ? "a " + spn(foe.id) : "one from the " + spn(D.familyOf(foe.id)) + " line"));
-    return one ? { can: false, skip: true, one: true, first: true, area, why: what + ". You can't both have one, and there's only one here, so there's no catch for you in " + area + ".", note: what + ". There's only one, so there's no catch for you in " + area + "." }
+    const L = fresh() || link, exact = L && theirIds(L).includes(foe.id);
+    const what = pname() + (met ? " found a " + spn(foe.id) + " first" : " already has " + (exact ? "a " + spn(foe.id) : "one from the " + spn(D.familyOf(foe.id)) + " line"));
+    return one ? { can: false, skip: true, one: true, first: true, area, why: what + ". You can't both have one, and nothing else here is new to either of you, so there's no catch for you in " + area + ".", note: what + ". Nothing else here is new, so there's no catch for you in " + area + "." }
       : { can: false, dupe: true, first: false, area, why: what + ". You can't both have one, so you can't catch this one. Keep looking in " + area + "!", note: what + ", so you can't catch this one. Your catch in " + area + " is still open." };
   }
   // the moment you meet a BACemon you could catch: claim it on the server, so if you both meet one at once, it's whoever met theirs first
   M.nuzSoulMeet = async function (foe, z, o) {
     if (!soul() || !z || !z.can) return;
     const r = await act("meet", { area: z.area, sp: foe.id });
-    if (!r.ok && r.j && r.j.taken) Object.assign(z, hasIt(foe, z.area, !(o && o.random), !!r.j.met));
+    if (!r.ok && r.j && r.j.taken) Object.assign(z, hasIt(foe, z.area, !M.nuzAnyLeft(foe.id), !!r.j.met));
   };
   // just before a ball: is it still yours? (your partner might have caught one since, or the claim couldn't get through)
   M.nuzSoulBall = async function (o) {
@@ -300,7 +306,7 @@
     const foe = o.foe[0];
     if (L.theirs.areas[z.area] === "-") Object.assign(z, { can: false, skip: true, first: false, why: lostMsg(z.area) });
     else if (pairGone(L, z.area)) Object.assign(z, { can: false, skip: true, first: false, why: goneMsg(z.area) });
-    else if (theirsHas(L, foe.id)) Object.assign(z, hasIt(foe, z.area, !o.random));
+    else if (theirsHas(L, foe.id)) Object.assign(z, hasIt(foe, z.area, !M.nuzAnyLeft(foe.id)));
   };
   // after a wild battle that didn't end in a catch: if your partner has that BACemon now, the area isn't used up (keep looking)
   M.nuzSoulKeepLooking = function (foe) { const L = fresh(); return !!(soul() && L && theirsHas(L, foe.id)); };

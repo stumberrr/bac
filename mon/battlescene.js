@@ -196,7 +196,7 @@
     const goldRate = M.has("goldencharm") ? 256 : 512;
     const foe = B.mk(id, lv, { gold: o.gold !== undefined ? o.gold : Math.random() * goldRate < 1 });
     const nuz = M.nuzWild ? M.nuzWild(foe, o) : null;   // a Nuzlocke run: is this the area's one catch? (mon/nuzlocke.js)
-    if (nuz && nuz.wait) { await M.say(nuz.wait); return "run"; }   // a Soul Link run: your partner hasn't caught up yet
+    if (nuz && nuz.wait !== undefined) { if (nuz.wait) await M.say(nuz.wait); return "run"; }   // a Soul Link run: your partner hasn't caught up yet (told a moment ago: no battle, no repeat)
     if (nuz && nuz.can && M.nuzSoulMeet) nuz.claim = M.nuzSoulMeet(foe, nuz, o);   // a Soul Link run: if you both meet one at once, whoever met theirs first
     return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch, random: !!o.random, nuz });
   };

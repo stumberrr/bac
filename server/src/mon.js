@@ -271,7 +271,7 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
       const st = linkState(cur), mine = st[me], theirs = st[me === "a" ? "b" : "a"], k = String(b.kind || "");
       // your partner has one from the same evolution line (a whole line counts as the same BACemon)
       const caught = v => v && v !== "-" && v !== "=" && D.SPECIES[v];
-      const has = sp => caught(sp) && [theirs.starter].concat(Object.values(theirs.areas)).some(v => caught(v) && D.familyOf(v) === D.familyOf(sp));
+      const has = sp => caught(sp) && [theirs.starter].concat(Object.values(theirs.areas), Array.isArray(theirs.dex) ? theirs.dex : []).some(v => caught(v) && D.familyOf(v) === D.familyOf(sp));   // (their whole BACedex, gifts too)
       // your partner met one from the same line first (a few minutes ago at most, and that area isn't settled yet)
       const tm = theirs.meet, metFirst = sp => !!(tm && now - tm.at < MEET_MS && theirs.areas[tm.area] === undefined && caught(sp) && D.familyOf(tm.sp) === D.familyOf(sp));
       let status = cur.status;
@@ -322,6 +322,7 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
         if (b.card && typeof b.card === "object") { const c = mine.card && typeof mine.card === "object" ? mine.card : {}; for (const k of D.RUN_KEYS) c[k] = Math.max(c[k] | 0, Math.min(999, Math.max(0, int(b.card[k]) || 0))); mine.card = c; }
         if (Array.isArray(b.bl)) mine.bl = [...new Set(b.bl.filter(x => Number.isInteger(x) && x >= 0 && x < 8))].sort((x, y) => x - y);
         if (b.look && typeof b.look === "object") mine.look = lookOf({ look: b.look });
+        if (Array.isArray(b.dex)) mine.dex = [...new Set(b.dex.map(String).filter(id => D.SPECIES[id]))].slice(0, 300);   // their BACedex: your partner can't catch any of those lines
 
       } else if (k === "grave") {   // the GRAVEYARD: who fell, so the partner can see them. [species, name, level, where, to whom, play time, area caught in, golden, when]
         const txt = (v, n) => String(v || "").replace(/[^\x20-\x7E]/g, "").slice(0, n);

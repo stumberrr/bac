@@ -1,5 +1,9 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:13, v:"1.3.3", date:"Dec 30, 2026", title:"Fair finds", items:[
+  "🔁 Nuzlocke and Soul Link: a BACemon you already have doesn't count as an area's first encounter. A whole evolution line counts, and in a Soul Link so does anything in your partner's BACedex. Keep looking, and if nothing you can find there is new, that area just has no catch for you, so you never get stuck.",
+  "🐛 Fixed: in a Soul Link, a wild BACemon you met right after a \"waiting for your partner\" message could turn into a battle where you couldn't catch it, with no reason given."
+ ]},
  {n:12, v:"1.3.2", date:"Dec 30, 2026", title:"Lucky Bagels and the Arcade", items:[
   "🥯 Lucky Bagels work differently now: eat one and your BACemon get 1.5x EXP from battles for the next 30 minutes of play. Each one after that adds 30 more minutes, up to 3 hours, and the bag shows how long is left.",
   "🎟️ The Arcade's prizes restock a while after you buy one, from 15 minutes for an Ultra Call to 12 hours for a Moon Seed, and there's one Plagiarizard per save file. The prize list shows when each one is back."
