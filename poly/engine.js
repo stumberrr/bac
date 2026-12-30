@@ -180,6 +180,20 @@
       { t: "“NO! BRANDON, YOU DIDN’T COMPLETE THE BRIDGE!” You lose the duel on PVPHQ. Pay ₵50.", fx: { k: "cash", amt: -50 }, c: 2, clip: "bridge", vo: "bridge" },
       { t: "Foxc08 solved a Rubik’s cube faster than you could roll. Pay the richest player ₵50 out of respect.", fx: { k: "rich", amt: 50 }, c: 26 },
       { t: "A wild BACemon blocks the road! Go back 3 spaces.", fx: { k: "back", n: 3 } },
+      // 2.0
+      { t: "Is that Ironman? It IS! He lends you his suit: the next rent you’d pay is blocked.", fx: { k: "give", it: "iron" } },
+      { t: "M3tronette rolled a natural 20 for you. Roll again!", fx: { k: "again" }, c: 20 },
+      { t: "Mystery box from the RNGdle prize pool! Get an item. (No items in this game? Collect ₵100 instead.)", fx: { k: "item", amt: 100 } },
+      { t: "kiqsk calls from Down Under and everything flips. Go back 2 spaces.", fx: { k: "back", n: 2 }, c: 14 },
+      { t: "The Harpy Express is reversing! Go back to the nearest BAC video behind you.", fx: { k: "nearback", t: "rr" } },
+      { t: "BryceTheKing: the Bryce situation is crazy. Everyone pays the bank ₵15 to calm it down.", fx: { k: "allpay", amt: 15 }, c: 18 },
+      { t: "Danchorno says “Candhorno.” Nobody knows why. Collect ₵30 anyway.", fx: { k: "cash", amt: 30 }, c: 16 },
+      { t: "BaconBrother spilled iced tea on your keyboard. Pay ₵40.", fx: { k: "cash", amt: -40 }, c: 17 },
+      { t: "Timrek the Terrible printed new terms of service. Everyone pays the bank ₵25.", fx: { k: "allpay", amt: 25 }, tim: 1 },
+      { t: "Jaxosaurus spotted a giraffe crossing and everyone stopped to look. Collect ₵20 for the photo.", fx: { k: "cash", amt: 20 }, c: 21 },
+      { t: "A wild BACemon challenged you, and lost. Collect ₵75.", fx: { k: "cash", amt: 75 } },
+      { t: "The Bagel Cracker Guarantee: a free Hard Hat for your next upgrade.", fx: { k: "give", it: "hat" }, c: 0 },
+      { t: "The Utensils Minus map lights up Illinois again. Advance to Illinois. If you pass Welcome In!, collect your pay.", fx: { k: "adv", to: 24 } },
     ],
     gc: [
       { t: "BrandonMP611: everyone back in the call! Advance to Welcome In! and collect ₵200.", fx: { k: "adv", to: 0 }, c: 2 },
@@ -212,14 +226,125 @@
       { t: "Bagel made everyone a fresh batch. A golden bagel appears on the board!", fx: { k: "bagel" }, c: 0, vo: "bagelcracker" },
       { t: "Beaglez says GG. Collect ₵40.", fx: { k: "cash", amt: 40 }, c: 25 },
       { t: "Your BACedex impressed Mortimer’s Aide. Collect ₵100.", fx: { k: "cash", amt: 100 }, c: 5 },
+      // 2.0
+      { t: "Call milestone: 46 days! Collect ₵46.", fx: { k: "cash", amt: 46 } },
+      { t: "New Year’s countdown in the call! Everyone collects ₵25.", fx: { k: "all", amt: 25 } },
+      { t: "DidoDidoDido salutes you. Take another roll!", fx: { k: "again" }, c: 23 },
+      { t: "Samuel Seabury moved into your place and brought snacks. Your share: pay ₵30.", fx: { k: "cash", amt: -30 }, c: 9 },
+      { t: "Finley gave you a Special Thanks in the credits. Collect ₵35.", fx: { k: "cash", amt: 35 }, c: 8 },
+      { t: "Blocks raided your stream. Collect ₵80.", fx: { k: "cash", amt: 80 }, c: 3 },
+      { t: "Allan went AFK mid-game and you carried the team. Collect ₵60.", fx: { k: "cash", amt: 60 }, c: 7 },
+      { t: "Intell’s peer review found a typo in your plans. Pay ₵25 to fix it.", fx: { k: "cash", amt: -25 }, c: 11 },
+      { t: "NameWhere: “Hello? Is that anyone?” You answered. Collect ₵20.", fx: { k: "cash", amt: 20 }, c: 12 },
+      { t: "AdeptaHeretica says dude, you’re awesome. Collect ₵50.", fx: { k: "cash", amt: 50 }, c: 19 },
+      { t: "Game night on MCC Island! Collect ₵10 from every player.", fx: { k: "from", amt: 10 } },
+      { t: "BAC mail: a mystery box with your name on it. Get an item. (No items in this game? Collect ₵75 instead.)", fx: { k: "item", amt: 75 } },
+      { t: "Mortimer hands you the Mortimer Guarantee. The next rent you’d pay is blocked.", fx: { k: "give", it: "iron" }, c: 5 },
+      { t: "Timer and Intell argue about whose name is spelled backwards. You sell popcorn: collect ₵40.", fx: { k: "cash", amt: 40 }, c: 4 },
+      { t: "Horsey2800’s Horse Defense League needs a donation. Pay ₵20. The horses thank you.", fx: { k: "cash", amt: -20 }, c: 22 },
     ],
   };
   const GOO = { rng: CARDS.rng.findIndex(c => c.fx.k === "goo"), gc: CARDS.gc.findIndex(c => c.fx.k === "goo") };   // the BAC Invite card in each deck
 
+  /* ---------- 3b. 2.0 EXTRAS: items, chaos events, minigames, bets and the BAC die ----------
+     ITEMS: n = name, e = emoji, d = what it does, t = what you pick when you use it ("pl" a player, "sq" someone else's property, "rr" a BAC video, "num" 1 to 6),
+     pass = works by itself (can't be used by hand), w = how common, tim = only in games with Timrek, move = it's your move (not while stuck in WAC). */
+  const ITEMS = {
+    tri: { n: "Triple Dice", e: "🎲", d: "Roll three dice this turn.", t: "", w: 6, move: 1 },
+    burger: { n: "Sonic Cheeseburger", e: "🍔", d: "Inspirational words: +3 on your roll this turn.", t: "", w: 6, move: 1 },
+    again: { n: "Run It Back", e: "🔁", d: "Let’s run that back: roll again after this move.", t: "", w: 3, move: 1 },
+    aim: { n: "Aim Bot", e: "🎯", d: "Pick 1 to 6 and move exactly that many. That’s your roll this turn.", t: "num", w: 3, move: 1 },
+    iron: { n: "Ironman Suit", e: "🦸", d: "Blocks the next rent you’d pay. Works by itself.", t: "", w: 4, pass: 1 },
+    hat: { n: "Hard Hat", e: "👷", d: "Your next upgrade is free. Works by itself.", t: "", w: 4, pass: 1 },
+    coupon: { n: "Bargain Coupon", e: "🏷️", d: "Your next property costs half. Works by itself.", t: "", w: 4, pass: 1 },
+    mirror: { n: "Mantatuber’s Mirror", e: "🪞", d: "Takes ones to knows ones: the next item someone uses on you bounces back. Works by itself.", t: "", w: 3, pass: 1 },
+    lag: { n: "Lag Switch", e: "🐌", d: "Pick a player: their next roll is just one die.", t: "pl", w: 4 },
+    ice: { n: "Winter Bagel", e: "❄️", d: "Pick a player: they skip their next turn.", t: "pl", w: 3 },
+    spoon: { n: "Handle-less Spoon", e: "🥄", d: "Pick a player: scoop ₵100 from them.", t: "pl", w: 4 },
+    swap: { n: "Server Swap", e: "🔀", d: "Pick a player: you swap places.", t: "pl", w: 3, move: 1 },
+    ufo: { n: "Pet Alien UFO", e: "🛸", d: "Pick a player: Brandon’s pet alien beams them to a random square.", t: "pl", w: 3 },
+    card: { n: "Timrek’s Business Card", e: "💼", d: "Pick someone else’s property: Timrek takes its host chair.", t: "sq", w: 3, tim: 1 },
+    bread: { n: "Baked Zebra Bread", e: "🍞", d: "The most delicious dessert of BAC: collect ₵150.", t: "", w: 6 },
+    rave: { n: "Rave Party", e: "🦈", d: "Shark onesies on: everyone pays you ₵30.", t: "", w: 5 },
+    magnet: { n: "Bagel Magnet", e: "🧲", d: "Pull in every bagel and mystery box on the board. Careful: that includes Timrek’s fakes.", t: "", w: 3 },
+    gift: { n: "Mystery Gift", e: "🎁", d: "Open it: two random items.", t: "", w: 3 },
+    ticket: { n: "Harpy Express Ticket", e: "🚂", d: "Ride to any BAC video. That’s your move this turn.", t: "rr", w: 3, move: 1 },
+    gps: { n: "Mortimer’s Map", e: "🗺️", d: "Go to the nearest property nobody owns. That’s your move this turn.", t: "", w: 3, move: 1 },
+  };
+  const ITEM_IDS = Object.keys(ITEMS), ITEM_MAX = 3;
+  const BOX_CHANCE = 0.5, BOX_ROUNDS = 4;   // with items on: a mystery box turns up at the start of about every other round (at most 2 out) and stays for 4 rounds
+  /* CHAOS events: one at the start of a round (every round, or about 2 rounds in 5). The ones with r last for that round only.
+     tim / items / jar / mini = only when that rule is on. w = how common. */
+  const CHAOS = {
+    frenzy: { n: "Rent Frenzy", e: "💸", d: "All rent is doubled this round.", w: 3, r: 1 },
+    strike: { n: "Rent Strike", e: "🛑", d: "Nobody pays rent this round.", w: 2, r: 1 },
+    reverse: { n: "Reverse Call", e: "🔄", d: "Everyone moves backwards this round.", w: 2, r: 1 },
+    triple: { n: "Triple Dice", e: "🎲", d: "Everyone rolls three dice this round.", w: 3, r: 1 },
+    lag: { n: "Lag Spike", e: "🐌", d: "Everyone rolls just one die this round.", w: 2, r: 1 },
+    payday: { n: "Payday", e: "💰", d: "Welcome In! pays double this round.", w: 2, r: 1 },
+    boom: { n: "Construction Boom", e: "🏗️", d: "Upgrades cost half this round.", w: 2, r: 1 },
+    sale: { n: "Clearance Sale", e: "🏷️", d: "Properties nobody owns cost half this round.", w: 2, r: 1 },
+    ironman: { n: "Is That Ironman?", e: "🦸", d: "Somebody is Ironman this round: they pay no rent.", w: 2, r: 1 },
+    rain: { n: "Bagel Rain", e: "🌧️", d: "Golden bagels fall all over the board.", w: 3 },
+    boxes: { n: "Mystery Box Drop", e: "🎁", d: "Mystery boxes land on the board.", w: 2, items: 1 },
+    robin: { n: "Robin Hood", e: "🏹", d: "The richest player pays ₵200, split between everyone else.", w: 2 },
+    bank: { n: "Bank Error", e: "🏦", d: "Bank error in someone’s favor: the poorest player collects ₵300.", w: 2 },
+    gift: { n: "Gift Exchange", e: "🎀", d: "Everyone passes ₵50 to the next player.", w: 2 },
+    stocks: { n: "Stock Spike", e: "📈", d: "Everyone collects ₵15 for every property they own.", w: 2 },
+    maint: { n: "Server Maintenance", e: "🔧", d: "Everyone pays ₵20 for every upgrade they own (₵100 for a crown).", w: 1 },
+    hop: { n: "Server Hop", e: "🔀", d: "Everyone’s pieces get shuffled around the board.", w: 1 },
+    timrek: { n: "Timrek’s Takeover", e: "🦹", d: "Timrek takes the host chair on the priciest property anyone owns, and stays a while.", w: 2, tim: 1 },
+    party: { n: "Party Time", e: "🎉", d: "Surprise minigame!", w: 2, mini: 1 },
+    swap: { n: "Property Swap", e: "🔁", d: "Two players swap a random property.", w: 1 },
+    jar: { n: "Jar Overflow", e: "🏺", d: "The bank drops ₵300 into the BAC jar.", w: 1, jar: 1 },
+    home: { n: "Everyone Back in the Call!", e: "📞", d: "Everyone goes to Welcome In! and collects their pay.", w: 1 },
+  };
+  const CHAOS_IDS = Object.keys(CHAOS);
+  /* MINIGAMES (the games themselves are in poly/mini.js). Every score is 0 to 100, higher is better.
+     bot = what a bot usually scores at each level (Lurker, Regular, Committed). A game in progress keeps the NUMBER, so only ever ADD to the end. */
+  const MINIS = [
+    { id: "bridge", n: "Complete the Bridge", e: "🌉", bot: [30, 50, 68] },
+    { id: "catch", n: "Bagel Catch", e: "🥯", bot: [35, 55, 70] },
+    { id: "ironman", n: "Is That Ironman?", e: "🦸", bot: [30, 50, 66] },
+    { id: "calllog", n: "Call Log", e: "🧠", bot: [25, 45, 62] },
+    { id: "spoons", n: "Utensils Minus QC", e: "🥄", bot: [35, 55, 70] },
+    { id: "clock", n: "Blind Stop", e: "⏱️", bot: [30, 50, 65] },
+    { id: "run", n: "Beanstalk Barber Run", e: "🏃", bot: [30, 50, 66] },
+    { id: "burger", n: "Sonic Cheeseburger Stack", e: "🍔", bot: [30, 50, 65] },
+    { id: "rave", n: "Rave Rhythm", e: "🦈", bot: [35, 55, 70] },
+    { id: "rngdle", n: "RNGdle Push Your Luck", e: "🎰", bot: [35, 45, 55] },
+    { id: "shell", n: "Bagel Shell Game", e: "🥤", bot: [35, 50, 62] },
+    { id: "count", n: "Count the Callers", e: "🔢", bot: [35, 55, 68] },
+    { id: "golf", n: "Bagel Golf", e: "⛳", bot: [30, 48, 64] },
+    { id: "train", n: "Harpy Express Switches", e: "🚂", bot: [30, 50, 66] },
+    { id: "draw", n: "Hey, Look! Quick Draw", e: "⚡", bot: [40, 55, 68] },
+  ];
+  const DRAW = MINIS.findIndex(m => m.id === "draw");
+  // minigame prizes by place, for each table size (ties share the better prize; a score of 0 wins nothing). The winner also gets an item when items are on.
+  const MINI_PRIZES = { 2: [100, 0], 3: [100, 40, 0], 4: [100, 50, 20, 0], 5: [100, 60, 30, 0, 0], 6: [100, 60, 30, 0, 0, 0] };
+  // bets: how they're settled. coin and dice are instant; rps (rock paper scissors), draw (quick draw) and mini (a random minigame) wait for both players to play
+  const BET_GAMES = ["coin", "dice", "rps", "draw", "mini"];
+  // the BAC die (speed rule): 1, 2 and 3 add to your roll, 📞 (4 and 5) = Mortimer calls you to the next property nobody owns after your move, 🚂 (6) = Harpy Express: move by one die or both
+  const SPEED = ["", "1", "2", "3", "📞", "📞", "🚂"];
+  // housing shortage: what the bank has
+  const SHORT_H = 32, SHORT_C = 12;
+
   /* ---------- 4. SETTINGS ---------- */
   const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
-  const DEFAULTS = { len: "classic", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, aucMort: 1 };
+  const DEFAULTS = { len: "classic", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, aucMort: 1,
+    bets: 1, mini: 0, chaos: 0, items: 0, speed: 0, ot: 0, shortage: 0, aucAll: 0, underdog: 0, homeBonus: 0, snake: 0, runin: 0, jarSeed: 0, tax: "flat", bail: 50, timLvl: 1, bagelRate: 1 };
+  /* BACopoly 2.0 rules (a game started before 2.0 has none of these keys, so it plays exactly as before):
+     bets      ⚔️ bet properties, cash or BAC Invites on a coin flip, high roll, rock paper scissors or a quick duel (on by default)
+     mini      🎮 a minigame for everyone every N rounds (0 = off)          chaos   🌀 chaos events at the start of rounds (1 = sometimes, 2 = every round)
+     items     🎁 mystery boxes on the board, and items to use              speed   the BAC die: a third die (1, 2, 3, 📞 Mortimer, 🚂 Harpy Express)
+     ot        overtime: from this round rent goes up (×1.5, then +0.5 every 10 rounds, up to ×4)
+     shortage  only 32 upgrades and 12 crowns in the bank                   aucAll  every property goes to auction (nothing sells at list price)
+     underdog  whoever is in last place gets double from Welcome In!       homeBonus  ₵50 for landing on your own property
+     snake     ₵300 for rolling double 1s                                   runin   PVPHQ run-ins: land on someone and you both roll, loser pays ₵50
+     jarSeed   the bank puts this much in the BAC jar (start, and every time it's emptied)
+     tax       "flat" = the amount on the square, "pct" = 10% (Utensils Minus) or 5% (Do Not Use If Glowing) of what you're worth
+     bail      what it costs to leave WAC          timLvl  Timrek: 0 chill, 1 normal, 2 terrible          bagelRate  bagels: 0 few, 1 normal, 2 lots */
   // bidMode: "open" = the bidding goes around the table and anyone can raise until everyone else drops out; "sealed" = everyone bids once, in secret.
   // A game started before open auctions existed has no bidMode, and keeps its sealed bids.
   const AUC_STEP = 10;   // open auctions: the smallest bid, and the smallest raise
@@ -227,19 +352,25 @@
   // aucMort (on by default): in an auction, whoever's turn it is to bid may sell upgrades and mortgage to raise the money first.
   //   It also covers landing on something you can't afford: raise the money the same way and buy it, so it never goes to auction.
   //   A game started before this rule existed has no aucMort, so it keeps the old way (bid only with the cash you have).
-  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "aucMort"];
+  const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "aucMort", "bets", "items", "speed", "shortage", "aucAll", "underdog", "homeBonus", "snake", "runin"];
+  const PICKS = { mini: [0, 3, 5, 8], chaos: [0, 1, 2], ot: [0, 30, 50, 80], jarSeed: [0, 250, 500], bail: [50, 25, 100], timLvl: [1, 0, 2], bagelRate: [1, 0, 2] };   // the first value is the usual one
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
   const GO_PAY = { bac: [100, 200], classic: [200, 200], double: [200, 400] };
   const COLORS = ["#ff5d73", "#4aa3ff", "#3ddc97", "#ffc857", "#b07cff", "#ff8a3c"];
   // quick chat: preset lines only (no free typing), sent as their number
   const EMOTES = ["Hey, look!", "Let’s run that back", "Enjoy the show", "That’s the BAC guarantee", "Never too incredible", "Wabadable approved", "Fiddlesticks", "So funny", "Is everyone stupid?", "Goober", "Welcome in!", "GG", "🥯", "😂", "😭", "🙏", "👀", "🔥", "Timrek the Terrible!", "Read the terms of service"];   // only ever add to the END (games send the number)
   const BAGEL_CHANCE = 0.45, BAGEL_ROUNDS = 3;   // a bagel turns up at the start of about every other round and stays for 3 rounds
+  const BAGEL_RATE = [0.25, 0.45, 0.75];         // ...or less often / more often (bagelRate)
   /* Timrek the Terrible takes the host chair on someone's property: while he sits there it earns its owner nothing. Whoever lands on him either fights
      (one die: beat his number for a reward, and he leaves; he gets tougher every time he is beaten) or pays to agree to his terms and moves on.
      If nobody beats him he gets bored and leaves after a few rounds, then comes back later. */
   const TIM_FIRST = 3, TIM_CHANCE = 0.4, TIM_ROUNDS = 4, TIM_LOSS = 100, TIM_TERMS = 50;
-  const timNeed = s => Math.min(5, 3 + (s.timw || 0));                       // roll 3+ to beat him, then 4+, then 5+
-  const timReward = s => Math.min(300, 150 + 50 * (s.timw || 0));
+  // timLvl: how often he shows up, how long he stays, what losing or paying costs, the roll you need (and the most it climbs to), the reward. [1] = the usual Timrek
+  const TIMP = [{ ch: 0.25, r: 3, loss: 50, terms: 25, need: 2, max: 4, rew: 100 }, { ch: TIM_CHANCE, r: TIM_ROUNDS, loss: TIM_LOSS, terms: TIM_TERMS, need: 3, max: 5, rew: 150 }, { ch: 0.6, r: 6, loss: 150, terms: 100, need: 4, max: 5, rew: 200 }];
+  const timP = s => TIMP[s.set.timLvl === undefined ? 1 : s.set.timLvl] || TIMP[1];
+  const timNeed = s => Math.min(timP(s).max, timP(s).need + (s.timw || 0));   // roll 3+ to beat him, then 4+, then 5+
+  const timReward = s => Math.min(timP(s).rew * 2, timP(s).rew + 50 * (s.timw || 0));
+  const timLoss = s => timP(s).loss, timTerms = s => timP(s).terms;
   function cleanSet(o) {
     o = o || {}; const s = Object.assign({}, DEFAULTS);
     if (Object.prototype.hasOwnProperty.call(LENGTHS, o.len)) s.len = o.len;
@@ -249,6 +380,8 @@
     RULE_FLAGS.forEach(k => { if (o[k] !== undefined) s[k] = o[k] ? 1 : 0; });
     if ([0, 1, 2, 3].includes(+o.deal)) s.deal = +o.deal;
     s.bidMode = o.bidMode === "sealed" ? "sealed" : "open";
+    Object.keys(PICKS).forEach(k => { if (o[k] !== undefined && PICKS[k].includes(+o[k])) s[k] = +o[k]; });
+    s.tax = o.tax === "pct" ? "pct" : "flat";
     return s;
   }
 
@@ -258,6 +391,28 @@
   const d6 = rng => 1 + Math.floor(rng() * 6);
   const alive = s => s.pl.map((p, i) => i).filter(i => !s.pl[i].out);
   const isOwnable = sq => OWN.includes(sq);
+  let ACT_RNG = Math.random;
+  const isV2 = s => Array.isArray(s.hw);   // a game started on 2.0 or later (older games keep playing by their old rules)   // the dice for the action being played (act() sets it), for the few steps that happen after the action's own code
+  const cxOn = (s, k) => !!(s.cx && s.cx.k === k && s.cx.r === s.round);   // a chaos event that lasts for this round
+  const otMult = s => (s.set.ot && s.round >= s.set.ot ? Math.min(4, 1.5 + 0.5 * Math.floor((s.round - s.set.ot) / 10)) : 1);
+  const bailAmt = s => s.set.bail || 50;
+  const staked = (s, sq) => !!(s.stk && s.stk[sq]);                     // riding on a bet that hasn't been played yet
+  const groupStaked = (s, g) => GSQ[g].some(x => staked(s, x));
+  const has = (p, k) => !!(p && p.it && p.it.includes(k));
+  const half5 = v => Math.ceil(v / 2 / 5) * 5;
+  // what player i pays for square sq right now (a 🏷️ Clearance Sale and a Bargain Coupon both halve it)
+  function buyPrice(s, i, sq) { let v = SQ[sq].price; if (cxOn(s, "sale")) v = half5(v); if (has(s.pl[i], "coupon")) v = half5(v); return v; }
+  // what one upgrade costs player i there (Hard Hat = free, 🏗️ Construction Boom = half)
+  function upCost(s, i, sq) { if (has(s.pl[i], "hat")) return 0; const h = GROUPS[SQ[sq].g].house; return cxOn(s, "boom") ? half5(h) : h; }
+  function taxOf(s, i, q) { return s.set.tax === "pct" ? Math.max(10, Math.round(worth(s, i) * (q.amt >= 200 ? 0.1 : 0.05) / 5) * 5) : q.amt; }
+  // housing shortage: upgrades (levels 1-4) and crowns (level 5) still in the bank
+  function bankUps(s) { let h = 0, c = 0; for (let x = 0; x < 40; x++) { const l = s.lvl[x]; if (l === 5) c++; else h += l; } return { h: SHORT_H - h, c: SHORT_C - c }; }
+  // player i pays as much of amt as they have (never into debt): for chaos events and items
+  function takeUpTo(s, i, to, amt, why) {
+    amt = Math.max(0, Math.min(Math.round(amt), s.pl[i].cash)); if (!amt) return 0;
+    s.pl[i].cash -= amt; if (to >= 0) s.pl[to].cash += amt; else if (s.set.jackpot && to === -1) s.pot += amt;
+    ev(s, { k: "pay", p: i, to, amt, why }); return amt;
+  }
   const groupFull = (own, g, i) => GSQ[g].every(x => own[x] === i);
   const unmortCost = sq => Math.ceil(SQ[sq].price / 2 * 1.1);
   const mortFee = sq => Math.ceil(SQ[sq].price / 20);   // 10% of the mortgage value, paid by whoever receives a mortgaged property in a trade
@@ -276,21 +431,31 @@
       case "roll": if (e.d && e.d[0] === e.d[1]) inc(e.p, "dbl"); break;
       case "owe": if (s.pl[e.p] && s.pl[e.p].st) s.pl[e.p].st.owed = 1; break;
       case "bankrupt": if (e.by >= 0) inc(e.by, "ko"); break;
+      case "minires": e.res.forEach(r => { if (r[3] === 0 && r[1] > 0) inc(r[0], "minis"); }); break;
+      case "betres": if (e.w >= 0) { inc(e.w, "bets"); if (e.g === "rps") inc(e.w, "rpsw"); const p = s.pl[e.w]; if (p && p.st) p.st.betbig = Math.max(p.st.betbig || 0, e.val || 0); } break;
+      case "triples": inc(e.p, "tri"); break;
+      case "runin": if (e.w >= 0) inc(e.w, "runin"); break;
+      case "ironblock": inc(e.p, "iron"); break;
     }
   }
   function worth(s, i) {
     let w = s.pl[i].cash;
     OWN.forEach(x => { if (s.own[x] === i) w += (s.mort[x] ? SQ[x].price / 2 : SQ[x].price) + (SQ[x].t === "p" ? s.lvl[x] * GROUPS[SQ[x].g].house : 0); });
+    (s.duels || []).forEach(d => { if (d.from === i) w += d.esc[0]; if (d.to === i) w += d.esc[1]; });
     return Math.round(w);
   }
   function rentOf(s, sq, dsum) {
     const o = s.own[sq], q = SQ[sq];
     if (o < 0 || s.mort[sq] || (s.tim && s.tim.sq === sq)) return 0;
-    if (q.t === "p") { const l = s.lvl[sq]; return l ? q.rent[l] : q.rent[0] * (groupFull(s.own, q.g, o) ? 2 : 1); }
-    if (q.t === "rr") return RR_RENT[RR.filter(x => s.own[x] === o).length];
-    if (q.t === "ut") return (dsum || 7) * (UT.every(x => s.own[x] === o) ? 10 : 4);
-    return 0;
+    if (cxOn(s, "strike")) return 0;
+    let r = 0;
+    if (q.t === "p") { const l = s.lvl[sq]; r = l ? q.rent[l] : q.rent[0] * (groupFull(s.own, q.g, o) ? 2 : 1); }
+    else if (q.t === "rr") r = RR_RENT[RR.filter(x => s.own[x] === o).length];
+    else if (q.t === "ut") r = (dsum || 7) * (UT.every(x => s.own[x] === o) ? 10 : 4);
+    return rentMod(s, r);
   }
+  // overtime and a 💸 Rent Frenzy push rent up
+  function rentMod(s, r) { const m = otMult(s) * (cxOn(s, "frenzy") ? 2 : 1); return m === 1 ? r : Math.round(r * m); }
 
   /* ---------- 6. MONEY ---------- */
   // to: a player index, -1 = the bank, -2 = split evenly between every other player still in the game
@@ -312,7 +477,12 @@
 
   /* ---------- 7. MOVING AND LANDING ---------- */
   const goMode = s => s.set.go || (s.set.goDouble ? "double" : "classic");   // games started before v1.1 keep their old Welcome In! rule
-  function salary(s, i, landed) { const amt = (GO_PAY[goMode(s)] || GO_PAY.classic)[landed ? 1 : 0]; s.pl[i].cash += amt; s.pl[i].st.laps++; ev(s, { k: "go", p: i, amt, land: landed ? 1 : 0 }); }
+  function salary(s, i, landed) {
+    let amt = (GO_PAY[goMode(s)] || GO_PAY.classic)[landed ? 1 : 0], ud = 0;
+    if (cxOn(s, "payday")) amt *= 2;
+    if (s.set.underdog && alive(s).length > 1) { const w = worth(s, i); if (alive(s).every(j => j === i || worth(s, j) > w)) { amt *= 2; ud = 1; } }   // last place gets double
+    s.pl[i].cash += amt; s.pl[i].st.laps++; ev(s, Object.assign({ k: "go", p: i, amt, land: landed ? 1 : 0 }, ud ? { ud: 1 } : {}));
+  }
   function moveBy(s, i, n, rng, viaDice) {
     const p = s.pl[i], from = p.pos, to = ((from + n) % 40 + 40) % 40;
     if (n > 0 && to < from) salary(s, i, to === 0);
@@ -327,7 +497,9 @@
   }
   // house rule "first lap": nobody buys until they have been around the board once
   const canBuy = (s, i) => !(s.set.firstLap && !s.pl[i].st.laps);
-  function toJail(s, i) { const p = s.pl[i], from = p.pos; p.pos = 10; p.jail = 1; p.dbl = 0; s.again = 0; ev(s, { k: "jail", p: i, from }); }
+  function toJail(s, i) { const p = s.pl[i], from = p.pos; p.pos = 10; p.jail = 1; p.dbl = 0; s.again = 0; if (s.callMv) s.callMv = 0; ev(s, { k: "jail", p: i, from }); }
+  // backwards to a square (a card): no pay for passing Welcome In!
+  function moveBack(s, i, to, rng) { const n = (s.pl[i].pos - to + 40) % 40; return moveBy(s, i, -(n || 40), rng, false); }
   function grabBagel(s, i) {
     const b = s.bagel, p = s.pl[i]; s.bagel = null;
     if (b.k === "gold") { p.cash += 100; ev(s, { k: "bagel", p: i, b: "gold", amt: 100 }); }
@@ -338,25 +510,61 @@
   }
   function land(s, i, rng, viaDice, mult) {
     const p = s.pl[i], sq = p.pos, q = SQ[sq];
+    if (s.set.runin && viaDice) runIn(s, i, rng);
     if (s.bagel && s.bagel.sq === sq) grabBagel(s, i);
+    if (s.drops && s.drops.length) grabDrops(s, i, rng);
     if (s.tim && s.tim.sq === sq) { s.ph = "tim"; ev(s, { k: "timmeet", p: i, sq, need: timNeed(s), amt: timReward(s) }); return; }
     if (q.t === "go") { /* already paid in salary() */ }
     else if (q.t === "p" || q.t === "rr" || q.t === "ut") {
       const o = s.own[sq];
-      if (o < 0) { if (canBuy(s, i)) { s.ph = "buy"; return; } ev(s, { k: "lap1", p: i, sq }); return finish(s); }
-      if (o !== i && !s.mort[sq] && s.set.jailRent === 0 && s.pl[o].jail) { ev(s, { k: "norent", p: i, o, sq }); return finish(s); }
-      if (o !== i && !s.mort[sq]) {
+      if (o < 0) {
+        if (!canBuy(s, i)) { ev(s, { k: "lap1", p: i, sq }); return finish(s); }
+        if (s.set.aucAll && s.set.auction) return startAuction(s, i, sq, 1);   // house rule: everything goes to auction
+        s.ph = "buy"; return;
+      }
+      if (o === i) { if (s.set.homeBonus) { p.cash += 50; ev(s, { k: "home", p: i, sq, amt: 50 }); } }
+      else if (!s.mort[sq] && s.set.jailRent === 0 && s.pl[o].jail) { ev(s, { k: "norent", p: i, o, sq }); return finish(s); }
+      else if (!s.mort[sq]) {
         let r;
-        if (q.t === "ut" && mult === 10) { const a = d6(rng), b = d6(rng); ev(s, { k: "roll2", p: i, d: [a, b] }); r = (a + b) * 10; }
-        else r = rentOf(s, sq, s.dice[0] + s.dice[1]) * (mult === 2 ? 2 : 1);
-        if (!charge(s, i, o, r, "rent")) return;
+        if (q.t === "ut" && mult === 10) { const a = d6(rng), b = d6(rng); ev(s, { k: "roll2", p: i, d: [a, b] }); r = cxOn(s, "strike") || (s.tim && s.tim.sq === sq) ? 0 : rentMod(s, (a + b) * 10); }
+        else r = rentOf(s, sq, s.dsum || (s.dice[0] + s.dice[1])) * (mult === 2 ? 2 : 1);
+        if (r > 0 && cxOn(s, "ironman") && s.cx.p === i) { ev(s, { k: "ironround", p: i, o, sq, amt: r }); r = 0; }
+        else if (r > 0 && has(p, "iron")) { p.it.splice(p.it.indexOf("iron"), 1); ev(s, { k: "ironblock", p: i, o, sq, amt: r }); r = 0; }
+        if (r > 0 && !charge(s, i, o, r, "rent")) return;
       }
     }
-    else if (q.t === "tax") { if (!charge(s, i, -1, q.amt, "tax")) return; }
+    else if (q.t === "tax") { if (!charge(s, i, -1, taxOf(s, i, q), "tax")) return; }
     else if (q.t === "rng" || q.t === "gc") { drawCard(s, i, q.t, rng); return; }
     else if (q.t === "gojail") toJail(s, i);
-    else if (q.t === "afk" && s.set.jackpot && s.pot > 0) { const amt = s.pot; s.pot = 0; p.cash += amt; ev(s, { k: "pot", p: i, amt }); }
+    else if (q.t === "afk" && s.set.jackpot && s.pot > 0) { const amt = s.pot; s.pot = s.set.jarSeed || 0; p.cash += amt; ev(s, { k: "pot", p: i, amt }); }
     finish(s);
+  }
+  // PVPHQ run-in: you land where another piece stands, you both roll one die, and the lower roll pays ₵50 (as much as they have)
+  function runIn(s, i, rng) {
+    const sq = s.pl[i].pos; if (sq === 10) return;
+    const o = alive(s).find(j => j !== i && s.pl[j].pos === sq); if (o === undefined) return;
+    const a = d6(rng), b = d6(rng), w = a > b ? i : b > a ? o : -1;
+    let amt = 0; if (w >= 0) { const l = w === i ? o : i; amt = Math.min(50, s.pl[l].cash); s.pl[l].cash -= amt; s.pl[w].cash += amt; }
+    ev(s, { k: "runin", p: i, o, d: [a, b], w, amt });
+  }
+  // items
+  function itemPool(s) { return ITEM_IDS.filter(k => !(ITEMS[k].tim && !s.set.timrek) && !(k === "coupon" && s.set.aucAll)); }
+  function randItem(s, rng) { const pool = itemPool(s), tot = pool.reduce((a, k) => a + ITEMS[k].w, 0); let r = rng() * tot; for (const k of pool) { r -= ITEMS[k].w; if (r < 0) return k; } return pool[0]; }
+  function giveItem(s, i, rng, why, k) {
+    const p = s.pl[i]; p.it = p.it || [];
+    if (p.it.length >= ITEM_MAX) { p.cash += 50; ev(s, { k: "itemfull", p: i, amt: 50 }); return null; }   // pockets full: ₵50 instead
+    k = k || randItem(s, rng); p.it.push(k); ev(s, { k: "itemget", p: i, it: k, why }); return k;
+  }
+  // extra things lying on the board (s.drops): golden bagels from 🌧️ Bagel Rain and 🎁 mystery boxes
+  function grabDrops(s, i, rng) {
+    const sq = s.pl[i].pos, here = s.drops.filter(d => d.sq === sq); if (!here.length) return;
+    s.drops = s.drops.filter(d => d.sq !== sq);
+    here.forEach(d => { if (d.k === "box") giveItem(s, i, rng, "box"); else { s.pl[i].cash += 100; ev(s, { k: "bagel", p: i, b: "gold", amt: 100, x: 1 }); } });
+  }
+  function dropSpot(s, rng) {
+    const taken = s.pl.filter(p => !p.out).map(p => p.pos), busy = (s.drops || []).map(d => d.sq);
+    const spots = SQ.map((q, k) => k).filter(k => k % 10 !== 0 && !taken.includes(k) && !busy.includes(k) && !(s.tim && s.tim.sq === k) && !(s.bagel && s.bagel.sq === k));
+    return spots.length ? spots[Math.floor(rng() * spots.length)] : -1;
   }
   function drawCard(s, i, deck, rng) {
     const d = s.decks[deck], c = d.shift(), fx = CARDS[deck][c].fx, p = s.pl[i];
@@ -365,6 +573,8 @@
     if (fx.k === "adv") return moveTo(s, i, fx.to, rng, 0);
     if (fx.k === "near") { const list = fx.t === "rr" ? RR : UT; let to = list.find(x => x > p.pos); if (to === undefined) to = list[0]; return moveTo(s, i, to, rng, fx.t === "rr" ? 2 : 10); }
     if (fx.k === "back") return moveBy(s, i, -fx.n, rng, false);
+    if (fx.k === "goback") return moveBack(s, i, fx.to, rng);
+    if (fx.k === "nearback") { const list = fx.t === "rr" ? RR : UT; let to = list.slice().reverse().find(x => x < p.pos); if (to === undefined) to = list[list.length - 1]; return moveBack(s, i, to, rng); }
     if (fx.k === "fwd") return moveBy(s, i, fx.n, rng, false);
     if (fx.k === "jail") toJail(s, i);
     else if (fx.k === "cash") { if (fx.amt > 0) { p.cash += fx.amt; ev(s, { k: "get", p: i, amt: fx.amt }); } else if (!charge(s, i, -1, -fx.amt, "card")) return; }
@@ -374,6 +584,10 @@
     else if (fx.k === "goo") p.goo[deck === "rng" ? 0 : 1]++;
     else if (fx.k === "frz") { p.frz = 2; ev(s, { k: "skip", p: i }); }   // 2 = AFK (1 = frozen by a winter bagel)
     else if (fx.k === "all") { alive(s).forEach(j => { s.pl[j].cash += fx.amt; }); ev(s, { k: "allget", amt: fx.amt }); }
+    else if (fx.k === "again") { if (!p.jail) { s.again = 1; ev(s, { k: "again", p: i }); } }
+    else if (fx.k === "item") { if (s.set.items) giveItem(s, i, rng, "card"); else { p.cash += fx.amt; ev(s, { k: "get", p: i, amt: fx.amt }); } }
+    else if (fx.k === "give") giveItem(s, i, rng, "card", fx.it);
+    else if (fx.k === "allpay") alive(s).forEach(j => takeUpTo(s, j, -1, fx.amt, "card"));
     else if (fx.k === "rich") { const o = alive(s).filter(j => j !== i).sort((a, b) => worth(s, b) - worth(s, a) || a - b)[0]; if (o !== undefined && !charge(s, i, o, fx.amt, "card")) return; }
     else if (fx.k === "bagel") {
       const sq = s.set.bagels && !s.bagel ? bagelSpot(s, rng) : -1;   // bagels off, or one is already out: take ₵50 instead
@@ -390,7 +604,17 @@
   function finish(s) {
     if (s.ph === "over") return;
     const p = s.pl[s.cur]; if (p.out) return;
+    if (s.callMv) { s.callMv = 0; if (!p.jail) return callMove(s, s.cur); }
     s.ph = s.again && !p.jail ? "roll" : "end";
+  }
+  // 📞 on the BAC die: after the move, Mortimer calls you on to the next property nobody owns (if they're all owned: the next one you'd pay rent on)
+  function callMove(s, i) {
+    const p = s.pl[i], from = p.pos; let to = -1;
+    for (let k = 1; k < 40 && to < 0; k++) { const x = (from + k) % 40; if (isOwnable(x) && s.own[x] < 0) to = x; }
+    for (let k = 1; k < 40 && to < 0; k++) { const x = (from + k) % 40; if (isOwnable(x) && s.own[x] >= 0 && s.own[x] !== i && !s.mort[x] && !s.pl[s.own[x]].out) to = x; }
+    if (to < 0) { ev(s, { k: "callnone", p: i }); s.ph = s.again && !p.jail ? "roll" : "end"; return; }
+    ev(s, { k: "callmv", p: i, to });
+    moveTo(s, i, to, ACT_RNG, 0);
   }
   function setCheck(s, i, sq) { const q = SQ[sq]; if (q && q.t === "p" && groupFull(s.own, q.g, i)) ev(s, { k: "set", p: i, g: q.g }); }
 
@@ -398,23 +622,23 @@
   function bagelTick(s, rng) {
     if (!s.set.bagels) return;
     if (s.bagel) { if (--s.bagel.r <= 0) { ev(s, { k: "bagelgone", sq: s.bagel.sq }); s.bagel = null; } return; }
-    if (rng() >= BAGEL_CHANCE) return;
+    if (rng() >= (s.set.bagelRate === undefined ? BAGEL_CHANCE : BAGEL_RATE[s.set.bagelRate] || BAGEL_CHANCE)) return;
     const sq = bagelSpot(s, rng), r = rng(); if (sq < 0) return;
     const k = r < 0.7 ? "gold" : r < 0.92 ? "red" : "ice";
     s.bagel = { sq, k, b: k === "red" && rng() < 0.15 ? 1 : 0, r: BAGEL_ROUNDS };
     ev(s, { k: "bagelup", sq, b: k });
   }
   function bagelSpot(s, rng) {
-    const taken = s.pl.filter(p => !p.out).map(p => p.pos);
-    const spots = SQ.map((q, k) => k).filter(k => k % 10 !== 0 && !taken.includes(k) && !(s.tim && s.tim.sq === k));
+    const taken = s.pl.filter(p => !p.out).map(p => p.pos), busy = (s.drops || []).map(d => d.sq);
+    const spots = SQ.map((q, k) => k).filter(k => k % 10 !== 0 && !taken.includes(k) && !busy.includes(k) && !(s.tim && s.tim.sq === k));
     return spots.length ? spots[Math.floor(rng() * spots.length)] : -1;
   }
-  function timPlace(s, sq) { s.tim = { sq, r: TIM_ROUNDS }; ev(s, { k: "timup", sq, o: s.own[sq] }); }
+  function timPlace(s, sq, extra) { s.tim = { sq, r: timP(s).r + (extra || 0) }; ev(s, { k: "timup", sq, o: s.own[sq] }); }
   function timTick(s, rng) {
     if (!s.set.timrek) return;
     if (s.tim) { if (--s.tim.r <= 0) { ev(s, { k: "timleave", sq: s.tim.sq }); s.tim = null; s.timcd = 2 + Math.floor(rng() * 3); } return; }
     if ((s.timcd || 0) > 0) { s.timcd--; return; }
-    if (s.round < TIM_FIRST || rng() >= TIM_CHANCE) return;
+    if (s.round < TIM_FIRST || rng() >= timP(s).ch) return;
     const taken = s.pl.filter(p => !p.out).map(p => p.pos);
     const spots = OWN.filter(x => SQ[x].t === "p" && s.own[x] >= 0 && !s.pl[s.own[x]].out && !taken.includes(x) && !(s.bagel && s.bagel.sq === x));
     if (spots.length) timPlace(s, spots[Math.floor(rng() * spots.length)]);
@@ -438,7 +662,7 @@
         s._w = 1; s.round++; ev(s, { k: "round", r: s.round });
         const lim = s.set.rounds || HARD_STOP;
         if (s.round > lim) { delete s._w; endByWorth(s, "rounds"); return; }
-        bagelTick(s, rng); timTick(s, rng);
+        bagelTick(s, rng); timTick(s, rng); roundExtras(s, rng);
       }
       if (s.pl[i].frz) { const afk = s.pl[i].frz === 2 ? 1 : 0; s.pl[i].frz = 0; ev(s, { k: "frozen", p: i, afk }); continue; }
       break;
@@ -448,11 +672,136 @@
     const al = alive(s).length, old = s.trades.length;
     s.trades = s.trades.filter(t => s.turns - t.t < 3 * al);   // offers nobody answered for 3 rounds expire
     if (s.trades.length !== old) ev(s, { k: "expired" });
+    if (s.miniGo) { delete s.miniGo; if (miniStart(s, rng)) return; }   // the round opens with a minigame (its end announces the turn)
     ev(s, { k: "turn", p: i });
+  }
+  /* ---------- 8b. 2.0: what happens when a round starts ---------- */
+  function roundExtras(s, rng) {
+    if (Array.isArray(s.hw)) { s.hw.push(s.pl.map((p, i) => (p.out ? 0 : worth(s, i)))); if (s.hw.length > 160) s.hw.shift(); }   // for the 📈 chart
+    if (s.set.ot && s.round >= s.set.ot && (s.round - s.set.ot) % 10 === 0 && s.round - s.set.ot <= 50) ev(s, { k: "ot", m: otMult(s) });
+    if (s.drops) dropTick(s, rng);
+    if (s.set.chaos) chaosTick(s, rng);
+    if (s.duels && s.duels.length) duelTick(s, rng);
+    if (s.ph !== "over" && (miniDue(s) || s.miniNow)) s.miniGo = 1;
+    if (s.miniNow) s.miniNow = 0;
+  }
+  function dropTick(s, rng) {
+    s.drops.forEach(d => { d.r--; });
+    const gone = s.drops.filter(d => d.r <= 0);
+    if (gone.length) { s.drops = s.drops.filter(d => d.r > 0); ev(s, { k: "dropgone", sqs: gone.map(d => d.sq) }); }
+    if (s.set.items && s.drops.filter(d => d.k === "box").length < 2 && rng() < BOX_CHANCE) { const sq = dropSpot(s, rng); if (sq >= 0) { s.drops.push({ sq, k: "box", r: BOX_ROUNDS }); ev(s, { k: "dropup", sqs: [sq], b: "box" }); } }
+  }
+  // 🌀 chaos events
+  function chaosTick(s, rng) {
+    if (s.cx && s.cx.r < s.round) s.cx = null;
+    if (s.round < 2 || (s.set.chaos !== 2 && rng() >= 0.4)) return;
+    const last = s.cxl || [], ok = CHAOS_IDS.filter(k => { const c = CHAOS[k]; return !last.includes(k) && !(c.tim && !s.set.timrek) && !(c.items && !s.set.items) && !(c.jar && !s.set.jackpot) && !(c.mini && !s.set.mini); });
+    if (!ok.length) return;
+    const tot = ok.reduce((a, k) => a + CHAOS[k].w, 0); let r = rng() * tot, k = ok[0];
+    for (const id of ok) { r -= CHAOS[id].w; if (r < 0) { k = id; break; } }
+    s.cxl = last.concat(k).slice(-5);   // no repeats for a few rounds
+    applyChaos(s, k, rng);
+  }
+  function applyChaos(s, k, rng) {
+    const al = alive(s), e = { k: "chaos", c: k }, byWorth = al.slice().sort((a, b) => worth(s, b) - worth(s, a) || a - b);
+    if (CHAOS[k].r) s.cx = { k, r: s.round };
+    if (k === "ironman") { s.cx.p = al[Math.floor(rng() * al.length)]; e.p = s.cx.p; }
+    ev(s, e);
+    if (k === "rain" || k === "boxes") {
+      s.drops = s.drops || []; const sqs = [];
+      for (let n = 0; n < 3; n++) { const sq = dropSpot(s, rng); if (sq < 0) break; s.drops.push({ sq, k: k === "rain" ? "gold" : "box", r: k === "rain" ? 3 : BOX_ROUNDS }); sqs.push(sq); }
+      if (sqs.length) ev(s, { k: "dropup", sqs, b: k === "rain" ? "gold" : "box" });
+    }
+    else if (k === "robin" && al.length > 1) { const rich = byWorth[0], amt = Math.min(200, s.pl[rich].cash), o = al.filter(j => j !== rich), each = Math.floor(amt / o.length); if (each > 0) { s.pl[rich].cash -= each * o.length; o.forEach(j => { s.pl[j].cash += each; }); ev(s, { k: "pay", p: rich, to: -2, amt: each * o.length, why: "chaos" }); } }
+    else if (k === "bank") { const poor = byWorth[byWorth.length - 1]; s.pl[poor].cash += 300; ev(s, { k: "get", p: poor, amt: 300 }); }
+    else if (k === "gift" && al.length > 1) { const amts = al.map(j => Math.min(50, s.pl[j].cash)); al.forEach((j, n) => { const to = al[(n + 1) % al.length]; if (amts[n]) { s.pl[j].cash -= amts[n]; s.pl[to].cash += amts[n]; ev(s, { k: "pay", p: j, to, amt: amts[n], why: "chaos" }); } }); }
+    else if (k === "stocks") al.forEach(j => { const n = OWN.filter(x => s.own[x] === j).length; if (n) { s.pl[j].cash += 15 * n; ev(s, { k: "get", p: j, amt: 15 * n }); } });
+    else if (k === "maint") al.forEach(j => { let v = 0; OWN.forEach(x => { if (s.own[x] === j) v += s.lvl[x] === 5 ? 100 : 20 * s.lvl[x]; }); if (v) takeUpTo(s, j, -1, v, "chaos"); });
+    else if (k === "hop") {
+      const who = al.filter(j => !s.pl[j].jail), from = who.map(j => s.pl[j].pos), to = shuffle(from.slice(), rng);
+      if (who.length > 1 && to.every((x, n) => x === from[n])) to.push(to.shift());   // make sure somebody moves
+      const moves = []; who.forEach((j, n) => { if (to[n] !== from[n]) { s.pl[j].pos = to[n]; moves.push([j, from[n], to[n]]); } });
+      ev(s, { k: "hop", moves });
+    }
+    else if (k === "timrek") { const own = OWN.filter(x => SQ[x].t === "p" && s.own[x] >= 0 && !s.pl[s.own[x]].out).sort((a, b) => SQ[b].price - SQ[a].price || b - a); if (own.length && !(s.tim && s.tim.sq === own[0])) timPlace(s, own[0], 2); }
+    else if (k === "party") s.miniNow = 1;
+    else if (k === "swap") {
+      const free = j => OWN.filter(x => s.own[x] === j && !staked(s, x) && !(SQ[x].t === "p" && GSQ[SQ[x].g].some(y => s.lvl[y])));
+      const pool = shuffle(al.filter(j => free(j).length), rng);
+      if (pool.length >= 2) {
+        const a = pool[0], b = pool[1], fa = free(a), fb = free(b), x = fa[Math.floor(rng() * fa.length)], y = fb[Math.floor(rng() * fb.length)];
+        s.own[x] = b; s.own[y] = a; ev(s, { k: "pswap", a: [a, x], b: [b, y] }); setCheck(s, a, y); setCheck(s, b, x);
+      } else ev(s, { k: "chaosnone" });
+    }
+    else if (k === "jar") { s.pot += 300; ev(s, { k: "jarup", amt: 300 }); }
+    else if (k === "home") al.forEach(j => { const p = s.pl[j]; if (p.jail || p.pos === 0) return; const from = p.pos; p.pos = 0; ev(s, { k: "move", p: j, from, to: 0, d: 40 - from, tele: 1 }); salary(s, j, true); });
+  }
+  // 🎮 minigames: the whole table plays the same game (same seed), everyone sends a score, the podium pays out
+  function miniDue(s) { const n = s.set.mini; return !!n && s.round >= 2 && (s.round - 2) % n === 0; }
+  function miniStart(s, rng) {
+    const al = alive(s); if (al.length < 2) return false;
+    const last = s.mlast || [], pool = MINIS.map((m, k) => k).filter(k => !last.includes(k));
+    const g = pool[Math.floor(rng() * pool.length)];
+    s.mlast = last.concat(g).slice(-Math.min(8, MINIS.length - 2));
+    s.mini = { g, seed: Math.floor(rng() * 2e9), need: al, sc: {}, r: s.round }; s.ph = "mini";
+    ev(s, { k: "minigo", g, seed: s.mini.seed, p: s.cur });
+    return true;
+  }
+  const miniPrizes = n => MINI_PRIZES[Math.max(2, Math.min(6, n))];
+  function miniEnd(s, rng) {
+    const m = s.mini; s.mini = null;
+    const rows = m.need.filter(i => !s.pl[i].out).map(i => [i, m.sc[i] || 0]).sort((a, b) => b[1] - a[1] || a[0] - b[0]), prizes = miniPrizes(rows.length);
+    let place = 0;
+    const res = rows.map(([i, v], k) => { if (k && v < rows[k - 1][1]) place = k; const amt = v > 0 ? prizes[place] || 0 : 0; return [i, v, amt, place]; });
+    res.forEach(r => { if (r[2]) s.pl[r[0]].cash += r[2]; });
+    ev(s, { k: "minires", g: m.g, res });
+    if (s.set.items) res.filter(r => r[3] === 0 && r[1] > 0).forEach(r => giveItem(s, r[0], rng, "mini"));
+    s.ph = "roll"; ev(s, { k: "turn", p: s.cur });
+  }
+  // ⚔️ bets. The winner takes what the loser put up. Coin flips and high rolls happen the moment a bet is accepted; rock paper scissors,
+  // quick draws and minigames wait for both players, with both stakes held (cash set aside, properties locked) until it's played.
+  function stakeVal(x) { return x.c + x.p.reduce((a, sq) => a + SQ[sq].price, 0) + 50 * (x.j[0] + x.j[1]); }
+  function handProps(s, to, list) { list.forEach(sq => { s.own[sq] = to; if (s.stk) delete s.stk[sq]; }); list.forEach(sq => setCheck(s, to, sq)); }
+  function betWin(s, t, w, extra) {   // instant bets (coin, dice): straight from one player to the other
+    const l = w === t.from ? t.to : t.from, x = w === t.from ? t.get : t.give;
+    s.pl[l].cash -= x.c; s.pl[w].cash += x.c;
+    s.pl[l].goo[0] -= x.j[0]; s.pl[l].goo[1] -= x.j[1]; s.pl[w].goo[0] += x.j[0]; s.pl[w].goo[1] += x.j[1];
+    handProps(s, w, x.p);
+    ev(s, Object.assign({ k: "betres", id: t.id, p: t.from, to: t.to, g: t.bet, w, val: stakeVal(t.give) + stakeVal(t.get), give: t.give, get: t.get }, extra));
+    const before = s.trades.length; s.trades = s.trades.filter(y => !tradeErr(s, y)); if (s.trades.length !== before) ev(s, { k: "expired" });
+  }
+  function duelEnd(s, d, w, extra) {
+    s.duels = s.duels.filter(x => x !== d);
+    const l = w === d.from ? d.to : d.from, x = w === d.from ? d.get : d.give;
+    s.pl[w].cash += d.esc[0] + d.esc[1];   // both cash stakes
+    s.pl[w].goo[0] += d.give.j[0] + d.get.j[0]; s.pl[w].goo[1] += d.give.j[1] + d.get.j[1];   // both sides' BAC Invites
+    d.give.p.concat(d.get.p).forEach(sq => { if (s.stk) delete s.stk[sq]; });
+    if (!s.pl[l].out) handProps(s, w, x.p);
+    ev(s, Object.assign({ k: "betres", id: d.id, p: d.from, to: d.to, g: d.g, mg: d.mg, w, val: stakeVal(d.give) + stakeVal(d.get), give: d.give, get: d.get }, extra));
+    const before = s.trades.length; s.trades = s.trades.filter(y => !tradeErr(s, y)); if (s.trades.length !== before) ev(s, { k: "expired" });
+  }
+  function duelCheck(s, d, rng) {
+    const a = d.picks[d.from], b = d.picks[d.to]; if (a === undefined || b === undefined) return;
+    if (d.g === "rps") {
+      if (a === b) { d.ties = (d.ties || 0) + 1; if (d.ties >= 3) return duelEnd(s, d, rng() < 0.5 ? d.from : d.to, { picks: [a, b], coin: 1 }); d.picks = {}; ev(s, { k: "dtie", id: d.id, picks: [a, b] }); return; }
+      return duelEnd(s, d, (a - b + 3) % 3 === 1 ? d.from : d.to, { picks: [a, b] });
+    }
+    if (a === b) return duelEnd(s, d, rng() < 0.5 ? d.from : d.to, { picks: [a, b], coin: 1 });
+    duelEnd(s, d, a > b ? d.from : d.to, { picks: [a, b] });
+  }
+  // a duel nobody finished after 3 rounds: whoever played wins it, or a coin flip if neither did
+  function duelTick(s, rng) {
+    const lim = 3 * Math.max(2, alive(s).length);
+    s.duels.slice().forEach(d => {
+      if (s.turns - d.t < lim) return;
+      const a = d.picks[d.from] !== undefined, b = d.picks[d.to] !== undefined;
+      duelEnd(s, d, a && !b ? d.from : b && !a ? d.to : rng() < 0.5 ? d.from : d.to, { late: 1 });
+    });
   }
   function bankrupt(s, i, to, rng, why) {
     const p = s.pl[i];
     if (p.out) return;
+    (s.duels || []).slice().forEach(d => { if (d.from === i || d.to === i) duelEnd(s, d, d.from === i ? d.to : d.from, { forfeit: 1 }); });   // a bet they were in: the other player wins it
     OWN.forEach(x => { if (s.own[x] === i && s.lvl[x]) { p.cash += s.lvl[x] * GROUPS[SQ[x].g].house / 2; s.lvl[x] = 0; } });
     const cred = to >= 0 && !s.pl[to].out ? to : -1, bank = !!s.set.toBank && cred >= 0, heir = bank ? -1 : cred;
     if (heir >= 0) {
@@ -469,6 +818,7 @@
     p.place = alive(s).length + 1;
     s.trades = s.trades.filter(t => t.from !== i && t.to !== i);
     if (s.debt && s.debt.p === i) s.debt = null;
+    if (p.it) p.it = [];
     ev(s, { k: "bankrupt", p: i, to: heir, why: why || "debt", bank: bank ? 1 : 0, by: why === "resign" ? -1 : cred });
     const al = alive(s);
     if (al.length === 1) { s.win = al[0]; s.pl[al[0]].place = 1; s.ph = "over"; s.auc = null; s.debt = null; s.trades = []; s.bagel = null; s.tim = null; ev(s, { k: "win", p: al[0], why: "last", nw: [[al[0], worth(s, al[0])]] }); return; }
@@ -514,6 +864,21 @@
     finish(s);
   }
 
+  function startAuction(s, who, sq, all) {
+    const x = all ? { all: 1 } : {};
+    if (s.set.bidMode === "open") {   // open auction: starting with whoever passed on it (or landed on it), the bidding goes around the table
+      const al = alive(s), k = al.indexOf(who), order = al.slice(k).concat(al.slice(0, k)).filter(j => aucCan(s, j) >= AUC_STEP);
+      ev(s, Object.assign({ k: "auction", p: who, sq, open: 1 }, x));
+      if (!order.length) { ev(s, { k: "nobid", sq, bids: {}, open: 1 }); return finish(s); }
+      s.auc = { sq, open: 1, in: order, turn: order[0], lead: -1, hi: 0, hist: [], bids: {} }; s.ph = "bid";
+      return;
+    }
+    const need = alive(s).filter(j => aucCan(s, j) > 0);
+    ev(s, Object.assign({ k: "auction", p: who, sq }, x));
+    if (!need.length) { ev(s, { k: "nobid", sq, bids: {} }); return finish(s); }
+    s.auc = { sq, bids: {}, need, ord: [] }; s.ph = "bid";
+  }
+
   /* ---------- 9. WHAT IS ALLOWED ---------- */
   function buildErr(s, i, sq) {
     const q = SQ[sq]; if (!q || q.t !== "p") return "Only properties can be upgraded.";
@@ -522,7 +887,9 @@
     if (GSQ[q.g].some(x => s.mort[x])) return "Pay off the mortgages in that set first.";
     if (s.lvl[sq] >= 5) return "That property is maxed out.";
     if (s.set.evenBuild !== 0 && s.lvl[sq] > Math.min(...GSQ[q.g].map(x => s.lvl[x]))) return "Upgrade the set evenly: do the others first.";
-    if (s.pl[i].cash < GROUPS[q.g].house) return "Not enough commitment.";
+    if (groupStaked(s, q.g)) return "Part of that set is riding on a bet. Wait for it to be played.";
+    if (s.set.shortage) { const b = bankUps(s); if (s.lvl[sq] === 4 ? b.c < 1 : b.h < 1) return s.lvl[sq] === 4 ? "The bank is out of crowns (housing shortage)." : "The bank is out of upgrades (housing shortage)."; }
+    if (s.pl[i].cash < upCost(s, i, sq)) return "Not enough commitment.";
     return null;
   }
   function sellErr(s, i, sq) {
@@ -535,6 +902,7 @@
     const q = SQ[sq]; if (!isOwnable(sq) || s.own[sq] !== i) return "That isn’t yours.";
     if (s.mort[sq]) return "Already mortgaged.";
     if (q.t === "p" && GSQ[q.g].some(x => s.lvl[x])) return "Sell the upgrades in that set first.";
+    if (staked(s, sq)) return "That property is riding on a bet.";
     return null;
   }
   function unmortErr(s, i, sq) {
@@ -558,6 +926,7 @@
       if (side.j[0] > P.goo[0] || side.j[1] > P.goo[1]) return P.n + " doesn’t have that card.";
       for (const sq of side.p) {
         if (s.own[sq] !== who) return SQ[sq].n + " doesn’t belong to " + P.n + ".";
+        if (staked(s, sq)) return SQ[sq].n + " is riding on a bet.";
         if (SQ[sq].t === "p" && GSQ[SQ[sq].g].some(x => s.lvl[x])) return "Sell the upgrades on the " + GROUPS[SQ[sq].g].name.toLowerCase() + " set before trading it.";
       }
     }
@@ -588,7 +957,7 @@
   // the player whose turn it is to bid (open) or who hasn't bid yet (sealed) may raise money first, when the game has the aucMort rule
   const aucRaise = (s, who) => !!(s.set.aucMort && s.ph === "bid" && s.auc && (s.auc.open ? s.auc.turn === who : s.auc.need.includes(who) && s.auc.bids[who] === undefined));
   // ...and the player who landed on something they can't afford may raise the money to buy it (so it doesn't go to auction)
-  const buyRaise = (s, who) => !!(s.set.aucMort && s.ph === "buy" && isCur(s, who) && s.pl[who].cash < SQ[s.pl[who].pos].price);
+  const buyRaise = (s, who) => !!(s.set.aucMort && s.ph === "buy" && isCur(s, who) && s.pl[who].cash < buyPrice(s, who, s.pl[who].pos));
   const raiseOK = (s, who) => manageOK(s, who) || (s.ph === "owe" && !!s.debt && s.debt.p === who) || aucRaise(s, who) || buyRaise(s, who);
   // what a player could put up in an auction: their cash, plus (with aucMort) everything they could still sell or mortgage
   const aucCan = (s, j) => s.pl[j].cash + (s.set.aucMort ? raisable(s, j) : 0);
@@ -596,46 +965,79 @@
   function raisable(s, i) { let v = 0; OWN.forEach(x => { if (s.own[x] !== i) return; if (s.lvl[x]) v += s.lvl[x] * GROUPS[SQ[x].g].house / 2; if (!s.mort[x]) v += SQ[x].price / 2; }); return v; }
   // bankruptcy is only for a debt you can't cover even after selling everything (otherwise: pick what to sell, or give up and let a bot play your seat)
   const canBankrupt = (s, who) => s.ph === "owe" && !!s.debt && s.debt.p === who && s.pl[who].cash + raisable(s, who) < s.debt.amt;
+  // a normal roll (not in WAC): the usual two dice, or one (🐌), three (🎲) or the BAC die; aim = the Aim Bot's number
+  function rollMove(s, who, rng, aim) {
+    const p = s.pl[who]; let d, x = "";
+    if (aim) { d = [aim]; x = "aim"; }
+    else if (p.lag || cxOn(s, "lag")) { d = [d6(rng)]; x = "lag"; p.lag = 0; }
+    else if (p.tri || cxOn(s, "triple")) { d = [d6(rng), d6(rng), d6(rng)]; x = "tri"; p.tri = 0; }
+    else { d = [d6(rng), d6(rng)]; if (s.set.speed && p.st.laps >= 1) { d.push(d6(rng)); x = "speed"; } }
+    const plus = p.plus || 0; p.plus = 0;
+    const dbl = d.length >= 2 && d[0] === d[1] && x !== "aim";
+    s.dice = d.length === 1 ? [d[0], 0] : [d[0], d[1]];
+    ev(s, Object.assign({ k: "roll", p: who, d }, x ? { x } : {}, plus ? { plus } : {}));
+    if (s.set.snake && x !== "aim" && d[0] === 1 && d[1] === 1) { p.cash += 300; ev(s, { k: "snake", p: who, amt: 300 }); }
+    if (dbl) { p.dbl++; if (p.dbl >= 3 && s.set.doubles3 !== 0) { ev(s, { k: "speed", p: who }); toJail(s, who); s.ph = "end"; return; } s.again = 1; } else { s.again = 0; if (x !== "aim") p.dbl = 0; }
+    if (p.again2) { p.again2 = 0; s.again = 1; }   // Run It Back
+    const rev = cxOn(s, "reverse");
+    let sum = d[0] + (d[1] || 0) + (x === "tri" ? d[2] : 0);
+    if (x === "speed") {
+      const c = d[2];
+      if (c <= 3 && d[0] === d[1] && d[1] === c) { ev(s, { k: "triples", p: who }); s.again = 0; p.dbl = 0; s.ph = "warp"; return; }   // triples: go anywhere
+      if (c === 6) { s.bus = { d: [d[0], d[1]], plus, rev: rev ? 1 : 0 }; s.ph = "bus"; return; }   // 🚂 pick one die or both
+      if (c >= 4) s.callMv = 1;   // 📞 after this move
+      else sum += c;
+    }
+    sum += plus;
+    s.dsum = sum;
+    moveBy(s, who, rev ? -sum : sum, rng, true);
+  }
   const A = {
     roll(s, who, a, rng) {
       if (!isCur(s, who) || s.ph !== "roll") return "You can’t roll right now.";
-      const p = s.pl[who], d = [d6(rng), d6(rng)], dbl = d[0] === d[1], sum = d[0] + d[1];
-      s.dice = d; ev(s, { k: "roll", p: who, d });
-      if (p.jail) {
-        s.again = 0;
-        if (dbl) { p.jail = 0; ev(s, { k: "free", p: who, how: "doubles" }); return moveBy(s, who, sum, rng, true); }
-        if (p.jail >= 3) {
-          ev(s, { k: "jail3", p: who });
-          if (charge(s, who, -1, 50, "bail", { mv: sum })) { p.jail = 0; ev(s, { k: "free", p: who, how: "paid" }); moveBy(s, who, sum, rng, true); }
-          return;
-        }
-        p.jail++; ev(s, { k: "stay", p: who }); s.ph = "end"; return;
+      const p = s.pl[who];
+      if (!p.jail) return rollMove(s, who, rng, 0);
+      const d = [d6(rng), d6(rng)], dbl = d[0] === d[1], sum = d[0] + d[1];
+      s.dice = d; if (s.dsum !== undefined) s.dsum = sum; ev(s, { k: "roll", p: who, d });
+      s.again = 0;
+      if (dbl) { p.jail = 0; ev(s, { k: "free", p: who, how: "doubles" }); return moveBy(s, who, sum, rng, true); }
+      if (p.jail >= 3) {
+        ev(s, { k: "jail3", p: who });
+        if (charge(s, who, -1, bailAmt(s), "bail", { mv: sum })) { p.jail = 0; ev(s, { k: "free", p: who, how: "paid" }); moveBy(s, who, sum, rng, true); }
+        return;
       }
-      if (dbl) { p.dbl++; if (p.dbl >= 3 && s.set.doubles3 !== 0) { ev(s, { k: "speed", p: who }); toJail(s, who); s.ph = "end"; return; } s.again = 1; } else s.again = 0;
-      moveBy(s, who, sum, rng, true);
+      p.jail++; ev(s, { k: "stay", p: who }); s.ph = "end";
+    },
+    // the BAC die's 🚂: move by one die (v = 0 or 1) or both (v = 2)
+    bus(s, who, a, rng) {
+      if (!isCur(s, who) || s.ph !== "bus" || !s.bus) return "There’s nothing to pick right now.";
+      const v = Math.floor(Number(a.v)); if (![0, 1, 2].includes(v)) return "Pick a die, or both.";
+      const b = s.bus; s.bus = null;
+      let n = (v === 2 ? b.d[0] + b.d[1] : b.d[v]) + (b.plus || 0); if (b.rev) n = -n;
+      s.dsum = Math.abs(n); ev(s, { k: "buspick", p: who, v, n });
+      moveBy(s, who, n, rng, true);
+    },
+    // triples on the BAC die: go to any square (your turn ends after it)
+    goto(s, who, a, rng) {
+      if (!isCur(s, who) || s.ph !== "warp") return "There’s nothing to pick right now.";
+      const sq = Math.floor(Number(a.sq)); if (!(sq >= 0 && sq < 40) || sq === s.pl[who].pos) return "Pick another square.";
+      ev(s, { k: "warp", p: who, to: sq });
+      if (sq === 30) { toJail(s, who); return finish(s); }
+      moveTo(s, who, sq, rng, 0);
     },
     buy(s, who) {
       if (!isCur(s, who) || s.ph !== "buy") return "There’s nothing to buy right now.";
-      const p = s.pl[who], sq = p.pos, price = SQ[sq].price;
+      const p = s.pl[who], sq = p.pos, price = buyPrice(s, who, sq), cp = price < SQ[sq].price && has(p, "coupon");
       if (p.cash < price) return "You don’t have enough commitment.";
-      p.cash -= price; s.own[sq] = who; ev(s, { k: "buy", p: who, sq, amt: price }); setCheck(s, who, sq);
+      if (cp) p.it.splice(p.it.indexOf("coupon"), 1);
+      p.cash -= price; s.own[sq] = who; ev(s, Object.assign({ k: "buy", p: who, sq, amt: price }, cp ? { cp: 1 } : {})); setCheck(s, who, sq);
       finish(s);
     },
     decline(s, who) {
       if (!isCur(s, who) || s.ph !== "buy") return "There’s nothing to decide right now.";
       const sq = s.pl[who].pos;
       if (!s.set.auction) { ev(s, { k: "pass", p: who, sq }); return finish(s); }
-      if (s.set.bidMode === "open") {   // open auction: starting with whoever passed on it, the bidding goes around the table
-        const al = alive(s), k = al.indexOf(who), order = al.slice(k).concat(al.slice(0, k)).filter(j => aucCan(s, j) >= AUC_STEP);
-        ev(s, { k: "auction", p: who, sq, open: 1 });
-        if (!order.length) { ev(s, { k: "nobid", sq, bids: {}, open: 1 }); return finish(s); }
-        s.auc = { sq, open: 1, in: order, turn: order[0], lead: -1, hi: 0, hist: [], bids: {} }; s.ph = "bid";
-        return;
-      }
-      const need = alive(s).filter(j => aucCan(s, j) > 0);
-      ev(s, { k: "auction", p: who, sq });
-      if (!need.length) { ev(s, { k: "nobid", sq, bids: {} }); return finish(s); }
-      s.auc = { sq, bids: {}, need, ord: [] }; s.ph = "bid";
+      startAuction(s, who, sq, 0);
     },
     bid(s, who, a) {
       const u = s.auc;
@@ -658,12 +1060,16 @@
     build(s, who, a) {
       if (!manageOK(s, who)) return "You can upgrade on your own turn.";
       const sq = Math.floor(Number(a.sq)), e = buildErr(s, who, sq); if (e) return e;
-      s.pl[who].cash -= GROUPS[SQ[sq].g].house; s.lvl[sq]++; ev(s, { k: "build", p: who, sq, lvl: s.lvl[sq] });
+      const p = s.pl[who], cost = upCost(s, who, sq), free = cost === 0 && has(p, "hat");
+      if (free) p.it.splice(p.it.indexOf("hat"), 1);
+      p.cash -= cost; s.lvl[sq]++; ev(s, Object.assign({ k: "build", p: who, sq, lvl: s.lvl[sq] }, free ? { free: 1 } : cost < GROUPS[SQ[sq].g].house ? { amt: cost } : {}));
     },
     sell(s, who, a) {
       if (!raiseOK(s, who)) return "You can sell on your own turn.";
       const sq = Math.floor(Number(a.sq)), e = sellErr(s, who, sq); if (e) return e;
-      s.pl[who].cash += GROUPS[SQ[sq].g].house / 2; s.lvl[sq]--; ev(s, { k: "sell", p: who, sq, lvl: s.lvl[sq] });
+      const h = GROUPS[SQ[sq].g].house;
+      if (s.set.shortage && s.lvl[sq] === 5 && bankUps(s).h < 4) { s.pl[who].cash += 5 * h / 2; s.lvl[sq] = 0; ev(s, { k: "sell", p: who, sq, lvl: 0, crash: 1 }); return; }   // no upgrades in the bank to break the crown into: it all goes
+      s.pl[who].cash += h / 2; s.lvl[sq]--; ev(s, { k: "sell", p: who, sq, lvl: s.lvl[sq] });
     },
     mort(s, who, a) {
       if (!raiseOK(s, who)) return "You can mortgage on your own turn.";
@@ -677,8 +1083,8 @@
     },
     bail(s, who) {
       const p = s.pl[who]; if (!isCur(s, who) || s.ph !== "roll" || !p.jail) return "You aren’t in WAC.";
-      if (p.cash < 50) return "You need " + M + "50.";
-      transfer(s, who, -1, 50, "bail"); p.jail = 0; ev(s, { k: "free", p: who, how: "paid" });
+      if (p.cash < bailAmt(s)) return "You need " + M + bailAmt(s) + ".";
+      transfer(s, who, -1, bailAmt(s), "bail"); p.jail = 0; ev(s, { k: "free", p: who, how: "paid" });
     },
     card(s, who) {
       const p = s.pl[who]; if (!isCur(s, who) || s.ph !== "roll" || !p.jail) return "You aren’t in WAC.";
@@ -701,17 +1107,99 @@
       if (!isCur(s, who) || s.ph !== "end") return "You can’t end your turn yet.";
       nextTurn(s, rng);
     },
-    offer(s, who, a) {
+    offer(s, who, a, rng) {
       const t = { id: s.tid, from: who, to: Math.floor(Number(a.to)), give: cleanSide(a.give), get: cleanSide(a.get), t: s.turns };
+      if (a.bet !== undefined) {
+        if (!s.set.bets) return "Bets are off in this game.";
+        if (!BET_GAMES.includes(a.bet)) return "Pick how the bet is settled.";
+        t.bet = a.bet;
+        if (!t.give.c && !t.give.p.length && !t.give.j[0] && !t.give.j[1] || !t.get.c && !t.get.p.length && !t.get.j[0] && !t.get.j[1]) return "Both sides of a bet need something riding on it.";
+      }
       if (s.trades.filter(x => x.from === who).length >= 3) return "You already have 3 offers waiting.";
       if (s.trades.some(x => x.from === who && x.to === t.to)) return "You already have an offer waiting with them.";
+      if ((s.duels || []).some(d => (d.from === who && d.to === t.to) || (d.to === who && d.from === t.to))) return "Finish your bet with them first.";
       const e = tradeErr(s, t); if (e) return e;
-      s.tid++; s.trades.push(t); s.pl[who].lo = s.turns; ev(s, { k: "offer", id: t.id, p: who, to: t.to });
+      s.tid++; s.trades.push(t); if (t.bet) s.pl[who].lb = s.turns; else s.pl[who].lo = s.turns;
+      ev(s, Object.assign({ k: "offer", id: t.id, p: who, to: t.to }, t.bet ? { bet: t.bet } : {}));
     },
-    accept(s, who, a) {
+    accept(s, who, a, rng) {
       const t = s.trades.find(x => x.id === Number(a.id)); if (!t || t.to !== who) return "That offer is gone.";
       if (tradeErr(s, t)) { s.trades = s.trades.filter(x => x !== t); ev(s, { k: "tradebad", id: t.id, p: t.from, to: t.to }); return; }
-      doTrade(s, t);
+      if (!t.bet) return doTrade(s, t);
+      s.trades = s.trades.filter(x => x !== t);
+      if (t.bet === "coin") { const h = rng() < 0.5 ? 0 : 1; return betWin(s, t, h === 0 ? t.from : t.to, { side: h }); }   // heads (0) = whoever offered wins
+      if (t.bet === "dice") { let a1, b1, n = 0; do { a1 = [d6(rng), d6(rng)]; b1 = [d6(rng), d6(rng)]; n++; } while (a1[0] + a1[1] === b1[0] + b1[1] && n < 20); return betWin(s, t, a1[0] + a1[1] > b1[0] + b1[1] ? t.from : t.to, { d: [a1, b1] }); }
+      // a duel: set both stakes aside until both have played
+      const A1 = s.pl[t.from], B1 = s.pl[t.to];
+      const d = { id: t.id, from: t.from, to: t.to, give: t.give, get: t.get, g: t.bet, picks: {}, t: s.turns, esc: [t.give.c, t.get.c] };
+      if (t.bet !== "rps") { d.mg = t.bet === "draw" ? DRAW : Math.floor(rng() * MINIS.length); d.seed = Math.floor(rng() * 2e9); }
+      A1.cash -= t.give.c; B1.cash -= t.get.c;
+      A1.goo[0] -= t.give.j[0]; A1.goo[1] -= t.give.j[1]; B1.goo[0] -= t.get.j[0]; B1.goo[1] -= t.get.j[1];
+      s.stk = s.stk || {}; t.give.p.concat(t.get.p).forEach(sq => { s.stk[sq] = t.id; });
+      s.duels = s.duels || []; s.duels.push(d);
+      ev(s, { k: "duel", id: d.id, p: d.from, to: d.to, g: d.g, mg: d.mg, seed: d.seed });
+      const before = s.trades.length; s.trades = s.trades.filter(y => !tradeErr(s, y)); if (s.trades.length !== before) ev(s, { k: "expired" });
+    },
+    // play your part of a bet: rock paper scissors (v = 0 rock, 1 paper, 2 scissors) or a score (0 to 100) in a quick draw or minigame
+    duel(s, who, a, rng) {
+      const d = (s.duels || []).find(x => x.id === Number(a.id)); if (!d || (who !== d.from && who !== d.to)) return "That bet is gone.";
+      if (d.picks[who] !== undefined) return "You already played.";
+      let v = Math.floor(Number(a.v)); if (!Number.isFinite(v)) return "Bad pick.";
+      if (d.g === "rps") { if (![0, 1, 2].includes(v)) return "Pick rock, paper or scissors."; } else v = Math.max(0, Math.min(100, v));
+      d.picks[who] = v; ev(s, { k: "dpick", id: d.id, p: who });
+      duelCheck(s, d, rng);
+    },
+    // your minigame score (0 to 100)
+    mini(s, who, a, rng) {
+      const m = s.mini; if (s.ph !== "mini" || !m || !m.need.includes(who)) return "There’s no minigame for you right now.";
+      if (m.sc[who] !== undefined) return "You already played.";
+      const v = Math.max(0, Math.min(100, Math.floor(Number(a.v)) || 0));
+      m.sc[who] = v; ev(s, { k: "mpick", p: who });
+      if (m.need.every(j => s.pl[j].out || m.sc[j] !== undefined)) miniEnd(s, rng);
+    },
+    // use an item (on your turn, before you roll; one a turn)
+    item(s, who, a, rng) {
+      const p = s.pl[who]; if (!isCur(s, who) || s.ph !== "roll") return "Use items on your turn, before you roll.";
+      if (p.usedIt === s.turns) return "One item a turn.";
+      const k = String(a.k), I = ITEMS[k], at = p.it ? p.it.indexOf(k) : -1;
+      if (!I || at < 0) return "You don’t have that item.";
+      if (I.pass) return "That one works by itself.";
+      if (p.jail && I.move) return "Not while you’re stuck in WAC.";
+      let t = null;
+      if (I.t === "pl") { t = Math.floor(Number(a.t)); if (!(t >= 0 && t < s.pl.length) || t === who || s.pl[t].out) return "Pick another player."; if ((k === "swap" || k === "ufo") && s.pl[t].jail) return "They’re stuck in WAC."; }
+      if (I.t === "sq") { t = Math.floor(Number(a.t)); if (!(SQ[t] && SQ[t].t === "p" && s.own[t] >= 0 && s.own[t] !== who && !s.pl[s.own[t]].out)) return "Pick someone else’s property."; if (s.tim && s.tim.sq === t) return "Timrek is already there."; }
+      if (I.t === "rr") { t = Math.floor(Number(a.t)); if (!RR.includes(t) || t === p.pos) return "Pick a BAC video."; }
+      if (I.t === "num") { t = Math.floor(Number(a.t)); if (!(t >= 1 && t <= 6)) return "Pick 1 to 6."; }
+      let gpsTo = -1;
+      if (k === "gps") { for (let n = 1; n < 40 && gpsTo < 0; n++) { const x = (p.pos + n) % 40; if (isOwnable(x) && s.own[x] < 0) gpsTo = x; } if (gpsTo < 0) return "Everything is owned already."; }
+      p.it.splice(at, 1); p.usedIt = s.turns; p.st.items = (p.st.items || 0) + 1;
+      ev(s, { k: "item", p: who, it: k, t });
+      let user = who, tgt = t;
+      if (I.t === "pl" && has(s.pl[t], "mirror")) { s.pl[t].it.splice(s.pl[t].it.indexOf("mirror"), 1); ev(s, { k: "mirror", p: t, o: who, it: k }); user = t; tgt = who; }   // it bounces back
+      const U = s.pl[user], T = tgt !== null && tgt >= 0 ? s.pl[tgt] : null;
+      switch (k) {
+        case "tri": p.tri = 1; break;
+        case "burger": p.plus = 3; break;
+        case "again": p.again2 = 1; break;
+        case "aim": return rollMove(s, who, rng, t);
+        case "lag": T.lag = 1; break;
+        case "ice": T.frz = 1; break;
+        case "spoon": { const amt = Math.min(100, T.cash); if (amt) { T.cash -= amt; U.cash += amt; ev(s, { k: "pay", p: tgt, to: user, amt, why: "item" }); } break; }
+        case "swap": { if (user === tgt || U.jail || T.jail) break; const a1 = U.pos, b1 = T.pos; U.pos = b1; T.pos = a1; ev(s, { k: "tswap", p: user, o: tgt, a: a1, b: b1 }); break; }
+        case "ufo": { if (T.jail) break; const from = T.pos, spots = SQ.map((q, x) => x).filter(x => x !== 10 && x !== 30 && x !== from), to = spots[Math.floor(rng() * spots.length)]; T.pos = to; ev(s, { k: "ufo", p: tgt, from, to }); break; }
+        case "card": timPlace(s, t); break;
+        case "bread": p.cash += 150; ev(s, { k: "get", p: who, amt: 150 }); break;
+        case "rave": alive(s).filter(j => j !== who).forEach(j => takeUpTo(s, j, who, 30, "item")); break;
+        case "magnet": {
+          const sqs = (s.drops || []).map(d => d.sq).concat(s.bagel ? [s.bagel.sq] : []); ev(s, { k: "magnet", p: who, sqs });
+          (s.drops || []).slice().forEach(d => { s.drops = s.drops.filter(x => x !== d); if (d.k === "box") giveItem(s, who, rng, "box"); else { p.cash += 100; ev(s, { k: "bagel", p: who, b: "gold", amt: 100, x: 1 }); } });
+          if (s.bagel) grabBagel(s, who);
+          break;
+        }
+        case "gift": giveItem(s, who, rng, "gift"); giveItem(s, who, rng, "gift"); break;
+        case "ticket": s.again = 0; p.dbl = 0; s.dsum = 7; return moveTo(s, who, t, rng, 0);
+        case "gps": s.again = 0; p.dbl = 0; s.dsum = 7; return moveTo(s, who, gpsTo, rng, 0);
+      }
     },
     reject(s, who, a) {
       const t = s.trades.find(x => x.id === Number(a.id)); if (!t || t.to !== who) return "That offer is gone.";
@@ -726,15 +1214,15 @@
       if (!isCur(s, who) || s.ph !== "tim" || !s.tim) return "Timrek isn’t here.";
       const d = d6(rng), need = timNeed(s), sq = s.tim.sq, p = s.pl[who];
       if (d >= need) { const amt = timReward(s); p.cash += amt; s.timw = (s.timw || 0) + 1; s.tim = null; s.timcd = 3 + Math.floor(rng() * 3); ev(s, { k: "timbeat", p: who, sq, d, need, amt }); afterTim(s, sq); return; }
-      ev(s, { k: "timwin", p: who, sq, d, need, amt: TIM_LOSS });
-      if (charge(s, who, -1, TIM_LOSS, "tim")) afterTim(s, sq);
+      ev(s, { k: "timwin", p: who, sq, d, need, amt: timLoss(s) });
+      if (charge(s, who, -1, timLoss(s), "tim")) afterTim(s, sq);
     },
     terms(s, who) {
       if (!isCur(s, who) || s.ph !== "tim" || !s.tim) return "Timrek isn’t here.";
-      const sq = s.tim.sq; ev(s, { k: "timpay", p: who, sq, amt: TIM_TERMS });
-      if (charge(s, who, -1, TIM_TERMS, "tim")) afterTim(s, sq);
+      const sq = s.tim.sq; ev(s, { k: "timpay", p: who, sq, amt: timTerms(s) });
+      if (charge(s, who, -1, timTerms(s), "tim")) afterTim(s, sq);
     },
-    resign(s, who, a, rng) { bankrupt(s, who, -1, rng, "resign"); },
+    resign(s, who, a, rng) { if (s.ph === "mini") return "Wait for the minigame to finish."; bankrupt(s, who, -1, rng, "resign"); },
     leave(s, who) { const p = s.pl[who]; if (p.bot) return "A bot is already playing that seat."; p.bot = 2; p.left = 1; ev(s, { k: "left", p: who }); },
   };
   function act(s0, who, a, rng) {
@@ -743,6 +1231,7 @@
     if (s0.ph === "over") return { error: "The game is over." };
     if (!(who >= 0 && who < s0.pl.length) || s0.pl[who].out) return { error: "You’re out of this game." };
     const f = Object.prototype.hasOwnProperty.call(A, a.a) ? A[a.a] : null; if (!f) return { error: "Unknown action." };
+    ACT_RNG = rng;
     const s = clone(s0), err = f(s, who, a, rng);
     if (err) return { error: err };
     return { state: s };
@@ -751,12 +1240,24 @@
     if (!s || s.ph === "over") return [];
     if (s.ph === "bid" && s.auc) return s.auc.open ? (s.auc.turn >= 0 ? [s.auc.turn] : []) : s.auc.need.filter(j => s.auc.bids[j] === undefined);
     if (s.ph === "owe" && s.debt) return [s.debt.p];
+    if (s.ph === "mini" && s.mini) return s.mini.need.filter(j => !s.pl[j].out && s.mini.sc[j] === undefined);
     return [s.cur];
   }
-  function pending(s) { const n = needs(s); if (!s || s.ph === "over") return n; s.trades.forEach(t => { if (!n.includes(t.to)) n.push(t.to); }); return n; }
+  // bets waiting for player i's pick
+  const duelsFor = (s, i) => (s.duels || []).filter(d => (d.from === i || d.to === i) && d.picks[i] === undefined);
+  function pending(s) {
+    const n = needs(s); if (!s || s.ph === "over") return n;
+    s.trades.forEach(t => { if (!n.includes(t.to)) n.push(t.to); });
+    (s.duels || []).forEach(d => [d.from, d.to].forEach(i => { if (d.picks[i] === undefined && !n.includes(i)) n.push(i); }));
+    return n;
+  }
+  // a bot (or a seat on autopilot) has something to do: a move the game needs, a trade or bet offer to answer, or a bet to play
+  const botDue = (s, i) => needs(s).includes(i) || s.trades.some(t => t.to === i) || duelsFor(s, i).length > 0;
   function view(s, who) {
     const v = clone(s);
     if (v.auc && !v.auc.open) Object.keys(v.auc.bids).forEach(k => { if (+k !== who) v.auc.bids[k] = -1; });   // open auctions are out loud
+    if (v.mini) Object.keys(v.mini.sc).forEach(k => { if (+k !== who) v.mini.sc[k] = -1; });              // minigame scores show at the end
+    (v.duels || []).forEach(d => Object.keys(d.picks).forEach(k => { if (+k !== who) d.picks[k] = -1; })); // so do bet picks
     if (v.bagel) delete v.bagel.b;
     delete v.rej;
     return v;
@@ -765,12 +1266,15 @@
   function legal(s, i) {
     const p = s.pl[i], my = i === s.cur, r = { build: [], sell: [], mort: [], unmort: [] };
     if (!p || s.ph === "over" || p.out) return r;
-    r.roll = my && s.ph === "roll"; r.buy = my && s.ph === "buy" && p.cash >= SQ[p.pos].price; r.decline = my && s.ph === "buy";
+    r.roll = my && s.ph === "roll"; r.buy = my && s.ph === "buy" && p.cash >= buyPrice(s, i, p.pos); r.decline = my && s.ph === "buy"; r.price = s.ph === "buy" && my ? buyPrice(s, i, p.pos) : 0;
+    r.bus = my && s.ph === "bus"; r.warp = my && s.ph === "warp"; r.mini = s.ph === "mini" && !!s.mini && s.mini.need.includes(i) && s.mini.sc[i] === undefined;
+    r.items = my && s.ph === "roll" && p.usedIt !== s.turns ? (p.it || []).filter(k => ITEMS[k] && !ITEMS[k].pass && !(p.jail && ITEMS[k].move)) : [];
+    r.bailAmt = bailAmt(s); r.duels = duelsFor(s, i).map(d => d.id);
     r.bid = s.ph === "bid" && !!s.auc && (s.auc.open ? s.auc.turn === i : s.auc.need.includes(i) && s.auc.bids[i] === undefined);
     if (s.ph === "bid" && s.auc && s.auc.open) { r.aucIn = s.auc.in.includes(i); r.aucMin = s.auc.hi + AUC_STEP; }
     r.owe = s.ph === "owe" && !!s.debt && s.debt.p === i; r.pay = r.owe && p.cash >= s.debt.amt; r.bankrupt = r.owe && canBankrupt(s, i);
-    r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s);
-    r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= 50; r.card = r.jail && p.goo[0] + p.goo[1] > 0;
+    r.tim = my && s.ph === "tim"; r.timNeed = timNeed(s); r.timAmt = timReward(s); r.timTerms = timTerms(s); r.timLoss = timLoss(s);
+    r.end = my && s.ph === "end"; r.jail = my && s.ph === "roll" && !!p.jail; r.bail = r.jail && p.cash >= bailAmt(s); r.card = r.jail && p.goo[0] + p.goo[1] > 0;
     r.manage = manageOK(s, i); r.raise = raiseOK(s, i); r.aucRaise = aucRaise(s, i); r.buyRaise = buyRaise(s, i);
     OWN.forEach(x => {
       if (s.own[x] !== i) return;
@@ -816,14 +1320,15 @@
     if (after < (L === 1 ? 0 : 40)) return "reject";
     return v >= need ? "accept" : "reject";
   }
+  const duelWith = (s, i, j) => (s.duels || []).some(d => (d.from === i && d.to === j) || (d.to === i && d.from === j));
   function botOffer(s, i, rng, L) {
-    const p = s.pl[i]; if (L < 2 || s.trades.some(x => x.from === i) || s.turns - (p.lo === undefined ? -99 : p.lo) < 3 * alive(s).length) return null;
+    const p = s.pl[i]; if (L < 2 || s.trades.some(x => x.from === i) || s.turns - (p.lo === undefined ? -99 : p.lo) < (isV2(s) ? 2 : 3) * alive(s).length) return null;
     const cands = [];
     for (let g = 0; g < GROUPS.length; g++) {
       const L2 = GSQ[g], mine = L2.filter(x => s.own[x] === i).length;
       if (!mine || mine !== L2.length - 1) continue;
       const x = L2.find(y => s.own[y] !== i), j = s.own[x];
-      if (j >= 0 && !s.pl[j].out) cands.push({ g, x, j });
+      if (j >= 0 && !s.pl[j].out && !duelWith(s, i, j)) cands.push({ g, x, j });
     }
     const budget = Math.max(0, p.cash - reserve(s, i, L));
     for (const c of shuffle(cands, rng)) {
@@ -838,8 +1343,106 @@
       if (t.give.c > budget || tradeValue(s, i, t, 0.9, 0.9) < 60 || (s.rej || []).includes(sigOf(t)) || tradeErr(s, t)) continue;
       return { a: "offer", to: c.j, give: t.give, get: t.get };
     }
+    if (!isV2(s) || rng() < 0.35) return null;   // games from before 2.0: the old offers only
+    const free = y => s.own[y] >= 0 && s.own[y] !== i && !s.pl[s.own[y]].out && !staked(s, y) && !duelWith(s, i, s.own[y]);
+    // the 4th BAC video, bought for cash
+    const myRR = RR.filter(x => s.own[x] === i).length;
+    if (myRR >= 2) for (const x of shuffle(RR.filter(free), rng)) {
+      const j = s.own[x], t = { id: 0, from: i, to: j, give: { c: Math.round(SQ[x].price * (L === 3 ? 1.3 : 1.5) / 10) * 10, p: [], j: [0, 0] }, get: { c: 0, p: [x], j: [0, 0] }, t: s.turns };
+      if (t.give.c > budget || (s.rej || []).includes(sigOf(t)) || tradeErr(s, t)) continue;
+      return { a: "offer", to: j, give: t.give, get: t.get };
+    }
+    // a lone property in a set the bot is collecting, bought for cash (it doesn't finish anything yet)
+    for (const x of shuffle(OWN.filter(y => SQ[y].t === "p" && free(y)), rng)) {
+      const q = SQ[x], j = s.own[x], L2 = GSQ[q.g];
+      if (!L2.some(y => s.own[y] === i) || L2.filter(y => s.own[y] === j).length !== 1 || L2.some(y => s.lvl[y]) || s.mort[x]) continue;
+      const t = { id: 0, from: i, to: j, give: { c: Math.round(q.price * (L === 3 ? 1.25 : 1.45) / 10) * 10, p: [], j: [0, 0] }, get: { c: 0, p: [x], j: [0, 0] }, t: s.turns };
+      if (t.give.c > budget || (s.rej || []).includes(sigOf(t)) || tradeErr(s, t) || tradeValue(s, i, t, 0.9, 0.9) < 30) continue;
+      return { a: "offer", to: j, give: t.give, get: t.get };
+    }
+    // short on cash: sell someone the property that finishes their set, for a good price
+    if (p.cash < reserve(s, i, L) * (L === 3 ? 0.5 : 1)) {
+      for (let g = 0; g < GROUPS.length; g++) {
+        const L2 = GSQ[g], mine = L2.filter(x => s.own[x] === i); if (mine.length !== 1) continue;
+        const x = mine[0], others = L2.filter(y => y !== x), j = s.own[others[0]];
+        if (j < 0 || j === i || s.pl[j].out || !others.every(y => s.own[y] === j) || staked(s, x) || s.mort[x] || duelWith(s, i, j)) continue;
+        const price = Math.round(SQ[x].price * (L === 3 ? 2.6 : 2.1) / 10) * 10;
+        if (s.pl[j].cash < price) continue;
+        const t = { id: 0, from: i, to: j, give: { c: 0, p: [x], j: [0, 0] }, get: { c: price, p: [], j: [0, 0] }, t: s.turns };
+        if ((s.rej || []).includes(sigOf(t)) || tradeErr(s, t)) continue;
+        return { a: "offer", to: j, give: t.give, get: t.get };
+      }
+    }
     return null;
   }
+  // ⚔️ bot bets: now and then a friendly cash bet, or a bet for the property that would finish its set
+  function botBetOffer(s, i, rng, L) {
+    const p = s.pl[i];
+    if (!s.set.bets || s.trades.some(x => x.from === i) || s.turns - (p.lb === undefined ? -99 : p.lb) < 5 * alive(s).length || rng() > (L === 1 ? 0.12 : 0.16)) return null;
+    const spare = p.cash - reserve(s, i, L), g = BET_GAMES[Math.floor(rng() * BET_GAMES.length)];
+    const busy = j => (s.duels || []).some(d => (d.from === i && d.to === j) || (d.to === i && d.from === j)) || s.trades.some(t => t.from === i && t.to === j);
+    for (let gi = 0; gi < GROUPS.length; gi++) {
+      const L2 = GSQ[gi]; if (L2.filter(x => s.own[x] === i).length !== L2.length - 1 || L2.some(z => s.lvl[z])) continue;
+      const x = L2.find(y => s.own[y] !== i), j = s.own[x];
+      if (j < 0 || s.pl[j].out || busy(j) || staked(s, x)) continue;
+      const stake = Math.round(SQ[x].price * (L === 3 ? 1.25 : 1.6) / 10) * 10;
+      if (stake > spare) continue;
+      const t = { id: 0, from: i, to: j, give: { c: stake, p: [], j: [0, 0] }, get: { c: 0, p: [x], j: [0, 0] }, t: s.turns, bet: g };
+      if ((s.rej || []).includes(sigOf(t)) || tradeErr(s, t)) continue;
+      return { a: "offer", to: j, give: t.give, get: t.get, bet: g };
+    }
+    const amt = Math.round(Math.min(spare * 0.25, 150) / 10) * 10; if (amt < 30) return null;
+    const who = alive(s).filter(j => j !== i && !busy(j) && s.pl[j].cash >= amt + 50); if (!who.length) return null;
+    return { a: "offer", to: who[Math.floor(rng() * who.length)], give: { c: amt, p: [], j: [0, 0] }, get: { c: amt, p: [], j: [0, 0] }, bet: g };
+  }
+  // answering a bet: what winning and losing are worth to the bot, and how likely it is to win (skill games depend on the bot's level)
+  function botBetAnswer(s, i, t, L) {
+    if (tradeErr(s, t)) return "reject";
+    const o = i === t.to ? t.from : t.to, mine = i === t.to ? t.get : t.give, theirs = i === t.to ? t.give : t.get, E = { c: 0, p: [], j: [0, 0] };
+    const k1 = L === 1 ? 0.5 : L === 3 ? 1 : 0.8, k2 = L === 1 ? 0.2 : L === 3 ? 1.2 : 0.9;
+    const vWin = tradeValue(s, i, { from: o, to: i, give: theirs, get: E }, k1, k2), vLose = tradeValue(s, i, { from: i, to: o, give: mine, get: E }, k1, k2);
+    const pw = t.bet === "draw" || t.bet === "mini" ? [0.4, 0.5, 0.6][L - 1] : 0.5, val = pw * vWin + (1 - pw) * vLose;
+    if (s.pl[i].cash - mine.c < (L === 1 ? 0 : 60)) return "reject";
+    return val >= (L === 1 ? -40 : L === 3 ? 20 : -5) ? "accept" : "reject";
+  }
+  // how good it would be for player i to end up on square sq (items, the BAC die)
+  function landValue(s, i, sq) {
+    const q = SQ[sq], p = s.pl[i]; let v = 0;
+    if (s.bagel && s.bagel.sq === sq) v += s.bagel.k === "gold" ? 100 : -40;
+    (s.drops || []).forEach(d => { if (d.sq === sq) v += d.k === "box" ? 70 : 100; });
+    if (s.tim && s.tim.sq === sq) v -= 60;
+    if (isOwnable(sq)) {
+      const o = s.own[sq];
+      if (o < 0) v += p.cash >= buyPrice(s, i, sq) ? 40 + (q.t === "p" && GSQ[q.g].filter(x => x !== sq).every(x => s.own[x] === i) ? 300 : 0) : 5;
+      else if (o === i) v += s.set.homeBonus ? 50 : 10;
+      else v -= rentOf(s, sq, 7);
+    }
+    else if (q.t === "tax") v -= taxOf(s, i, q);
+    else if (q.t === "gojail") v -= 150;
+    else if (q.t === "go") v += 100;
+    else if (q.t === "rng" || q.t === "gc") v += 10;
+    else if (q.t === "afk" && s.set.jackpot) v += s.pot;
+    return v;
+  }
+  function botItem(s, i, rng, L) {
+    const p = s.pl[i]; if (!p.it || !p.it.length || p.usedIt === s.turns || (L === 1 && rng() < 0.5)) return null;
+    const others = alive(s).filter(j => j !== i), lead = others.slice().sort((a, b) => worth(s, b) - worth(s, a) || a - b)[0];
+    for (const k of p.it) {
+      const I = ITEMS[k]; if (!I || I.pass || (p.jail && I.move)) continue;
+      if (k === "bread" || k === "rave" || k === "gift") return { a: "item", k };
+      if (k === "magnet" && ((s.drops && s.drops.length) || (s.bagel && s.bagel.k === "gold"))) return { a: "item", k };
+      if ((k === "spoon" || k === "lag" || k === "ice") && lead !== undefined) return { a: "item", k, t: lead };
+      if (k === "ufo" && lead !== undefined && !s.pl[lead].jail && rng() < 0.6) return { a: "item", k, t: lead };
+      if (k === "swap" && lead !== undefined && !s.pl[lead].jail && rng() < 0.3) return { a: "item", k, t: lead };
+      if (k === "card") { const sqs = OWN.filter(x => SQ[x].t === "p" && s.own[x] >= 0 && s.own[x] !== i && !s.pl[s.own[x]].out && !(s.tim && s.tim.sq === x)).sort((a, b) => rentOf(s, b, 7) - rentOf(s, a, 7)); if (sqs.length) return { a: "item", k, t: sqs[0] }; }
+      if (k === "aim") { let best = 0, bv = 40; for (let n = 1; n <= 6; n++) { const v = landValue(s, i, (p.pos + n) % 40); if (v > bv) { bv = v; best = n; } } if (best) return { a: "item", k, t: best }; }
+      if (k === "ticket") { const opts = RR.filter(x => x !== p.pos).map(x => [x, landValue(s, i, x)]).sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] >= 40) return { a: "item", k, t: opts[0][0] }; }
+      if (k === "gps") { for (let n = 1; n < 40; n++) { const x = (p.pos + n) % 40; if (isOwnable(x) && s.own[x] < 0) { if (landValue(s, i, x) >= 40) return { a: "item", k }; break; } } }
+      if ((k === "tri" || k === "burger" || k === "again") && rng() < 0.5) return { a: "item", k };
+    }
+    return null;
+  }
+  function botScore(g, L, rng) { const m = MINIS[g] || MINIS[0], mu = m.bot[Math.max(0, Math.min(2, L - 1))], z = (rng() + rng() + rng() - 1.5) * 1.15; return Math.max(0, Math.min(100, Math.round(mu + z * 18))); }
   function botManage(s, i, rng, L) {
     const p = s.pl[i], res = reserve(s, i, L);
     const inSet = x => SQ[x].t === "p" && groupFull(s.own, SQ[x].g, i);
@@ -848,7 +1451,7 @@
     let best = null, score = 0;
     OWN.forEach(x => {
       if (SQ[x].t !== "p" || buildErr(s, i, x)) return;
-      const q = SQ[x], cost = GROUPS[q.g].house; if (p.cash - cost < res) return;
+      const q = SQ[x], cost = upCost(s, i, x); if (p.cash - cost < res && cost > 0) return;
       const gain = q.rent[s.lvl[x] + 1] - (s.lvl[x] ? q.rent[s.lvl[x]] : q.rent[0] * 2), sc = gain / cost + (s.lvl[x] < 3 ? 0.5 : 0);
       if (sc > score) { score = sc; best = x; }
     });
@@ -866,7 +1469,7 @@
     return null;
   }
   function botBuy(s, i, rng, L, afk) {
-    const p = s.pl[i], sq = p.pos, q = SQ[sq], after = p.cash - q.price; if (after < 0) return false;
+    const p = s.pl[i], sq = p.pos, q = SQ[sq], after = p.cash - buyPrice(s, i, sq); if (after < 0) return false;
     if (afk) return after >= 300;
     if (q.t === "p") {
       const others = GSQ[q.g].filter(x => x !== sq);
@@ -886,7 +1489,7 @@
   // ...and the same bot landing on the last property of its own set without the cash mortgages other things to buy it outright
   function botBuyFinish(s, i, L) {
     const sq = s.pl[i].pos, q = SQ[sq];
-    return !!(s.set.aucMort && L >= 2 && q && q.t === "p" && GSQ[q.g].filter(x => x !== sq).every(x => s.own[x] === i) && s.pl[i].cash + raisable(s, i) >= q.price);
+    return !!(s.set.aucMort && L >= 2 && q && q.t === "p" && GSQ[q.g].filter(x => x !== sq).every(x => s.own[x] === i) && s.pl[i].cash + raisable(s, i) >= buyPrice(s, i, sq));
   }
   function botAucRaise(s, i, need) {   // one thing to mortgage (never part of a finished set), while it still needs more cash
     if (s.pl[i].cash >= need) return null;
@@ -909,8 +1512,11 @@
     rng = rng || Math.random; o = o || {};
     const p = s && s.pl[i]; if (!p || s.ph === "over" || p.out) return null;
     const L = o.afk ? 2 : (p.bot || 2), t = s.trades.find(x => x.to === i);
-    if (t && !o.afk) return { a: botAnswer(s, i, t, L), id: t.id };
+    if (t && !o.afk) return { a: t.bet ? botBetAnswer(s, i, t, L) : botAnswer(s, i, t, L), id: t.id };
     if (t && o.reject) return { a: "reject", id: t.id };   // autopilot for someone who walked away: say no to offers
+    if (s.ph === "mini" && s.mini && s.mini.need.includes(i) && s.mini.sc[i] === undefined) return { a: "mini", v: o.afk ? 0 : botScore(s.mini.g, L, rng) };
+    const du = duelsFor(s, i)[0];
+    if (du && (!o.afk || o.reject)) return { a: "duel", id: du.id, v: du.g === "rps" ? Math.floor(rng() * 3) : o.afk ? 0 : botScore(du.mg, L, rng) };
     if (s.ph === "bid" && s.auc && s.auc.open) {   // open auction: raise in steps toward what the property is worth to this bot, then drop out
       if (s.auc.turn !== i) return null;
       const u = s.auc, min = u.hi + AUC_STEP; if (o.afk) return { a: "bid", v: 0 };
@@ -930,22 +1536,24 @@
     if (s.ph === "owe" && s.debt && s.debt.p === i) return p.cash >= s.debt.amt ? { a: "pay" } : botRaise(s, i) || { a: "bankrupt" };
     if (i !== s.cur) return null;
     if (s.ph === "buy") {
-      if (!o.afk && p.cash < SQ[p.pos].price && botBuyFinish(s, i, L)) { const m = botAucRaise(s, i, SQ[p.pos].price); if (m) return m; }
+      if (!o.afk && p.cash < buyPrice(s, i, p.pos) && botBuyFinish(s, i, L)) { const m = botAucRaise(s, i, buyPrice(s, i, p.pos)); if (m) return m; }
       return { a: botBuy(s, i, rng, L, o.afk) ? "buy" : "decline" };
     }
     if (s.ph === "tim") {
-      if (o.afk) return { a: p.cash >= TIM_TERMS ? "terms" : "fight" };
+      if (o.afk) return { a: p.cash >= timTerms(s) ? "terms" : "fight" };
       const sq = s.tim ? s.tim.sq : -1, ow = sq >= 0 ? s.own[sq] : -1;
-      if (ow === i || p.cash < TIM_TERMS) return { a: "fight" };
+      if (ow === i || p.cash < timTerms(s)) return { a: "fight" };
       if (L >= 2 && ow >= 0) { const q2 = SQ[sq], r2 = s.lvl[sq] ? q2.rent[s.lvl[sq]] : q2.rent[0] * (groupFull(s.own, q2.g, ow) ? 2 : 1); if (r2 >= 150) return { a: "terms" }; }   // leave him there: he's blocking a rival's big rent
       if (L === 1) return { a: rng() < 0.5 ? "fight" : "terms" };
       return { a: (7 - timNeed(s)) / 6 >= 0.5 || p.cash >= 400 ? "fight" : "terms" };
     }
+    if (s.ph === "bus" && s.bus) { const b = s.bus, opts = [b.d[0], b.d[1], b.d[0] + b.d[1]].map((n, v) => { n += b.plus || 0; return [v, landValue(s, i, ((p.pos + (b.rev ? -n : n)) % 40 + 40) % 40)]; }).sort((x, y) => y[1] - x[1] || y[0] - x[0]); return { a: "bus", v: opts[0][0] }; }
+    if (s.ph === "warp") { let best = -1, bv = -1e9; for (let x = 0; x < 40; x++) { if (x === p.pos || x === 30) continue; const v = landValue(s, i, x) + (x < p.pos ? 60 : 0); if (v > bv) { bv = v; best = x; } } return { a: "goto", sq: best }; }
     if (s.ph === "roll") {
-      if (!o.afk) { const m = botManage(s, i, rng, L) || botOffer(s, i, rng, L); if (m) return m; }
+      if (!o.afk) { const m = botManage(s, i, rng, L) || botOffer(s, i, rng, L) || botBetOffer(s, i, rng, L) || botItem(s, i, rng, L); if (m) return m; }
       if (p.jail) {
         const early = OWN.filter(x => s.own[x] < 0).length > 6;
-        if (early && !o.afk) { if (p.goo[0] + p.goo[1]) return { a: "card" }; if (p.cash >= 50 + reserve(s, i, L) * 0.5) return { a: "bail" }; }
+        if (early && !o.afk) { if (p.goo[0] + p.goo[1]) return { a: "card" }; if (p.cash >= bailAmt(s) + reserve(s, i, L) * 0.5) return { a: "bail" }; }
       }
       return { a: "roll" };
     }
@@ -962,7 +1570,9 @@
     const p = s.pl[i], st = p.st || {};
     return { rounds: s.set.rounds ? Math.min(s.round, s.set.rounds) : s.round, len: s.set.len || "", win: s.win === i ? 1 : 0, place: p.place || 0, out: p.out ? 1 : 0, worth: p.out ? 0 : worth(s, i),
       props: OWN.filter(x => s.own[x] === i).length, sets: st.sets || 0, crown: st.crown || 0, ups: st.ups || 0, big: st.big || 0, rent: st.rent || 0, tim: st.tim || 0, bagel: st.bagel || 0,
-      trades: st.trades || 0, auc: st.auc || 0, jail: st.jail || 0, dbl: st.dbl || 0, owed: st.owed || 0, ko: st.ko || 0, laps: st.laps || 0, players: s.pl.length, humans: humans || 0, gaveUp: p.left ? 1 : 0 };
+      trades: st.trades || 0, auc: st.auc || 0, jail: st.jail || 0, dbl: st.dbl || 0, owed: st.owed || 0, ko: st.ko || 0, laps: st.laps || 0, players: s.pl.length, humans: humans || 0, gaveUp: p.left ? 1 : 0,
+      minis: st.minis || 0, bets: st.bets || 0, betbig: st.betbig || 0, rpsw: st.rpsw || 0, items: st.items || 0, tri: st.tri || 0, runin: st.runin || 0, iron: st.iron || 0,
+      chaos: s.set.chaos ? 1 : 0, mini: s.set.mini ? 1 : 0, ot: s.set.ot && s.round >= s.set.ot ? 1 : 0 };
   }
   // XP for a finished game: longer games and better finishes are worth more; games against people count extra. Solo games (vs bots, on your device) give 60%.
   function gameXP(sum, online) {
@@ -999,19 +1609,60 @@
     { id: "beatfriend", n: "Beat a Friend", d: "Win an online game against another person.", c: 80, t: (g, T) => T.owins >= 1 },
     { id: "lvl5", n: "Level 5", d: "Reach level 5.", c: 0, t: (g, T, L) => L >= 5 },
     { id: "lvl10", n: "Level 10", d: "Reach level 10.", c: 0, t: (g, T, L) => L >= 10 },
+    // 2.0
+    { id: "mini1", n: "Party Starter", d: "Win a minigame.", c: 30, t: g => g.minis >= 1 },
+    { id: "mini10", n: "Minigame Star", d: "Win 10 minigames.", c: 150, t: (g, T) => T.minis >= 10 },
+    { id: "party", n: "Party Animal", d: "Finish 5 games with minigames on.", c: 80, t: (g, T) => T.parties >= 5 },
+    { id: "bet1", n: "High Roller", d: "Win a bet.", c: 30, t: g => g.bets >= 1 },
+    { id: "betbig", n: "All In", d: "Win a bet with ₵1,000 or more riding on it.", c: 100, t: g => g.betbig >= 1000 },
+    { id: "rps", n: "Rock Solid", d: "Win a rock paper scissors bet.", c: 30, t: g => g.rpsw >= 1 },
+    { id: "items5", n: "Power User", d: "Use 5 items in one game.", c: 60, t: g => g.items >= 5 },
+    { id: "ironman", n: "Is That Ironman?", d: "Block a rent with an Ironman Suit.", c: 30, t: g => g.iron >= 1 },
+    { id: "chaoswin", n: "Agent of Chaos", d: "Win a game with chaos events on.", c: 100, t: g => g.win && g.chaos },
+    { id: "triples", n: "Speed Demon", d: "Roll triples on the BAC die.", c: 60, t: g => g.tri >= 1 },
+    { id: "runin3", n: "PVPHQ Regular", d: "Win 3 run-ins in one game.", c: 50, t: g => g.runin >= 3 },
+    { id: "otwin", n: "Overtime", d: "Win a game that went into overtime.", c: 80, t: g => g.win && g.ot },
+    { id: "lvl20", n: "Level 20", d: "Reach level 20.", c: 0, t: (g, T, L) => L >= 20 },
+    { id: "lvl30", n: "Level 30", d: "Reach level 30.", c: 0, t: (g, T, L) => L >= 30 },
   ];
   // cosmetics: bought with coins (price), unlocked at a level (lvl), by an achievement (ach) or by a stamp from another BAC game (x). Others see them in online games.
   const COS = {
     dice: [{ id: "classic", n: "Classic" }, { id: "bac", n: "BAC Blue", price: 150 }, { id: "bagel", n: "Bagel", price: 300 }, { id: "snow", n: "Winter Bagel", price: 400 }, { id: "gold", n: "Golden", price: 600 },
       { id: "glitch", n: "Call Dropped", price: 800 }, { id: "timrek", n: "Timrek Green", lvl: 8 }, { id: "day300", n: "Day 300", ach: "games50" },
-      { id: "bacemon", n: "BACemon", x: "dice" }],   // x = unlocked by a stamp from another BAC game (the profile's x, see shared/stampdata.js)
+      { id: "bacemon", n: "BACemon", x: "dice" },   // x = unlocked by a stamp from another BAC game (the profile's x, see shared/stampdata.js)
+      { id: "shark", n: "Raver Shark", price: 350 }, { id: "choc", n: "Hersheypark Chocolate", price: 450 }, { id: "zebra", n: "Baked Zebra Bread", price: 550 }, { id: "slime", n: "Slimy", price: 500 },
+      { id: "night", n: "Night Call", lvl: 12 }, { id: "holo", n: "Holographic", lvl: 25 }, { id: "party", n: "Party", ach: "mini10" }, { id: "chaos", n: "Chaos", ach: "chaoswin" },
+      { id: "legacy", n: "Legacy", x: "dice_leg" }, { id: "foil", n: "Foil Card", x: "dice_foil" }, { id: "pixel", n: "Arcade Pixel", x: "dice_pixel" }, { id: "money", n: "Billionaire", x: "dice_bil" },
+      { id: "goldmon", n: "Golden BACemon", x: "dice_gold" }, { id: "century", n: "Many Lives", x: "dice_100" }],
     ring: [{ id: "none", n: "No ring" }, { id: "glow", n: "Committed Glow", lvl: 5 }, { id: "gold", n: "Gold", price: 400 }, { id: "ice", n: "Frozen", price: 500 }, { id: "rainbow", n: "Rainbow", price: 900 },
-      { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }, { id: "bagelday", n: "Bagel Day", x: "ring" }],
+      { id: "fire", n: "On Fire", lvl: 10 }, { id: "crown", n: "Crowned", ach: "crown" }, { id: "bagelday", n: "Bagel Day", x: "ring" },
+      { id: "shark", n: "Shark Fin", price: 450 }, { id: "notes", n: "Rave Notes", price: 600 }, { id: "storm", n: "Thunderstorm", lvl: 15 }, { id: "party", n: "Party Lights", ach: "party" },
+      { id: "boss", n: "Boss Aura", x: "ring_boss" }, { id: "century", n: "Century", x: "ring_100" }, { id: "goldmon", n: "Golden BACemon", x: "ring_gold" }, { id: "badges", n: "Badge Case", x: "ring_badge" },
+      { id: "cards", n: "Card Shark", x: "ring_card" }, { id: "stamp", n: "Stamp Collector", x: "ring_stamp" }],
     title: [{ id: "none", n: "No title" }, { id: "newcomer", n: "New Caller", lvl: 2 }, { id: "lurker", n: "Professional Lurker", price: 150 }, { id: "landlord", n: "The Landlord", price: 250 },
       { id: "regular", n: "Regular", lvl: 4 }, { id: "chaos", n: "Agent of Chaos", price: 500 }, { id: "baron", n: "Bagel Baron", ach: "bagel" }, { id: "slayer", n: "Timrek Slayer", ach: "timrek" },
       { id: "dealer", n: "Dealmaker", ach: "trader" }, { id: "tycoon", n: "Tycoon", ach: "tycoon" }, { id: "committed", n: "Back And Committed", ach: "win10" }, { id: "legend", n: "BAC Legend", lvl: 20 },
-      { id: "bacchamp", n: "BACemon Champion", x: "title_champ" }, { id: "bosshunter", n: "Boss Hunter", x: "title_boss" }],
+      { id: "bacchamp", n: "BACemon Champion", x: "title_champ" }, { id: "bosshunter", n: "Boss Hunter", x: "title_boss" },
+      { id: "runback", n: "Let’s Run That Back", price: 300 }, { id: "show", n: "Enjoy the Show", price: 350 }, { id: "incredible", n: "Never Too Incredible", price: 600 }, { id: "gambler", n: "The Gambler", price: 400 },
+      { id: "party", n: "Party Animal", ach: "party" }, { id: "star", n: "Minigame Star", ach: "mini10" }, { id: "roller", n: "High Roller", ach: "bet1" }, { id: "allin", n: "All In", ach: "betbig" },
+      { id: "speed", n: "Speed Demon", ach: "triples" }, { id: "ironman", n: "Is That Ironman?", ach: "ironman" }, { id: "veteran", n: "Day 300 Veteran", lvl: 30 },
+      { id: "keeper", n: "Call Keeper", x: "title_keeper" }, { id: "achiever", n: "Overachiever", x: "title_ach" }, { id: "billionaire", n: "Billionaire", x: "title_bil" }, { id: "famous", n: "BAC Famous", x: "title_fame" },
+      { id: "oldsoul", n: "Old Soul", x: "title_soul" }, { id: "researcher", n: "Researcher", x: "title_dex" }, { id: "completionist", n: "Completionist", x: "title_all" }, { id: "royalty", n: "Bagel Royalty", x: "title_royal" },
+      { id: "arcade", n: "Arcade Master", x: "title_arcade" }, { id: "trainer", n: "Golden Trainer", x: "title_gold" }],
+    // a trail of little things behind your piece when it moves (everyone sees it)
+    trail: [{ id: "none", n: "No trail" }, { id: "sparkle", n: "Sparkles", lvl: 3 }, { id: "fire", n: "Flames", price: 500 }, { id: "snow", n: "Snowflakes", price: 400 }, { id: "notes", n: "Music Notes", price: 450 },
+      { id: "coins", n: "Commitment", price: 700 }, { id: "stars", n: "Stars", lvl: 18 }, { id: "slime", n: "Slime", ach: "items5" }, { id: "bagel", n: "Bagel Crumbs", x: "trail_bagel" },
+      { id: "pixel", n: "Pixel Dust", x: "trail_pixel" }, { id: "flutter", n: "Butterflies", x: "trail_fly" }, { id: "cards", n: "BAC Cards", x: "trail_cards" }],
+    // what bursts out when you buy a property, finish a set or win (everyone sees it)
+    fx: [{ id: "confetti", n: "Confetti" }, { id: "bagels", n: "Bagel Shower", price: 500 }, { id: "sharks", n: "Shark Party", price: 600 }, { id: "glitch", n: "Call Glitch", price: 700 },
+      { id: "gold", n: "Golden Rain", lvl: 22 }, { id: "hearts", n: "Octopus Hearts", price: 450 }, { id: "fireworks", n: "Fireworks", x: "fx_fire" }, { id: "cardburst", n: "Card Burst", x: "fx_cards" },
+      { id: "pixels", n: "Pixel Burst", x: "fx_pixel" }, { id: "stamps", n: "Stamp Storm", x: "fx_stamps" }],
+    // how the board looks on YOUR screen (only you see it)
+    board: [{ id: "night", n: "BAC Night" }, { id: "day", n: "Daytime", price: 300 }, { id: "hershey", n: "Hersheypark", price: 600 }, { id: "winter", n: "Winter Bagel", price: 600 },
+      { id: "rave", n: "Rave", price: 700 }, { id: "lab", n: "Timrek’s Lab", ach: "timrek5" }, { id: "pixel", n: "BACemon Pixel", x: "board_pixel" }, { id: "gold", n: "Golden", x: "board_gold" },
+      { id: "island", n: "Island Party", x: "board_island" }, { id: "life", n: "BACLife", x: "board_life" }],
   };
+  const COS_DEF = { dice: "classic", ring: "none", title: "none", trail: "none", fx: "confetti", board: "night" };
   const cosOf = (slot, id) => (COS[slot] || []).find(x => x.id === id) || null;
   // prof: { xp, ach: [ids], owned: [ids like "dice:gold"] }
   function cosUnlocked(prof, slot, id) { const c = cosOf(slot, id); if (!c) return false; if (c.x) return !!(prof.x && prof.x[c.x]); if (c.price) return (prof.owned || []).includes(slot + ":" + id); if (c.lvl) return levelOf(prof.xp).level >= c.lvl; if (c.ach) return (prof.ach || []).includes(c.ach); return true; }
@@ -1019,26 +1670,29 @@
   function award(prof, sum, online) {
     const xp = gameXP(sum, online), lv0 = levelOf(prof.xp).level, lv1 = levelOf((prof.xp || 0) + xp).level, T = Object.assign({}, prof.tot || {});
     const add = (k, v) => { T[k] = (T[k] || 0) + (v || 0); };
-    add("games", 1); add("wins", sum.win); add("tim", sum.tim); add("rounds", sum.rounds);
+    add("games", 1); add("wins", sum.win); add("tim", sum.tim); add("rounds", sum.rounds); add("minis", sum.minis); add("bets", sum.bets); if (sum.mini && !sum.gaveUp) add("parties", 1);
     if (online && sum.humans) { add("online", 1); add("owins", sum.win); }
     const have = new Set(prof.ach || []), fresh = sum.gaveUp ? ACH.filter(a => /^lvl/.test(a.id) && !have.has(a.id) && a.t(sum, T, lv1)) : ACH.filter(a => !have.has(a.id) && a.t(sum, T, lv1));
     const coins = Math.floor(xp / 4) + 50 * (lv1 - lv0) + fresh.reduce((c, a) => c + a.c, 0);
     return { xp, coins, ach: fresh.map(a => a.id), lv0, lv1, tot: T };
   }
-  const PROG = { XP_NEED, levelOf, summary, gameXP, ACH, COS, cosOf, cosUnlocked, award };
+  const PROG = { XP_NEED, levelOf, summary, gameXP, ACH, COS, COS_DEF, cosOf, cosUnlocked, award };
 
   return {
     VERSION, M, CALLERS, PROG, AUC_STEP, PROPS, GROUPS, SQ, GSQ, RR, UT, OWN, CARDS, GOO, LENGTHS, DEFAULTS, RULE_FLAGS, GO_PAY, COLORS, HARD_STOP, EMOTES, TIM_TERMS, TIM_LOSS,
+    ITEMS, ITEM_IDS, ITEM_MAX, CHAOS, CHAOS_IDS, MINIS, DRAW, MINI_PRIZES, BET_GAMES, SPEED, PICKS, SHORT_H, SHORT_C,
+    miniPrizes, buyPrice, upCost, bailAmt, timNeed, timReward, timTerms, timLoss, otMult, taxOf, bankUps, botDue, duelsFor, cxOn, landValue, stakeVal, isV2,
     init(seats, set, rng) {
       rng = rng || Math.random; set = cleanSet(set);
       const n = Math.max(2, Math.min(6, (seats || []).length));
       const s = { v: VERSION, set, pl: [], own: Array(40).fill(-1), lvl: Array(40).fill(0), mort: Array(40).fill(0), cur: 0, first: 0, ph: "roll", dice: [0, 0], again: 0,
         auc: null, debt: null, trades: [], tid: 1, decks: { rng: shuffle([...Array(CARDS.rng.length).keys()], rng), gc: shuffle([...Array(CARDS.gc.length).keys()], rng) },
-        bagel: null, tim: null, timw: 0, timcd: 0, pot: 0, round: 1, turns: 0, evs: [], evn: 1, win: -1, rej: [] };
+        bagel: null, tim: null, timw: 0, timcd: 0, pot: set.jackpot ? set.jarSeed || 0 : 0, round: 1, turns: 0, evs: [], evn: 1, win: -1, rej: [],
+        dsum: 0, drops: [], duels: [], stk: {}, hw: [], cx: null };
       for (let i = 0; i < n; i++) {
         const x = seats[i] || {};
         s.pl.push({ n: String(x.n || "Player " + (i + 1)).slice(0, 24), tok: Math.max(0, Math.min(CALLERS.length - 1, x.tok | 0)), cash: set.cash, pos: 0, jail: 0, out: 0, goo: [0, 0], dbl: 0,
-          bot: Math.max(0, Math.min(3, x.bot | 0)), frz: 0, lo: -99, st: { rent: 0, big: 0, laps: 0 }, place: 0 });
+          bot: Math.max(0, Math.min(3, x.bot | 0)), frz: 0, lo: -99, st: { rent: 0, big: 0, laps: 0 }, place: 0, it: [] });
       }
       s.cur = s.first = Math.floor(rng() * n);
       if (set.deal) {

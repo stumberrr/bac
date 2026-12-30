@@ -75,7 +75,7 @@ async function facts(env, user) {
   return {
     k: { save: !!sv, tot: sv ? num(sv.all_tot) : 0, leg: sv ? num(sv.leg) : 0, ach: sv ? num(sv.ach) : 0, boss: sv ? num(sv.boss_w) : 0, cards: cards ? num(cards.kinds) : 0, arcade: arc ? num(arc.n) : 0, gift: !!gift,
          play: sv ? num(sv.play) : 0, legcard: !!(cards && num(cards.legend)), foil: !!(cards && num(cards.foil)) },
-    p: { seen: !!(pseen || pp || ps), games: Math.max(num(T.games), ps ? num(ps.games) : 0), wins: num(T.wins), online: num(T.online), owins: num(T.owins), tim: num(T.tim), level: pp ? POLY.PROG.levelOf(pp.xp).level : 1, nach: pp ? num(pp.nach) : 0 },
+    p: { seen: !!(pseen || pp || ps), games: Math.max(num(T.games), ps ? num(ps.games) : 0), wins: num(T.wins), online: num(T.online), owins: num(T.owins), tim: num(T.tim), minis: num(T.minis), bets: num(T.bets), level: pp ? POLY.PROG.levelOf(pp.xp).level : 1, nach: pp ? num(pp.nach) : 0 },
     l: { seen: !!(lseen || ls), lives: ls ? num(ls.lives) : 0, age: ls ? num(ls.best_age) : 0, worth: ls ? num(ls.best_worth) : 0, fol: ls ? num(ls.best_fol) : 0, nach: ls ? num(ls.nach) : 0 },
     m: { seen: !!(mseen || ms || mslot), save: !!(ms || mslot), badges: ms ? num(ms.badges) : 0, dex: ms ? num(ms.dex) : 0, golden: ms ? num(ms.golden) : 0, champ: !!(ms && ms.champ_ms), pct: ms ? num(ms.pct) : 0, pvp: mpvp ? num(mpvp.wins) : 0 },
     b: { total: bp ? num(bp.total) : 0, full: bp ? num(bp.full) : 0, best: bp ? num(bp.best) : 0, streak: bp ? num(bp.streak) : 0, last: bp ? bp.last || "" : "", g },

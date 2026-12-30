@@ -6,6 +6,18 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:13, v:"2.0", date:"Dec 30, 2026", title:"BACopoly 2.0", items:[
+  "🎮 Minigames! Turn them on in the rules (or play 🎉 Party or 🌀 BAC chaos) and every few rounds everyone plays the same quick minigame for a little ₵. There are 15, from Complete the Bridge to Bagel Golf. Practice any of them from 🎮 Minigames in the menu.",
+  "⚔️ Bets, on by default: instead of a trade, put something up against someone else’s and settle it with a coin flip, a high roll, rock paper scissors, a quick draw or a minigame. Bots bet too, and they trade more.",
+  "🌀 BAC chaos, rebuilt: a chaos spinner opens every round with one of 22 events, like Rent Frenzy, Reverse Call, Bagel Rain, Robin Hood and Server Hop.",
+  "🎁 Items: mystery boxes on the board hold 20 different items, from Triple Dice to an Ironman Suit that blocks a rent. Hold three, use one a turn.",
+  "🎲 Lots of new house rules, now in tidy sections: the BAC die, housing shortage, auction everything, overtime, comeback bonus, welcome home, snake eyes, PVPHQ run-ins, taxes by worth, bail and BAC jar amounts, and how terrible Timrek is.",
+  "✨ A makeover: property names on two lines, clearer owners, the 🏺 BAC jar’s amount right on its square, net-worth bars, dice that darken the sides they didn’t land on, and a roomier phone layout.",
+  "🏅 The end of a game shows awards, a net-worth chart and 🔁 Rematch (online too).",
+  "🎨 The Locker: change or buy cosmetics without leaving your game. New dice, rings, titles, piece trails, win effects and board themes, and lots of them unlock with stamps from the other BAC games.",
+  "📮 3 new stamps, 14 new achievements and 28 new cards.",
+  "👀 Switching tabs no longer pauses your game, and when you come back you skip straight to now instead of watching everyone’s moves."
+ ]},
  {n:12, v:"1.11", date:"Dec 28, 2026", title:"New profiles and scrollbars", items:[
   "🌐 Player profiles got a makeover: highlights from every BAC game, their stamps (with how rare each one is) and their place on the stamp leaderboard.",
   "📜 New scrollbars: always visible (phones too), so you can tell when there’s more to scroll, like in the For sale card or the game log.",

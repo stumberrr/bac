@@ -29,10 +29,13 @@ const Cam = (() => {
 /* ---------- 3D dice ---------- */
 const Dice3 = (() => {
   const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-  const face = n => `<div class="f f${n}">${[...Array(9).keys()].map(k => `<i class="${PIPS[n].includes(k) ? "on" : ""}"></i>`).join("")}</div>`;
-  const cube = () => `<div class="cube">${[1, 2, 3, 4, 5, 6].map(face).join("")}</div>`;
+  const SPF = { 4: "📞", 5: "📞", 6: "🚂" };   // the BAC die (speed rule): 1, 2, 3, then 📞 📞 🚂
+  const face = (n, bd) => `<div class="f f${n}">${[...Array(9).keys()].map(k => `<i class="${PIPS[n].includes(k) ? "on" : ""}"></i>`).join("")}${bd && SPF[n] ? `<b class="sp">${SPF[n]}</b>` : ""}</div>`;
+  const cube = bd => `<div class="cube${bd ? " c3" : ""}">${[1, 2, 3, 4, 5, 6].map(n => face(n, bd)).join("")}</div>`;
   const ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };   // [x, y] turns that bring each face to the front
-  const spin = [0, 0];
+  const spin = [0, 0, 0];
+  // which dice show: one (🐌 lag, 🎯 Aim Bot), three (🎲 Triple Dice) or the BAC die as the third
+  function kind(h, d, k) { h.classList.toggle("one", d.length === 1); h.classList.toggle("three", d.length === 3); h.classList.toggle("speed", k === "speed"); }
   const host = () => document.getElementById("dice");
   function set(i, v, turns, ms) {
     const c = host() && host().children[i]; if (!c) return;
@@ -42,19 +45,20 @@ const Dice3 = (() => {
     c.dataset.v = v;
   }
   return {
-    html: () => cube() + cube(),
-    show(d) { const h = host(); if (!h) return; h.classList.remove("shake", "one", "toss", "dbl"); set(0, d[0] || 1, 0, 0); set(1, d[1] || 1, 0, 0); },
+    html: () => cube() + cube() + cube(true),
+    show(d, k) { const h = host(); if (!h) return; d = (d || []).filter(v => v > 0); if (!d.length) d = [1, 1]; h.classList.remove("shake", "one", "toss", "dbl"); kind(h, d, k); d.forEach((v, i) => set(i, v, 0, 0)); h.classList.add("settled"); },
     skin(id) { const h = host(); if (!h) return; [...h.classList].filter(c => c.startsWith("sk-")).forEach(c => h.classList.remove(c)); if (id && id !== "classic") h.classList.add("sk-" + id); },   // the roller's dice skin (🎖️ shop)
     shake(on) { const h = host(); if (h) h.classList.toggle("shake", !!on); },
-    async roll(d, fast) {   // tumble and land on the rolled faces
+    async roll(d, fast, k) {   // tumble and land on the rolled faces (d: one, two or three dice; k = "speed" when the third is the BAC die)
       const h = host(); if (!h) return;
       const ms = typeof fast === "number" ? fast : fast ? 340 : 1150;
-      h.classList.remove("shake", "one"); h.classList.toggle("dbl", d[0] === d[1]);
+      h.classList.remove("shake", "settled"); kind(h, d, k); h.classList.toggle("dbl", d.length >= 2 && d[0] === d[1] && k !== "aim");
       h.classList.remove("toss"); void h.offsetWidth; h.style.setProperty("--tm", ms + "ms"); h.classList.add("toss");
-      set(0, d[0], fast ? 1 : 2 + Math.floor(Math.random() * 2), ms); set(1, d[1], fast ? 1 : 2 + Math.floor(Math.random() * 2), ms * 1.08);
-      await new Promise(r => setTimeout(r, ms * 1.1));
+      d.forEach((v, i) => set(i, v, fast ? 1 : 2 + Math.floor(Math.random() * 2), ms * (1 + 0.08 * i)));
+      await new Promise(r => setTimeout(r, ms * (1.1 + 0.08 * (d.length - 1))));
+      h.classList.add("settled");   // the faces that didn't land go dark, so the result is easy to read
     },
-    async one(v, fast) { const h = host(); if (!h) return; h.classList.add("one"); h.classList.remove("dbl"); set(0, v, fast ? 1 : 2, fast ? 450 : 1000); await new Promise(r => setTimeout(r, fast ? 480 : 1050)); },
+    async one(v, fast) { const h = host(); if (!h) return; h.classList.remove("settled", "three", "speed", "dbl"); h.classList.add("one"); set(0, v, fast ? 1 : 2, fast ? 450 : 1000); await new Promise(r => setTimeout(r, fast ? 480 : 1050)); h.classList.add("settled"); },
   };
 })();
 
@@ -193,3 +197,76 @@ const FX = (() => {
     },
   };
 })();
+
+/* ---------- 2.0: chaos spinner, bet results, items, teleports, trails and win effects ---------- */
+Object.assign(FX, (() => {
+  const layer = () => { let l = document.getElementById("fxl"); if (!l) { l = document.createElement("div"); l.id = "fxl"; document.body.appendChild(l); } return l; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const onBoard = (el, fy) => { const w = document.getElementById("bwrap"); if (!w || document.querySelector("#modal.show")) return el; const r = w.getBoundingClientRect(); if (r.width < 50) return el; el.style.left = (r.left + r.width / 2) + "px"; el.style.top = (r.top + r.height * (fy || 0.42)) + "px"; el.classList.add("onb"); return el; };
+  const tapOrWait = (el, ms) => new Promise(res => { let t = 0; const fin = () => { clearTimeout(t); el.onclick = null; res(); }; el.onclick = fin; t = setTimeout(fin, ms); });
+  const tokCenter = i => { const t = document.getElementById("t" + i); if (!t) return null; const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  // the little things a trail leaves behind (🎨 cosmetics)
+  const TRAIL = { sparkle: ["✨", "⭐"], fire: ["🔥"], snow: ["❄️"], notes: ["🎵", "🎶"], coins: ["🪙"], stars: ["⭐", "🌟"], slime: ["🟢"], bagel: ["🥯"], pixel: ["🟪", "🟦", "🟩"], flutter: ["🦋"], cards: ["🃏"] };
+  // what bursts out for a big moment (buying, finishing a set, winning)
+  const BURST = { confetti: null, bagels: ["🥯"], sharks: ["🦈", "🎉"], glitch: ["📵", "⚡"], gold: ["🪙", "✨"], hearts: ["💜", "🐙"], fireworks: ["🎆", "🎇", "✨"], cardburst: ["🃏", "🎴"], pixels: ["🟨", "🟥", "🟦", "🟩"], stamps: ["📮", "✉️"] };
+  return {
+    // 🌀 a chaos event: the reel spins through the events and lands on this one
+    async chaos(id, extra, short) {
+      const C = POLY.CHAOS, c = C[id] || { n: id, e: "🌀", d: "" }, ids = POLY.CHAOS_IDS;
+      const d = document.createElement("div"); d.className = "chaosfx"; onBoard(d, 0.42);
+      const reel = [...Array(18)].map((_, k) => C[ids[(k * 7 + ids.indexOf(id) + 3) % ids.length]].e).concat([c.e]);
+      d.innerHTML = `<div class="cxt">🌀 CHAOS</div><div class="cxreel"><div class="cxstrip">${reel.map(e => `<span>${e}</span>`).join("")}</div></div><div class="cxcard" hidden><b>${esc(c.n)}</b><p>${esc(c.d)}</p>${extra || ""}<small>tap to close</small></div>`;
+      layer().appendChild(d); Sfx.play("whoosh");
+      const strip = d.querySelector(".cxstrip"), spinMs = reduce() || short ? 500 : 1700;
+      strip.animate([{ transform: "translateY(0)" }, { transform: `translateY(calc(-${reel.length - 1} * var(--cxh)))` }], { duration: spinMs, easing: "cubic-bezier(.12,.7,.15,1)", fill: "forwards" });
+      for (let k = 0; k < 6; k++) setTimeout(() => Sfx.play("rattle"), k * spinMs / 7);
+      await sleep(spinMs + 120); Sfx.play("card");
+      d.querySelector(".cxcard").hidden = false; d.classList.add("landed");
+      await tapOrWait(d, short ? 1400 : 2600); d.classList.add("out"); setTimeout(() => d.remove(), 300);
+    },
+    // ⚔️ a bet is settled: both players, how it was decided, and who takes what
+    async bet(e, st, me) {
+      const P = i => st.pl[i] || { n: "?", tok: 0 }, a = e.p, b = e.to, w = e.w, mine = a === me || b === me;
+      const d = document.createElement("div"); d.className = "betfx"; onBoard(d, 0.42);
+      const face = (i, k) => `<div class="bside ${k}">${av(P(i).tok, "lg")}<b>${esc(P(i).n)}</b></div>`;
+      let mid = "";
+      if (e.g === "coin") mid = `<div class="coin3 ${e.side === 0 ? "h" : "t"}"><i class="ch">${av(P(a).tok, "md")}</i><i class="ct">${av(P(b).tok, "md")}</i></div>`;
+      else if (e.g === "dice" && e.d) mid = `<div class="bvs"><span>🎲 ${e.d[0][0]}+${e.d[0][1]}</span><b>vs</b><span>${e.d[1][0]}+${e.d[1][1]}</span></div>`;
+      else if (e.g === "rps" && e.picks) mid = `<div class="bvs rps"><span class="rh">${["✊", "✋", "✌️"][e.picks[0]]}</span><b>vs</b><span class="rh">${["✊", "✋", "✌️"][e.picks[1]]}</span></div>`;
+      else if (e.picks) mid = `<div class="bvs"><span>${e.picks[0]}</span><b>vs</b><span>${e.picks[1]}</span></div>`;
+      else mid = `<div class="bvs"><b>⚔️</b></div>`;
+      const take = sideText(st, w === a ? e.get : e.give);
+      d.innerHTML = `<div class="btop">⚔️ ${esc((BETN[e.g] || "bet").replace(/^\S+ /, ""))}</div><div class="brow">${face(a, w === a ? "win" : "lose")}${mid}${face(b, w === b ? "win" : "lose")}</div>
+        <div class="bres" hidden>${w === me ? "🏆 <b>You win!</b>" : `🏆 <b>${esc(P(w).n)}</b> wins`}<small>${e.forfeit ? "by forfeit · " : e.late ? "time ran out · " : e.coin ? "a tie, so a coin flip decided it · " : ""}takes ${take}</small></div>`;
+      layer().appendChild(d); Sfx.play(e.g === "coin" ? "flip" : e.g === "dice" ? "dice" : "card");
+      await sleep(e.g === "coin" ? (reduce() ? 300 : 1500) : 900);
+      d.classList.add("done"); d.querySelector(".bres").hidden = false;
+      Sfx.play(w === me ? "win" : mine ? "bad" : "cash");
+      if (w === me) this.confetti(["#ffd84a", "#3ddc97", "#fff"], 50);
+      await tapOrWait(d, mine ? 2600 : 1700); d.classList.add("out"); setTimeout(() => d.remove(), 300);
+    },
+    // a piece jumps straight to another square (🎯 triples, 🔀 swaps, 🛸 the UFO, 🔀 server hop)
+    poof(sq) {
+      const c = document.getElementById("c" + sq); if (!c) return;
+      const p = document.createElement("i"); p.className = "poof"; c.appendChild(p); setTimeout(() => p.remove(), 700);
+    },
+    // a trail: little things left behind as a piece walks (🎨 cosmetics)
+    trail(i, kind) {
+      const set = TRAIL[kind]; if (!set || reduce()) return; const at = tokCenter(i); if (!at) return;
+      const t = document.createElement("i"); t.className = "trl"; t.textContent = set[Math.floor(Math.random() * set.length)];
+      t.style.left = at[0] + (Math.random() - 0.5) * 14 + "px"; t.style.top = at[1] + 8 + "px"; layer().appendChild(t); setTimeout(() => t.remove(), 900);
+    },
+    // a big moment's burst: confetti by default, or the player's 🎨 win effect
+    burst(kind, cols, n, at) {
+      const set = BURST[kind]; if (!set || reduce()) { this.confetti(cols, n, at); return; }
+      if (kind === "glitch") { document.body.classList.add("shakey"); setTimeout(() => document.body.classList.remove("shakey"), 400); }
+      const l = layer(), [x0, y0] = at || [innerWidth / 2, innerHeight * .42];
+      for (let k = 0; k < Math.min(36, Math.round((n || 40) * 0.6)); k++) {
+        const p = document.createElement("i"); p.className = "bst"; p.textContent = set[k % set.length]; p.style.left = x0 + "px"; p.style.top = y0 + "px"; l.appendChild(p);
+        const a = Math.random() * Math.PI * 2, v = 90 + Math.random() * 220, dx = Math.cos(a) * v, dy = Math.sin(a) * v - 140;
+        p.animate([{ transform: "translate(-50%,-50%) scale(.4)", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(1.1) rotate(${Math.random() * 90 - 45}deg)`, opacity: 1, offset: .5 }, { transform: `translate(${dx * 1.15}px,${dy + 300}px) scale(.9)`, opacity: 0 }], { duration: 1500 + Math.random() * 600, easing: "cubic-bezier(.2,.7,.4,1)" }).onfinish = () => p.remove();
+      }
+    },
+  };
+})());

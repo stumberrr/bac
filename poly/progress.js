@@ -8,7 +8,7 @@
 const PolyProg = (() => {
   const G = POLY.PROG;
   let prof = null, tab = "prog";
-  const set = p => { if (p) prof = p; return prof; };
+  const set = p => { if (p) { prof = p; setTimeout(applyBoard, 0); } return prof; };
   const titleName = id => (id && id !== "none" ? (G.cosOf("title", id) || {}).n || "" : "");
   const coins = n => "🪙 " + Math.max(0, Math.round(n || 0)).toLocaleString("en-US");
   // the little level bar (menu, game-over screen)
@@ -38,16 +38,22 @@ const PolyProg = (() => {
         <p class="small muted">The 🏆 Leaderboards have an Achievements tab.</p>`;
     } else {
       h += `<p class="small muted" style="margin:8px 0">You have <b>${coins(prof.coins)}</b>. Other players see your dice when you roll, your ring on the board and your title next to your name in online games.</p>`;
-      h += Object.keys(G.COS).map(slot => `<div class="ghead">${{ dice: "🎲 Dice", ring: "⭕ Ring around your piece", title: "🏷️ Title" }[slot]}</div><div class="shopg">${G.COS[slot].map(c => itemHTML(slot, c)).join("")}</div>`).join("");
+      h += Object.keys(G.COS).map(slot => `<div class="ghead">${SLOTN[slot]}</div><div class="shopg">${G.COS[slot].map(c => itemHTML(slot, c)).join("")}</div>`).join("");
     }
     modal(h, { wide: true, kind: "prog" });
   }
   const unlocked = (slot, c) => G.cosUnlocked({ xp: prof.xp, ach: prof.ach, owned: prof.owned, x: Object.assign({}, prof.x || {}, window.BACStamps ? BACStamps.cross() : {}) }, slot, c.id);
   // what earns a cosmetic that comes from a stamp in another BAC game (see shared/stampdata.js)
   const crossHow = x => { const D = window.BAC_STAMPS, cr = D && D.CROSS[x], s = cr && D.BY_ID[cr.stamp]; return s ? "📮 " + s.d.replace(/\.$/, "") : "📮 A stamp from another BAC game"; };
+  const SLOTN = { dice: "🎲 Dice", ring: "⭕ Ring around your piece", title: "🏷️ Title", trail: "✨ Trail behind your piece", fx: "🎉 Win effect (buying, sets, winning)", board: "🖼️ Board theme (only you see it)" };
+  const TRAILP = { none: "—", sparkle: "✨⭐✨", fire: "🔥🔥🔥", snow: "❄️❄️❄️", notes: "🎵🎶🎵", coins: "🪙🪙🪙", stars: "⭐🌟⭐", slime: "🟢🟢🟢", bagel: "🥯🥯🥯", pixel: "🟪🟦🟩", flutter: "🦋🦋🦋", cards: "🃏🃏🃏" };
+  const FXP = { confetti: "🎊", bagels: "🥯🥯", sharks: "🦈🎉", glitch: "📵⚡", gold: "🪙✨", hearts: "💜🐙", fireworks: "🎆🎇", cardburst: "🃏🎴", pixels: "🟨🟥", stamps: "📮✉️" };
   function preview(slot, id) {
     if (slot === "dice") return `<span class="dprev sk-${id}"><i></i><i></i><i></i><i></i><i></i></span>`;
     if (slot === "ring") return `<span class="rprev r-${id}">${av(0, "md")}</span>`;
+    if (slot === "trail") return `<span class="tprev">${TRAILP[id] || "✨"}</span>`;
+    if (slot === "fx") return `<span class="tprev">${FXP[id] || "🎊"}</span>`;
+    if (slot === "board") return `<span class="bprev bt-${id}"><i></i><i></i><i></i><i></i></span>`;
     return `<span class="ttl">${id === "none" ? "—" : esc(titleName(id))}</span>`;
   }
   function itemHTML(slot, c) {
@@ -62,8 +68,25 @@ const PolyProg = (() => {
     const r = await Net.api("/poly/shop", { op, slot, id });
     if (!r.ok) { toast(esc(r.j.error || "That didn’t work.")); if (b) b.disabled = false; return; }
     prof = r.j.prof; Sfx.play(op === "buy" ? "cash" : "click"); if (op === "buy") toast("🛍️ Yours! You’re wearing it now.");
-    open();
+    applyBoard(); if (window.Game && Game.cosChanged) Game.cosChanged(prof.eq);
+    if (modalOpen("locker")) openLocker(); else open();
   }
+  /* ---------- 🎨 the locker: change (or buy) what you wear without leaving your game ---------- */
+  let lslot = "dice";
+  function openLocker(s) {
+    if (s) lslot = s;
+    if (!Net.token()) { modal(`<h2>🎨 Locker</h2><p>Log in (🌐 Play online) to earn coins and unlock dice, rings, trails, win effects, titles and board themes. Some of them come from stamps in the other BAC games.</p><div class="row end"><button data-x="1">OK</button></div>`, { kind: "locker" }); return; }
+    if (!prof) { modal('<h2>🎨 Locker</h2><p class="muted"><span class="spin"></span> Loading…</p>', { kind: "locker" }); Net.api("/poly/home").then(r => { if (r.ok && r.j.prof) { prof = r.j.prof; if (modalOpen("locker")) openLocker(); } }); return; }
+    const slots = Object.keys(G.COS), list = G.COS[lslot] || [];
+    const have = list.filter(c => unlocked(lslot, c)), rest = list.filter(c => !unlocked(lslot, c));
+    modal(`<h2>🎨 Locker <span class="small muted" style="font-weight:700">${coins(prof.coins)}</span></h2>
+      <nav class="tabs lock">${slots.map(k => `<button data-pg="lslot" data-v="${k}" class="${k === lslot ? "on" : ""}">${{ dice: "🎲 Dice", ring: "⭕ Ring", title: "🏷️ Title", trail: "✨ Trail", fx: "🎉 Win effect", board: "🖼️ Board" }[k] || k}</button>`).join("")}</nav>
+      <p class="small muted" style="margin:8px 0">${lslot === "board" ? "Changes how the board looks on your screen only." : "Everyone in your online games sees it, straight away."}</p>
+      <div class="shopg">${have.concat(rest).map(c => itemHTML(lslot, c)).join("")}</div>
+      <div class="row end" style="margin-top:10px"><button data-pg="open">🎖️ Progress & shop</button><button class="pri" data-x="1">Done</button></div>`, { wide: true, kind: "locker" });
+  }
+  // the board theme you picked (only on your screen)
+  function applyBoard() { const id = prof && prof.eq && prof.eq.board; document.body.dataset.board = id && id !== "night" ? id : ""; }
   /* ---------- after a game: what you earned ---------- */
   function rewardHTML(rw, p) {
     if (!rw) return "";
@@ -105,6 +128,8 @@ const PolyProg = (() => {
     if (k === "open") { Sfx.play("click"); open(); return; }
     if (k === "tab") { tab = b.dataset.v; Sfx.play("click"); open(); return; }
     if (k === "buy" || k === "equip") { shop(k, b.dataset.slot, b.dataset.id, b); return; }
+    if (k === "locker") { Sfx.play("click"); openLocker(); return; }
+    if (k === "lslot") { lslot = b.dataset.v; Sfx.play("click"); openLocker(); return; }
   });
-  return { set, get prof() { return prof; }, eq: () => (prof ? prof.eq : {}), titleName, bar, menuCard, open, soloStart, soloEnd, onlineEnd };
+  return { set, get prof() { return prof; }, eq: () => (prof ? prof.eq : {}), titleName, bar, menuCard, open, soloStart, soloEnd, onlineEnd, locker: openLocker, applyBoard, preview };
 })();

@@ -4847,6 +4847,10 @@
   };
   M.questMenu = async function () {
     const goal = M.storyGoal(), story = { name: "Story: " + goal[0], hint: goal[1], story: true, done: () => false };
+    /* long names would run into NOW/DONE: drop "Story: " first, then trim with "..." */
+    const fit = (s, w) => { if (M.textW(s) <= w) return s; while (s.length > 1 && M.textW(s + "...") > w) s = s.slice(0, -1); return s.trimEnd() + "..."; };
+    const nameRoom = q => 226 - M.textW(q.story ? "NOW" : q.done() ? "DONE" : "...") - 4 - 22;
+    if (M.textW(story.name) > nameRoom(story)) story.name = goal[0];
     const list = [story].concat(M.QUESTS.filter(q => q.start() || q.done())), total = M.QUESTS.length, doneN = M.QUESTS.filter(q => q.done()).length;
     await M.push({
       i: 0, top: 0,
@@ -4863,7 +4867,7 @@
         for (let k = 0; k < 6; k++) {
           const q = list[this.top + k]; if (!q) break;
           const y = 24 + k * 11, d = q.done();
-          M.text(q.name, 22, y, q.story ? "#3a5ab0" : d ? "#68a068" : M.TEXT); M.rtext(q.story ? "NOW" : d ? "DONE" : "...", 226, y, q.story ? "#3a5ab0" : d ? "#68a068" : "#a0a8b0");
+          M.text(fit(q.name, nameRoom(q)), 22, y, q.story ? "#3a5ab0" : d ? "#68a068" : M.TEXT); M.rtext(q.story ? "NOW" : d ? "DONE" : "...", 226, y, q.story ? "#3a5ab0" : d ? "#68a068" : "#a0a8b0");
           if (this.top + k === this.i) M.cursor(13, y);
         }
         if (list.length - 1 < total) M.text((total - list.length + 1) + " more side quests to find", 22, 90, "#a0a8b0");

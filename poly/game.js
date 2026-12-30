@@ -10,6 +10,7 @@ const Game = (() => {
   let mode = "", st = null, me = 0, G = null, lastN = 0, q = [], busy = false, pos = [], over = false, tab = "log", hl = -1, acting = false;
   let stage = -1, lastMsg = "", seenOffer = {}, chimed = "", botT = 0, pollOn = false, pollCtl = null, chatT = 0, gotAt = 0, logs = [], shownCash = [], doneShown = false, soloCfg = null, statsSaved = false;
   let pendingGo = null, spotKey = "", walking = null, setHint = {}, buyOpen = false, raiseKey = "";
+  let tele = {}, miniKey = "", miniBusy = false, duelBusy = {}, pick = null, catchUp = false;   // 2.0: pieces that jump instead of walking, the minigame/bet you're playing, a square or player you're picking, skipping animations after a break
   let watching = false, openShown = 0, soloSid = 0, rewarded = true;   // soloSid: the server's number for this solo game, so it can earn XP once (0 = logged out when it started)   // online: watching a public game (no seat), and the last "a seat just opened" offer shown
   const PACE = { relaxed: 1.35, normal: 1, quick: 0.55 };
   const paceF = () => PACE[PSet.pace] || 1;
@@ -58,8 +59,8 @@ const Game = (() => {
   }
   async function run() {
     busy = true; renderCenter();
-    while (q.length) { const e = q.shift(); try { await anim(e, q.length > 24); } catch (err) { console.error(err); } }
-    busy = false; pos = st.pl.map(p => p.pos);
+    while (q.length) { const e = q.shift(); try { await anim(e, q.length > 24 || document.hidden || (catchUp && q.length > 0)); } catch (err) { console.error(err); } }
+    busy = false; catchUp = false; pos = st.pl.map(p => p.pos);
     if (pendingGo) pendingGo = null;
     render(); afterAnim();
   }
@@ -80,6 +81,7 @@ const Game = (() => {
     else if (e.p === me) FX.chip(`👋 Passed <b>Welcome In!</b> <span class="ok-t">+${money(e.amt)}</span>`, 1800);
   }
   function stepTo(p, sq, cam) {
+    const tr = cosOf(p).trail; if (tr && tr !== "none") setTimeout(() => FX.trail(p, tr), 60);
     pos[p] = sq; Board.tokens(st, pos, p); Board.hop(p); Sfx.play("step");
     if (cam) Cam.focus(sq, Cam.zoom(), 280);
     if (sq === 0 && pendingGo && pendingGo.p === p) showGo(pendingGo);
@@ -112,6 +114,7 @@ const Game = (() => {
   }
   async function moveTok(e) {
     const p = e.p, from = e.from, to = e.to, n = e.d !== undefined ? e.d : ((to - from + 40) % 40 || 40), mine = p === me && !gaveUp(), bot = isBot(p), cam = mine && PSet.cam && !e.ff;
+    if (e.tele || tele[p]) { delete tele[p]; FX.poof(from); pos[p] = to; Board.tokens(st, pos, p); FX.poof(to); Sfx.play("whoosh"); hl = to; Board.draw(st, hl); if (pendingGo && pendingGo.p === p) showGo(pendingGo); await wait(420, e); return; }
     pos[p] = from;
     if (cam) { Cam.focus(from, Cam.zoom(), 520); await sleep(380); }
     if (n < 0) { for (let k = 0; k < -n; k++) { pos[p] = (pos[p] + 39) % 40; Board.tokens(st, pos, p); Board.hop(p); Sfx.play("step"); if (cam) Cam.focus(pos[p], Cam.zoom(), 260); await wait(260, e); } }
@@ -153,13 +156,20 @@ const Game = (() => {
   async function anim(e, ff) {
     const t = evText(e, st);
     if (t) { addLog(e, t); if (e.k !== "round") setMsg(t); }
-    if (ff) { if (e.k === "move" || e.k === "jail") pos[e.p] = e.k === "jail" ? 10 : e.to; if (e.k === "win") { over = true; await gameOver(); } return; }
+    if (ff) {
+      if (e.k === "move" || e.k === "jail") pos[e.p] = e.k === "jail" ? 10 : e.to;
+      if (e.k === "tswap") { pos[e.p] = e.b; pos[e.o] = e.a; } if (e.k === "ufo") pos[e.p] = e.to; if (e.k === "hop") e.moves.forEach(m => { pos[m[0]] = m[2]; });
+      if (e.k === "betres") delete duelBusy[e.id]; if (e.k === "dtie") delete duelBusy[e.id];
+      if (e.k === "win") { over = true; await gameOver(); } return;
+    }
     const mine = e.p === me && !gaveUp(), nm = i => esc(st.pl[i] ? st.pl[i].n : "?");
     switch (e.k) {
       case "roll": case "roll2": {
         Dice3.skin(cosOf(e.p).dice);
-        await Dice3.roll(e.d, isBot(e.p) ? (PSet.pace === "quick" ? 260 : 340) : e.k === "roll2"); Sfx.play("dice");
-        if (e.k === "roll" && e.d[0] === e.d[1] && !(q[0] && (q[0].k === "free" || q[0].k === "speed"))) { Vox.play("runback"); if (mine) FX.pop("🎲🎲 <b>DOUBLES!</b><small>you go again after this</small>", "dbl", 1000); }
+        await Dice3.roll(e.d, isBot(e.p) ? (PSet.pace === "quick" ? 260 : 340) : e.k === "roll2", e.x); Sfx.play("dice");
+        if (e.k === "roll" && e.d.length >= 2 && e.d[0] === e.d[1] && e.x !== "aim" && !(q[0] && (q[0].k === "free" || q[0].k === "speed" || q[0].k === "triples"))) { Vox.play("runback"); if (mine) FX.pop("🎲🎲 <b>DOUBLES!</b><small>you go again after this</small>", "dbl", 1000); }
+        if (e.x === "speed" && mine && (e.d[2] === 4 || e.d[2] === 5)) FX.pop("📞 <b>Mortimer!</b><small>after this move he calls you on to the next property nobody owns</small>", "dbl", 1500);
+        if (e.plus) Board.floatText(pos[e.p], "+" + e.plus + " 🍔", true);
         await wait(260, e); break;
       }
       case "move": await moveTok(e); break;
@@ -168,7 +178,7 @@ const Game = (() => {
       case "buy": case "won": {
         Board.flash(e.sq, PCOL(e.p)); Board.draw(st, hl); Sfx.play("buy"); renderPlayers();
         const q2 = SQ[e.sq], art = q2.t === "rr" ? thumb(q2, "sm") : pic(q2, "sm");
-        if (mine) { FX.pop(`${q2.t === "rr" ? thumb(q2, "lg") : pic(q2, "lg")}<b>${esc(q2.n)}</b><small>is yours${e.k === "won" ? " (auction)" : ""} for ${money(e.amt)}</small>`, "own", 1500); FX.confetti([PCOL(me), "#ffd84a", "#fff"], 26, centerOfSq(e.sq)); await wait(900, e); }
+        if (mine) { FX.pop(`${q2.t === "rr" ? thumb(q2, "lg") : pic(q2, "lg")}<b>${esc(q2.n)}</b><small>is yours${e.k === "won" ? " (auction)" : ""} for ${money(e.amt)}${e.cp ? " 🏷️ coupon" : ""}</small>`, "own", 1500); FX.burst(cosOf(me).fx, [PCOL(me), "#ffd84a", "#fff"], 26, centerOfSq(e.sq)); await wait(900, e); }
         else FX.chip(`${av(st.pl[e.p].tok, "sm")} <b>${nm(e.p)}</b> bought ${art} <b>${esc(short(q2.n))}</b> · ${money(e.amt)}`, 2400);
         await wait(500, e); break;
       }
@@ -200,6 +210,7 @@ const Game = (() => {
         await cardWait(e); break;
       }
       case "jail": {
+        delete tele[e.p];
         const el = $("t" + e.p); if (el) el.classList.add("jump"); pos[e.p] = 10; Board.tokens(st, pos, e.p); Sfx.play("jail"); FX.bars(10);
         if (mine) FX.glitch("📵 CALL DROPPED"); if (!Clips.play("jail")) Vox.play("sadnews");
         await wait(mine ? 1400 : 900, e); if (el) el.classList.remove("jump"); break;
@@ -209,7 +220,7 @@ const Game = (() => {
       case "set": {
         const g = GROUPS[e.g]; POLY.GSQ[e.g].forEach(x => Board.flash(x, g.col));
         if (mine) {
-          setHint[st.turns] = 1; Music.bonus("cheer", 16); FX.confetti([g.col, "#ffffff", "#ffd84a"], 70);
+          setHint[st.turns] = 1; Music.bonus("cheer", 16); FX.burst(cosOf(me).fx, [g.col, "#ffffff", "#ffd84a"], 70);
           await FX.pop(`✨ <b>${esc(g.title)}</b><small>The whole ${esc(g.name.toLowerCase())} set is yours! Rent doubles, and you can upgrade it now: tap 🏗️ Upgrade.</small>`, "set", 2600);
         } else FX.chip(`✨ ${nm(e.p)} completed <b>${esc(g.title)}</b>`, 2600);
         if (!Clips.play("set")) Vox.play("hooray"); await wait(500, e); break;
@@ -243,7 +254,7 @@ const Game = (() => {
       case "allget": st.pl.forEach((p, i) => { if (!p.out) Board.floatText(pos[i], "+" + money(e.amt), true); }); Sfx.play("cash"); renderPlayers(); await wait(700, e); break;
       case "lap1": case "norent": await wait(450, e); break;
       case "owe": Sfx.play("bad"); await wait(350, e); break;
-      case "offer": if (e.to === me) { Sfx.play("turn"); FX.chip(`🤝 ${nm(e.p)} sent you a trade offer`, 2600); } await wait(200, e); break;
+      case "offer": if (e.to === me) { Sfx.play("turn"); FX.chip(e.bet ? `⚔️ ${nm(e.p)} challenged you to a bet!` : `🤝 ${nm(e.p)} sent you a trade offer`, 2600); } await wait(200, e); break;
       case "trade": Vox.play("guarantee"); Board.draw(st, hl); renderPlayers(); if (tab === "trades") renderPane();
         if (e.p === me || e.to === me) await FX.trade(true, e.p, e.to, st); else { Sfx.play("cash"); FX.chip(`🤝 ${nm(e.p)} and ${nm(e.to)} made a trade`, 2400); }
         await wait(300, e); break;
@@ -253,8 +264,45 @@ const Game = (() => {
       case "dealt": Board.draw(st, hl); renderPlayers(); await wait(250, e); break;
       case "turn": hl = -1; renderTurnBits(e.p); if (mine && !over) { Sfx.play("turn"); FX.pop("🎲 <b>Your turn</b>", "turn", 750); } await wait(260, e); break;
       case "round": await applyStage(true); await wait(150, e); break;
-      case "win": over = true; Sfx.play("win"); Board.draw(st, -1); renderPlayers(); FX.confetti(["#ffd84a", "#3ddc97", "#8ab4ff", "#ff6fc2", "#fff"], 120); await wait(900, e); await gameOver(); break;
+      case "win": over = true; Sfx.play("win"); Board.draw(st, -1); renderPlayers(); FX.burst(e.p >= 0 ? cosOf(e.p).fx : "", ["#ffd84a", "#3ddc97", "#8ab4ff", "#ff6fc2", "#fff"], 120); await wait(900, e); await gameOver(); break;
       case "left": Vox.play("seeyou"); await wait(200, e); break;
+      // 2.0
+      case "snake": Board.floatText(pos[e.p], "+" + money(e.amt), true); Sfx.play("win"); if (mine) { FX.pop("🐍 <b>SNAKE EYES!</b><small>+" + money(e.amt) + "</small>", "dbl", 1300); FX.confetti(["#3ddc97", "#ffd84a", "#fff"], 40); } renderPlayers(); await wait(500, e); break;
+      case "triples": Sfx.play("win"); FX.pop("🎯 <b>TRIPLES!</b><small>" + (mine ? "tap any square to go there" : nm(e.p) + " can go anywhere") + "</small>", "dbl", 1400); await wait(900, e); break;
+      case "buspick": Sfx.play("whoosh"); await wait(200, e); break;
+      case "warp": tele[e.p] = 1; await wait(150, e); break;
+      case "callmv": Vox.play("welcome"); FX.chip(`📞 Mortimer calls ${nm(e.p)} on to <b>${esc(short(SQ[e.to].n))}</b>`, 2200); await wait(500, e); break;
+      case "callnone": await wait(300, e); break;
+      case "again": if (mine) FX.pop("🔁 <b>Roll again!</b>", "dbl", 900); await wait(300, e); break;
+      case "home": Board.floatText(pos[e.p], "+" + money(e.amt) + " 🏠", true); Sfx.play("cash"); renderPlayers(); await wait(450, e); break;
+      case "runin": {
+        [e.p, e.o].forEach(i => { const t = $("t" + i); if (t) { t.classList.remove("jump"); void t.offsetWidth; t.classList.add("jump"); setTimeout(() => t.classList.remove("jump"), 600); } });
+        Sfx.play("dice"); if (e.w >= 0 && e.amt) { const l2 = e.w === e.p ? e.o : e.p; Board.floatText(pos[l2], "−" + money(e.amt), false); setTimeout(() => Board.floatText(pos[e.w], "+" + money(e.amt), true), 250); FX.coins(l2, e.w, 4); }
+        FX.chip(`⚔️ Run-in! ${nm(e.p)} 🎲${e.d[0]} vs ${nm(e.o)} 🎲${e.d[1]}${e.w < 0 ? ": a tie" : ""}`, 2400); renderPlayers(); await wait(800, e); break;
+      }
+      case "ironblock": case "ironround": Sfx.play("build"); Board.flash(e.sq, "#ffd84a88"); if (mine || e.p === me) await FX.pop("🦸 <b>" + (e.k === "ironround" ? "IRONMAN ROUND" : "IRONMAN SUIT") + "</b><small>" + money(e.amt) + " rent blocked</small>", "own", 1300); else FX.chip(`🦸 ${nm(e.p)} dodged ${money(e.amt)} rent`, 2200); await wait(300, e); break;
+      case "itemget": { const I = ITEMS2(e.it); Sfx.play("bagel"); renderPlayers(); if (mine) await FX.pop(`<span class="itbig">${I.e}</span><b>${esc(I.n)}</b><small>${esc(I.d)}</small>`, "own item", 1900); else FX.chip(`${I.e} ${nm(e.p)} got ${I.a} <b>${esc(I.n)}</b>`, 2200); await wait(200, e); break; }
+      case "itemfull": Board.floatText(pos[e.p], "+" + money(e.amt), true); Sfx.play("cash"); renderPlayers(); await wait(400, e); break;
+      case "item": { const I = ITEMS2(e.it); Sfx.play("card"); renderPlayers(); banner(`${I.e} ${nm(e.p)} used <b>${esc(I.n)}</b>${POLY.ITEMS[e.it] && POLY.ITEMS[e.it].t === "pl" && st.pl[e.t] ? " on " + nm(e.t) : ""}`, 2000); await wait(650, e); break; }
+      case "mirror": Sfx.play("flip"); FX.pop("🪞 <b>BOUNCED BACK!</b><small>takes ones to knows ones</small>", "dbl", 1300); await wait(500, e); break;
+      case "tswap": FX.poof(pos[e.p]); FX.poof(pos[e.o]); pos[e.p] = e.b; pos[e.o] = e.a; Board.tokens(st, pos, e.p); Sfx.play("whoosh"); await wait(600, e); break;
+      case "ufo": FX.poof(e.from); pos[e.p] = e.to; Board.tokens(st, pos, e.p); FX.poof(e.to); Sfx.play("whoosh"); await wait(700, e); break;
+      case "magnet": e.sqs.forEach(sq => FX.poof(sq)); Sfx.play("bagel"); await wait(400, e); break;
+      case "dropup": Board.draw(st, hl); Sfx.play(e.b === "box" ? "card" : "bagel"); e.sqs.forEach(sq => Board.flash(sq, e.b === "box" ? "#b07cff88" : "#ffd84a88")); await wait(450, e); break;
+      case "dropgone": Board.draw(st, hl); await wait(100, e); break;
+      case "chaos": { const extra = e.c === "ironman" && st.pl[e.p] ? `<div class="cxwho">${av(st.pl[e.p].tok, "md")} <b>${nm(e.p)}</b> is Ironman!</div>` : ""; renderCenter(); await FX.chaos(e.c, extra, PSet.pace === "quick"); renderCenter(); await wait(200, e); break; }
+      case "hop": e.moves.forEach(m => { FX.poof(m[1]); pos[m[0]] = m[2]; }); Board.tokens(st, pos, -1); e.moves.forEach(m => FX.poof(m[2])); Sfx.play("whoosh"); await wait(800, e); break;
+      case "pswap": Board.draw(st, hl); Board.flash(e.a[1], PCOL(e.b[0])); Board.flash(e.b[1], PCOL(e.a[0])); Sfx.play("whoosh"); renderPlayers(); await wait(900, e); break;
+      case "jarup": Board.draw(st, hl); Board.flash(20, "#ffd84a88"); Sfx.play("cash"); await wait(500, e); break;
+      case "chaosnone": await wait(200, e); break;
+      case "ot": Sfx.play("bad"); banner(`⏰ <b>OVERTIME</b> · all rent ×${e.m}`, 2600); Board.draw(st, hl); await wait(900, e); break;
+      case "minigo": { const m = POLY.MINIS[e.g] || {}; Sfx.play("whoosh"); Music.bonus("cheer", 6); await FX.pop(`<span class="itbig">${m.e || "🎮"}</span><b>MINIGAME!</b><small>${esc(m.n || "")}</small>`, "own item", 1500); break; }
+      case "mpick": miniWaitUpdate(); await wait(60, e); break;
+      case "minires": await miniResults(e); renderPlayers(); break;
+      case "duel": if (e.p === me || e.to === me) Sfx.play("turn"); await wait(200, e); break;
+      case "dpick": await wait(60, e); break;
+      case "dtie": { const d = (st.duels || []).find(x => x.id === e.id); if (d && (d.from === me || d.to === me)) { delete duelBusy[e.id]; FX.pop(`✊ <b>TIE!</b><small>both picked ${RPS[e.picks[0]]}. Pick again!</small>`, "dbl", 1300); } await wait(300, e); break; }
+      case "betres": { delete duelBusy[e.id]; Board.draw(st, hl); renderPlayers(); await FX.bet(e, st, me); if (tab === "trades") renderPane(); break; }
       default: await wait(60, e);
     }
   }
@@ -264,16 +312,20 @@ const Game = (() => {
   function render() { if (!$("pls")) return; renderPlayers(); Board.draw(st, hl); Board.tokens(st, pos, st.cur); applyRings(); renderCenter(); renderTabs(); renderPane(); }
   function renderTurnBits(p) {
     const cur = st.pl[p === undefined ? st.cur : p];
-    $("crd").textContent = over ? "Game over" : "Round " + Math.min(st.round, st.set.rounds || 999) + (st.set.rounds ? " of " + st.set.rounds : "");
+    const cx = st.cx && st.cx.r === st.round && POLY.CHAOS[st.cx.k], otm = POLY.otMult(st);
+    $("crd").innerHTML = over ? "Game over" : "Round " + Math.min(st.round, st.set.rounds || 999) + (st.set.rounds ? " of " + st.set.rounds : "")
+      + (cx ? ` <span class="cxb" title="${esc(cx.d)}">${cx.e} ${esc(cx.n)}</span>` : "") + (otm > 1 ? ` <span class="otb" title="Overtime: rent is multiplied">⏰ rent ×${otm}</span>` : "");
     $("cwho").innerHTML = over ? "" : `${av(cur.tok, "sm")} ${(p === undefined ? st.cur : p) === me ? "<b>Your turn</b>" : pname(st, p === undefined ? st.cur : p) + "’s turn"}`;
   }
   function renderPlayers() {
     const host = $("pls"); if (!host) return;
+    const topW = Math.max(1, ...st.pl.map((p, i) => (p.out ? 0 : POLY.worth(st, i))));   // the net-worth bars are relative to whoever is worth the most
     host.innerHTML = st.pl.map((p, i) => {
-      const seat = G && G.seats[i], icons = [p.jail ? "⛓️" : "", p.frz ? (p.frz === 2 ? "💤" : "❄️") : "", p.goo[0] + p.goo[1] ? "🎟️".repeat(p.goo[0] + p.goo[1]) : "", p.bot ? "🤖" : "", seat && seat.auto ? "💤" : "", p.out ? "💀" : "", st.win === i ? "🏆" : ""].join("");
+      const seat = G && G.seats[i], icons = [p.jail ? "⛓️" : "", p.frz ? (p.frz === 2 ? "💤" : "❄️") : "", p.lag ? "🐌" : "", st.cx && st.cx.k === "ironman" && st.cx.r === st.round && st.cx.p === i ? "🦸" : "", p.goo[0] + p.goo[1] ? "🎟️".repeat(p.goo[0] + p.goo[1]) : "", p.bot ? "🤖" : "", seat && seat.auto ? "💤" : "", p.out ? "💀" : "", st.win === i ? "🏆" : ""].join("")
+        + ((p.it || []).length ? `<span class="pits">${p.it.map(k => `<i title="${esc(ITEMS2(k).n)}">${ITEMS2(k).e}</i>`).join("")}</span>` : "");
       const props = POLY.OWN.filter(x => st.own[x] === i), up = p.cash > (shownCash[i] ?? p.cash) ? " up" : p.cash < (shownCash[i] ?? p.cash) ? " dn" : "", free = watching && takeable().includes(i), cs = cosOf(i), ttl = PolyProg.titleName(cs.title);
       const sets = GROUPS.map((g, gi) => POLY.groupFull(st.own, gi, i) ? `<i class="setdot" style="--gc:${g.col}" title="${esc(g.title)}"></i>` : "").join("");
-      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}${cs.ring && cs.ring !== "none" ? " r-" + cs.ring : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}${ttl ? ` <span class="ttl sm">${esc(ttl)}</span>` : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}${seat && seat.joined ? " · took over" : ""}${free ? ' · <b class="ok-t">🪑 take this seat</b>' : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span></div>`;
+      return `<div class="pl${i === st.cur && !over ? " cur" : ""}${p.out ? " out" : ""}${cs.ring && cs.ring !== "none" ? " r-" + cs.ring : ""}" data-pl="${i}" style="--tc:${PCOL(i)}">${av(p.tok, "md")}<div class="nm">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}${ttl ? ` <span class="ttl sm">${esc(ttl)}</span>` : ""}<small>${props.length} propert${props.length === 1 ? "y" : "ies"}${sets ? " · " + sets : ""} · worth ${money(POLY.worth(st, i))}${p.bot && !(seat && seat.id) ? " · " + BOTLV[p.bot] : ""}${seat && seat.left ? " · left" : ""}${seat && seat.joined ? " · took over" : ""}${free ? ' · <b class="ok-t">🪑 take this seat</b>' : ""}</small></div><span class="st">${icons}</span><span class="cash${up}">${money(p.cash)}</span>${p.out ? "" : `<i class="wbar" style="--w:${Math.max(4, Math.round(POLY.worth(st, i) / topW * 100))}%"></i>`}</div>`;
     }).join("");
     shownCash = st.pl.map(p => p.cash);
   }
@@ -283,9 +335,17 @@ const Game = (() => {
     const l = L(), free = !busy && !acting && !over && st.pl[me] && !st.pl[me].out && !gaveUp();
     let a = "";
     if (free) {
-      if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? '<button data-g="bail">💵 Pay ₵50</button>' : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>hold to shake, let go to throw</small></button>`;
-      if (l.decline) { const sq = st.pl[me].pos, raise = l.buyRaise && (l.mort.length || l.sell.length); a += `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(SQ[sq].price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>${raise ? `<button data-g="spot" data-sq="${sq}">🏦 Raise ${money(SQ[sq].price - st.pl[me].cash)}</button>` : `<button class="sm" data-g="spot" data-sq="${sq}">🔍 Look</button>`}`; }
-      if (l.tim) a += `<button class="bad big" data-g="fight">⚔️ Fight (roll ${l.timNeed}+)</button><button data-g="terms">📜 Agree to his terms (₵50)</button>`;
+      if (pick) a += `<button class="sm" data-g="pickcancel">✕ Cancel</button>`;
+      else {
+      if (l.roll && l.items.length) a += `<div class="itbar">${l.items.map(k => { const I = ITEMS2(k); return `<button class="itb" data-g="item" data-k="${k}" title="${esc(I.d)}"><span>${I.e}</span>${esc(I.n)}</button>`; }).join("")}</div>`;
+      if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? `<button data-g="bail">💵 Pay ${money(l.bailAmt)}</button>` : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>hold to shake, let go to throw</small></button>`;
+      if (l.bus && st.bus) { const b = st.bus, n = v => (v === 2 ? b.d[0] + b.d[1] : b.d[v]) + (b.plus || 0), dir = b.rev ? "back " : ""; a += `<button class="pri" data-g="bus" data-v="0">🚂 ${dir}${n(0)}</button><button class="pri" data-g="bus" data-v="1">🚂 ${dir}${n(1)}</button><button class="pri big" data-g="bus" data-v="2">🚂 ${dir}${n(2)} (both)</button>`; }
+      if (l.warp) a += '<span class="small warn-t">🎯 Tap any square on the board</span>';
+      if (l.mini && !Mini.isOpen()) a += '<button class="pri big" data-g="miniplay">🎮 Play the minigame</button>';
+      if (l.duels.length) a += `<button class="pri" data-g="duelplay">⚔️ Play your bet${l.duels.length > 1 ? "s" : ""}</button>`;
+      }
+      if (l.decline && !pick) { const sq = st.pl[me].pos, raise = l.buyRaise && (l.mort.length || l.sell.length); a += `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(l.price)}</button><button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>${raise ? `<button data-g="spot" data-sq="${sq}">🏦 Raise ${money(l.price - st.pl[me].cash)}</button>` : `<button class="sm" data-g="spot" data-sq="${sq}">🔍 Look</button>`}`; }
+      if (l.tim) a += `<button class="bad big" data-g="fight">⚔️ Fight (roll ${l.timNeed}+)</button><button data-g="terms">📜 Agree to his terms (${money(l.timTerms)})</button>`;
       if (l.bid) a += `<button class="pri big" data-g="bidopen">🔨 ${st.auc && st.auc.open ? "Your bid" : "Place your bid"}</button>`;
       if (l.owe) a += l.bankrupt ? '<button class="bad big" data-g="bankruptask">Go bankrupt</button>'
         : (l.pay ? `<button class="ok big" data-g="pay">Pay ${money(st.debt.amt)}</button><button class="sm" data-g="raiseopen">💸 Sell more</button>` : `<button class="pri big" data-g="raiseopen">💸 Raise ${money(st.debt.amt - st.pl[me].cash)}</button>${PSet.pace === "quick" ? '<button data-g="autoraise">🏦 Raise it for me</button>' : ""}`)
@@ -296,7 +356,11 @@ const Game = (() => {
     }
     let msg = lastMsg;
     if (free && l.decline) { const sq = st.pl[me].pos, s2 = SQ[sq]; msg = `<b>${esc(s2.n)}</b> is for sale. ${s2.t === "p" ? "Rent " + money(s2.rent[0]) + ", " + money(s2.rent[0] * 2) + " with the whole set." : s2.t === "rr" ? "BAC videos pay more the more you own." : "Rent is 4× the dice, 10× with both SMPs."}${l.buy ? "" : ' <span class="bad-t">You can’t afford it.</span>'}`; }
-    else if (free && l.tim) { const sq = st.tim.sq, o = st.own[sq]; msg = `<img class="timmsg" src="img/timrek.png" alt=""><b>Timrek the Terrible</b> has the host chair at <b>${esc(SQ[sq].n)}</b>. Roll ${l.timNeed} or more on one die to beat him: <span class="ok-t">+${money(l.timAmt)}</span>. Lose and you pay ${money(POLY.TIM_LOSS)}.${o >= 0 && o !== me ? " (While he sits there, " + esc(st.pl[o].n) + " earns nothing from it…)" : ""}`; }
+    else if (free && l.tim) { const sq = st.tim.sq, o = st.own[sq]; msg = `<img class="timmsg" src="img/timrek.png" alt=""><b>Timrek the Terrible</b> has the host chair at <b>${esc(SQ[sq].n)}</b>. Roll ${l.timNeed} or more on one die to beat him: <span class="ok-t">+${money(l.timAmt)}</span>. Lose and you pay ${money(l.timLoss)}.${o >= 0 && o !== me ? " (While he sits there, " + esc(st.pl[o].n) + " earns nothing from it…)" : ""}`; }
+    else if (free && pick) msg = pick.msg;
+    else if (free && l.bus && st.bus) msg = `🚂 <b>Harpy Express!</b> Ride one die or both${st.bus.rev ? " (backwards: it’s a Reverse Call round)" : ""}. Tap a square to see what’s there.`;
+    else if (free && l.warp) msg = `🎯 <b>Triples!</b> Pick any square on the board to jump there. (Passing Welcome In! still pays.)`;
+    else if (st.ph === "mini" && st.mini && !over) { const m = POLY.MINIS[st.mini.g] || {}, left = POLY.needs(st).filter(i => i !== me); msg = `🎮 <b>Minigame: ${esc(m.n || "")}</b>${l.mini ? " · your turn to play!" : left.length ? `<br><span class="muted"><span class="spin"></span> Waiting for ${left.map(i => esc(st.pl[i].n)).join(", ")}</span>` : ""}`; }
     else if (free && l.owe) msg = `You owe <b>${money(st.debt.amt)}</b>${st.debt.to >= 0 ? " to " + pname(st, st.debt.to) : ""} and have ${money(st.pl[me].cash)}. ${l.bankrupt ? '<span class="bad-t">Even selling everything won’t cover it.</span>' : l.pay ? '<span class="ok-t">You have enough now.</span>' : "Pick what to sell or mortgage to raise the rest."}`;
     else if (gaveUp() && !over) msg = `${lastMsg}<br><span class="muted">🤖 A bot is playing your seat now.</span>`;
     else if (free && l.end && l.build.length) msg = `${lastMsg}<br><span class="warn-t">🏗️ You can upgrade ${l.build.length === 1 ? esc(short(SQ[l.build[0]].n)) : l.build.length + " properties"} before you end your turn.</span>`;
@@ -304,7 +368,7 @@ const Game = (() => {
       const need = POLY.needs(st).filter(i => i !== me);
       if (need.length && st.ph === "bid" && st.auc && st.auc.open) msg = `🔨 <b>${esc(SQ[st.auc.sq].n)}</b> is up for auction. ${st.auc.lead >= 0 ? "Highest bid " + money(st.auc.hi) + " (" + pname(st, st.auc.lead) + ")." : "No bids yet."}<br><span class="muted"><span class="spin"></span> ${esc(st.pl[need[0]].n)} is deciding…</span>`;
       else if (need.length && st.ph === "bid") msg = `${lastMsg}<br><span class="muted"><span class="spin"></span> Sealed bids: waiting for ${need.map(i => esc(st.pl[i].n)).join(", ")}</span>`;
-      else if (need.length) msg = `${lastMsg}<br><span class="muted"><span class="spin"></span> ${esc(st.pl[need[0]].n)} is ${st.ph === "owe" ? "raising money" : st.ph === "buy" ? "deciding" : st.ph === "tim" ? "facing Timrek" : "playing"}…</span>`;
+      else if (need.length) msg = `${lastMsg}<br><span class="muted"><span class="spin"></span> ${esc(st.pl[need[0]].n)} is ${st.ph === "owe" ? "raising money" : st.ph === "buy" ? "deciding" : st.ph === "tim" ? "facing Timrek" : st.ph === "bus" ? "picking a die" : st.ph === "warp" ? "picking a square" : "playing"}…</span>`;
     }
     $("cmsg").innerHTML = msg;
     const pk = $("timpeek"); if (pk) pk.hidden = !st.tim || over || st.ph === "tim";   // Timrek watches from the corner while he holds a chair (during a fight he's in the message instead)
@@ -313,7 +377,8 @@ const Game = (() => {
     if (gaveUp() && !over && !acting) a = '<div class="small muted" style="width:100%;text-align:center">🤖 A bot is playing your seat now.</div><button class="pri" data-g="skipend">⏩ Skip to the end</button><button class="sm" data-g="menu">🏠 Menu</button>';
     const html = a || (acting ? '<span class="spin"></span>' : "");
     if ($("cacts").innerHTML !== html) $("cacts").innerHTML = html;
-    Board.mark(free && l.manage ? l.build : [], "canbuild");
+    Board.mark(free && l.manage && !pick ? l.build : [], "canbuild");
+    Board.mark(free && (l.warp || (pick && pick.sqs)) ? (pick && pick.sqs ? pick.sqs : SQ.map((x, i) => i).filter(i => i !== st.pl[me].pos)) : [], "pick");
     tickTimer();
   }
   function tickTimer() {
@@ -325,7 +390,7 @@ const Game = (() => {
   }
   setInterval(() => { if (mode) tickTimer(); }, 1000);
   function renderTabs() {
-    const inc = st.trades.filter(t => t.to === me).length;
+    const inc = st.trades.filter(t => t.to === me).length + POLY.duelsFor(st, me).length;
     const T = watching ? [["log", "📜 Log"]] : [["log", "📜 Log"], ["mine", "🏠 My stuff"], ["trades", "🤝 Trades" + (inc ? ` <i class="badge">${inc}</i>` : "")]];
     if (mode === "online") T.push(["chat", "💬 Chat"]);
     T.push(["menu", "☰"]);
@@ -368,10 +433,14 @@ const Game = (() => {
     let h = "";
     const inc = st.trades.filter(t => t.to === me), out = st.trades.filter(t => t.from === me);
     if (!st.pl[me]) return h;
-    if (!st.pl[me].out && !over) h += '<button class="pri" data-g="tradeopen" style="width:100%;margin-bottom:8px">🤝 New trade</button>';
-    if (!inc.length && !out.length) h += '<p class="muted small">No offers right now. Trades can happen any time: swap properties to finish your sets, add commitment to sweeten the deal.</p>';
-    inc.forEach(t => { const im = impactLines(t, me).filter(x => /good|bad|warn/.test(x)).slice(0, 2).join(""); h += `<div class="li tli" style="flex-wrap:wrap"><div class="grow"><b>${esc(st.pl[t.from].n)} offers</b><small>They give: ${sideText(st, t.give)}<br>You give: ${sideText(st, t.get)}</small>${im ? `<ul class="timp sm">${im}</ul>` : ""}</div><button class="sm" data-ta="view" data-id="${t.id}">👀 Look</button><button class="sm ok" data-ta="accept" data-id="${t.id}">Accept</button><button class="sm bad" data-ta="reject" data-id="${t.id}">Decline</button></div>`; });
-    out.forEach(t => { h += `<div class="li"><div class="grow"><b>Your offer to ${esc(st.pl[t.to].n)}</b><small>You give: ${sideText(st, t.give)}<br>You get: ${sideText(st, t.get)}<br>Waiting for an answer…</small></div><button class="sm" data-ta="cancel" data-id="${t.id}">Take back</button></div>`; });
+    if (!st.pl[me].out && !over) h += `<div class="row" style="margin-bottom:8px;flex-wrap:nowrap"><button class="pri" data-g="tradeopen" style="flex:1">🤝 New trade</button>${st.set.bets ? '<button class="pri" data-g="betopen" style="flex:1">⚔️ New bet</button>' : ""}</div>`;
+    const duels = (st.duels || []).filter(d => d.from === me || d.to === me);
+    duels.forEach(d => { const o = d.from === me ? d.to : d.from, mine2 = d.from === me ? d.give : d.get, theirs = d.from === me ? d.get : d.give, need = d.picks[me] === undefined;
+      h += `<div class="li tli bet"><div class="grow"><b>⚔️ Bet with ${esc(st.pl[o].n)} · ${BETN[d.g] || ""}</b><small>Win: ${sideText(st, theirs)}<br>Lose: ${sideText(st, mine2)}<br>${need ? "<b class='warn-t'>Your move!</b>" : "Waiting for " + esc(st.pl[o].n) + "…"}</small></div>${need ? `<button class="sm pri" data-g="duelgo" data-id="${d.id}">Play</button>` : ""}</div>`; });
+    if (!inc.length && !out.length && !duels.length) h += `<p class="muted small">No offers right now. Trades can happen any time: swap properties to finish your sets, add commitment to sweeten the deal.${st.set.bets ? " Feeling lucky? ⚔️ Bet instead: you each put something up and a quick game decides who takes it all." : ""}</p>`;
+    inc.forEach(t => { if (t.bet) { h += `<div class="li tli bet" style="flex-wrap:wrap"><div class="grow"><b>⚔️ ${esc(st.pl[t.from].n)} challenges you</b><small>${BETN[t.bet]}<br>Win: ${sideText(st, t.give)}<br>Lose: ${sideText(st, t.get)}</small></div><button class="sm" data-ta="view" data-id="${t.id}">See</button></div>`; return; } const im = impactLines(t, me).filter(x => /good|bad|warn/.test(x)).slice(0, 2).join(""); h += `<div class="li tli" style="flex-wrap:wrap"><div class="grow"><b>${esc(st.pl[t.from].n)} offers</b><small>They give: ${sideText(st, t.give)}<br>You give: ${sideText(st, t.get)}</small>${im ? `<ul class="timp sm">${im}</ul>` : ""}</div><button class="sm" data-ta="view" data-id="${t.id}">👀 Look</button><button class="sm ok" data-ta="accept" data-id="${t.id}">Accept</button><button class="sm bad" data-ta="reject" data-id="${t.id}">Decline</button></div>`; });
+    out.forEach(t => { h += t.bet ? `<div class="li bet"><div class="grow"><b>⚔️ Your bet with ${esc(st.pl[t.to].n)}</b><small>${BETN[t.bet]}<br>Win: ${sideText(st, t.get)}<br>Lose: ${sideText(st, t.give)}<br>Waiting for an answer…</small></div><button class="sm" data-ta="cancel" data-id="${t.id}">Take back</button></div>`
+      : `<div class="li"><div class="grow"><b>Your offer to ${esc(st.pl[t.to].n)}</b><small>You give: ${sideText(st, t.give)}<br>You get: ${sideText(st, t.get)}<br>Waiting for an answer…</small></div><button class="sm" data-ta="cancel" data-id="${t.id}">Take back</button></div>`; });
     return h;
   }
   function chatHTML() {
@@ -395,8 +464,8 @@ const Game = (() => {
     if (mode === "solo" && !over) {
       clearTimeout(botT);
       const need = POLY.needs(st), pend = POLY.pending(st);
-      const b = need.find(i => st.pl[i].bot) ?? pend.find(i => st.pl[i].bot && st.trades.some(t => t.to === i));
-      if (b !== undefined) botT = setTimeout(() => botStep(b), (b === st.cur ? 150 : 240) * (PSet.pace === "quick" ? 0.6 : 1));   // bots decide quickly
+      const b = need.find(i => isBot(i) || (i === me && gaveUp())) ?? pend.find(i => st.pl[i].bot && POLY.botDue(st, i));
+      if (b !== undefined) { if (document.hidden) Promise.resolve().then(() => botStep(b)); else botT = setTimeout(() => botStep(b), (b === st.cur ? 150 : 240) * (PSet.pace === "quick" ? 0.6 : 1)); }   // bots decide quickly
     }
     if (over) return;
     if (buyOpen && !l.decline) Spot.close();   // the choice is gone (online: your time ran out and the game chose for you)
@@ -409,23 +478,26 @@ const Game = (() => {
     if (l.decline && !modalOpen()) { const key = st.turns + ":" + st.pl[me].pos; if (spotKey !== key) { spotKey = key; buySpot(); } }
     else if (Cam.zoomed && !l.decline) Cam.reset();
     const off = st.trades.find(t => t.to === me && !seenOffer[t.id]);
-    if (off && !modalOpen() && !busy && !Spot.open_) showOffer(off);
+    if (off && !modalOpen() && !busy && !Spot.open_ && !Mini.isOpen()) showOffer(off);
+    if (st.ph === "mini" && st.mini && !over) { if (l.mini && !miniBusy && !watching) startMini(); else miniWaitUpdate(); }
+    if (l.duels.length && !modalOpen() && !busy && !Mini.isOpen() && !Spot.open_) { const d = (st.duels || []).find(x => x.id === l.duels[0] && !duelBusy[x.id]); if (d) promptDuel(d); }
+    if (pick && !l.roll) pick = null;
     const key = st.turns + ":" + st.ph;
-    if (myTurnish() && chimed !== key && (st.ph === "roll" || st.ph === "buy")) { chimed = key; if (document.hidden && mode === "online") { try { document.title = "🎲 Your turn! BACopoly"; } catch (e) {} } }
+    if (myTurnish() && chimed !== key && (st.ph === "roll" || st.ph === "buy" || st.ph === "mini")) { chimed = key; if (document.hidden) { try { document.title = st.ph === "mini" ? "🎮 Minigame! BACopoly" : "🎲 Your turn! BACopoly"; } catch (e) {} } }
     if (!myTurnish()) try { document.title = "BACopoly"; } catch (e) {}
   }
   function buySpot(upd) {
-    const l = L(), sq = st.pl[me].pos, q2 = SQ[sq], short = q2.price - st.pl[me].cash, list = raiseHTML(l, "buy"), plan = !l.buy && l.buyRaise ? planRaise(q2.price) : null;
-    const acts = (plan ? `<button class="ok big" data-g="mortbuy" data-keep>🏦 Mortgage &amp; buy · ${money(q2.price)}</button>` : `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(q2.price)}</button>`)
+    const l = L(), sq = st.pl[me].pos, q2 = SQ[sq], price = l.price || q2.price, short = price - st.pl[me].cash, list = raiseHTML(l, "buy"), plan = !l.buy && l.buyRaise ? planRaise(price) : null;
+    const acts = (plan ? `<button class="ok big" data-g="mortbuy" data-keep>🏦 Mortgage &amp; buy · ${money(price)}</button>` : `<button class="ok big" data-g="buy" ${l.buy ? "" : "disabled"}>Buy · ${money(price)}${price < q2.price ? ` <s class="muted">${money(q2.price)}</s>` : ""}</button>`)
       + `<button data-g="decline">${st.set.auction ? "🔨 Auction it" : "Pass"}</button>${plan ? `<p class="small spplan">This ${esc(planText(plan))}. Or pick what to mortgage yourself below.</p>` : ""}${list}`;
-    const status = `🏷️ <b>For sale</b> · ${money(q2.price)}${l.buy ? "" : plan ? ` · <span class="bad-t">${money(short)} short</span>, but you can mortgage to buy it` : ' · <span class="bad-t">you can’t afford it</span>'} · you have ${money(st.pl[me].cash)}`;
+    const status = `🏷️ <b>For sale</b> · ${money(price)}${price < q2.price ? (POLY.cxOn(st, "sale") ? " (🏷️ Clearance Sale)" : " (🏷️ your coupon)") : ""}${l.buy ? "" : plan ? ` · <span class="bad-t">${money(short)} short</span>, but you can mortgage to buy it` : ' · <span class="bad-t">you can’t afford it</span>'} · you have ${money(st.pl[me].cash)}`;
     if (upd) { if (buyOpen) Spot.update({ status, acts }); return; }
     buyOpen = true;
     Spot.open(sq, { st, status, acts }).then(() => { buyOpen = false; if (st && !L().decline) Cam.reset(); });
   }
   function botStep(i) {
     if (busy || over || mode !== "solo") return;
-    const a = POLY.bot(st, i, RNG); if (!a) return;
+    const a = POLY.bot(st, i, RNG, i === me && !st.pl[i].bot ? { afk: true, reject: true } : {}); if (!a) return;
     const r = POLY.act(st, i, a, RNG);
     if (r.error) { console.warn("bot move refused", a, r.error); return; }
     setState(r.state);
@@ -538,7 +610,7 @@ const Game = (() => {
   function openBuild() {
     const l = L(), sets = GROUPS.map((g, gi) => gi).filter(gi => POLY.groupFull(st.own, gi, me));
     const others = GROUPS.map((g, gi) => gi).filter(gi => !sets.includes(gi) && POLY.GSQ[gi].some(x => st.own[x] === me));
-    let h = `<h2>🏗️ Upgrade</h2><p class="small muted" style="margin-top:0">Own a whole set to upgrade it. Each property has five upgrades, and each one raises its rent. ${st.set.evenBuild !== 0 ? "Upgrade a set evenly: no property can get more than one upgrade ahead of the others." : "This game lets you upgrade in any order."} You have ${money(st.pl[me].cash)}.</p>`;
+    let h = `<h2>🏗️ Upgrade</h2><p class="small muted" style="margin-top:0">Own a whole set to upgrade it. Each property has five upgrades, and each one raises its rent. ${st.set.evenBuild !== 0 ? "Upgrade a set evenly: no property can get more than one upgrade ahead of the others." : "This game lets you upgrade in any order."} You have ${money(st.pl[me].cash)}.</p>${(st.pl[me].it || []).includes("hat") ? '<p class="small ok-t" style="margin-top:-4px">👷 Your Hard Hat makes your next upgrade free.</p>' : POLY.cxOn(st, "boom") ? '<p class="small ok-t" style="margin-top:-4px">🏗️ Construction Boom: upgrades cost half this round.</p>' : ""}${st.set.shortage ? (b => `<p class="small muted" style="margin-top:-4px">🏗️ Housing shortage: the bank has ${b.h} upgrade${b.h === 1 ? "" : "s"} and ${b.c} crown${b.c === 1 ? "" : "s"} left.</p>`)(POLY.bankUps(st)) : ""}`;
     if (!sets.length) h += '<p class="muted">You don’t own a whole set yet. Buy or trade for the rest of one!</p>';
     sets.forEach(gi => {
       const g = GROUPS[gi];
@@ -548,7 +620,7 @@ const Game = (() => {
         h += `<div class="bprop">${pic(q2, "md")}<div class="grow"><b>${esc(q2.n)}</b>
           <div class="btrack">${q2.u.map((u, k) => `<span class="${k < lv ? "done" : k === lv ? "next" : ""}" title="${esc(u)} · rent ${money(q2.rent[k + 1])}">${k === 4 ? '<i class="crown"></i>' : '<i class="h"></i>'.repeat(k + 1)}</span>`).join("")}</div>
           <small>${lv ? "Now: <b>" + esc(q2.u[lv - 1]) + "</b> · rent " + money(q2.rent[lv]) : "No upgrades yet · rent " + money(q2.rent[0] * 2)}${lv < 5 ? `<br>Next: <b class="warn-t">${esc(q2.u[lv])}</b> → rent ${money(q2.rent[lv + 1])}` : "<br>👑 Maxed out!"}${!can && lv < 5 && err ? `<br><span class="muted">${esc(l.manage ? err : "You can upgrade on your own turn.")}</span>` : ""}</small></div>
-          <div class="col">${can ? `<button class="ok" data-pa="build" data-sq="${x}">⬆️ ${money(g.house)}</button>` : ""}${l.sell.includes(x) ? `<button class="sm" data-pa="sell" data-sq="${x}">⬇️ +${money(g.house / 2)}</button>` : ""}</div></div>`;
+          <div class="col">${can ? `<button class="ok" data-pa="build" data-sq="${x}">⬆️ ${POLY.upCost(st, me, x) ? money(POLY.upCost(st, me, x)) : "free"}</button>` : ""}${l.sell.includes(x) ? `<button class="sm" data-pa="sell" data-sq="${x}">⬇️ +${money(g.house / 2)}</button>` : ""}</div></div>`;
       });
       h += "</div>";
     });
@@ -680,16 +752,23 @@ const Game = (() => {
   }
   function showOffer(t) {
     seenOffer[t.id] = 1;
+    if (t.bet) {
+      modal(`<h2>⚔️ ${esc(st.pl[t.from].n)} challenges you!</h2><p class="small muted" style="margin:0 0 8px">A bet, settled by ${BETN[t.bet]}${t.bet === "rps" ? ": you both pick at the same time" : t.bet === "draw" || t.bet === "mini" ? ": you both play it and the higher score wins" : ": it happens the moment you accept"}.</p>
+        <div class="tside win"><small>🏆 If you win, you get</small><div>${sideHTML(t.give)}</div></div><div class="tside lose"><small>💀 If you lose, you give</small><div>${sideHTML(t.get)}</div></div>
+        <ul class="timp">${impactLines({ from: t.from, to: t.to, give: t.give, get: { c: 0, p: [], j: [0, 0] } }, me).filter(x => /good|warn/.test(x)).map(x => x.replace("<li", "<li title='if you win'")).join("")}${impactLines({ from: t.from, to: t.to, give: { c: 0, p: [], j: [0, 0] }, get: t.get }, me).filter(x => /bad|warn/.test(x)).join("")}</ul>
+        <div class="row end" style="margin-top:12px"><button data-x="1">Later</button><button class="bad" data-ta="reject" data-id="${t.id}">Decline</button><button class="ok" data-ta="accept" data-id="${t.id}">⚔️ Accept</button></div>`, { kind: "offer", wide: true });
+      return;
+    }
     modal(`<h2>🤝 ${esc(st.pl[t.from].n)} wants to trade</h2>
       <div class="tside"><small>You get</small><div>${sideHTML(t.give)}</div></div><div class="tside"><small>You give</small><div>${sideHTML(t.get)}</div></div>
       <ul class="timp">${impactLines(t, me).join("")}</ul>
       ${feeNote(t.give.p)}<div class="row end" style="margin-top:12px"><button data-x="1">Later</button><button class="bad" data-ta="reject" data-id="${t.id}">Decline</button><button class="ok" data-ta="accept" data-id="${t.id}">Accept</button></div>`, { kind: "offer", wide: true });
   }
   let tr = null;
-  function tradeOpen(to) {
+  function tradeOpen(to, bet) {
     const others = st.pl.map((p, i) => i).filter(i => i !== me && !st.pl[i].out);
     if (!others.length) return;
-    tr = { to: others.includes(to) ? to : others[0], give: { c: 0, p: [], j: [0, 0] }, get: { c: 0, p: [], j: [0, 0] } };
+    tr = { to: others.includes(to) ? to : others[0], give: { c: 0, p: [], j: [0, 0] }, get: { c: 0, p: [], j: [0, 0] }, bet: bet && st.set.bets ? "coin" : null };
     drawTrade();
   }
   function tradeable(i) { return POLY.OWN.filter(x => st.own[x] === i && !(SQ[x].t === "p" && POLY.GSQ[SQ[x].g].some(y => st.lvl[y]))); }
@@ -704,17 +783,26 @@ const Game = (() => {
         const dots = all.map(x => `<i class="od" style="${st.own[x] >= 0 ? "--oc:" + PCOL(st.own[x]) : ""}" title="${esc(SQ[x].n)}${st.own[x] >= 0 ? " · " + esc(st.pl[st.own[x]].n) : " · for sale"}"></i>`).join("");
         return `<div class="tg"><div class="tgh" style="--gc:${col2}"><b>${esc(title)}</b><span class="ods">${dots}</span></div>${groups[k].map(x => `<label class="${ok.includes(x) ? "" : "no"} ${tr[side].p.includes(x) ? "on" : ""}"><input type="checkbox" data-tp="${side}" value="${x}" ${tr[side].p.includes(x) ? "checked" : ""} ${ok.includes(x) ? "" : "disabled"}>${artOf(x, "sm")}<span>${esc(short(SQ[x].n))}${st.mort[x] ? " (M)" : ""}${ok.includes(x) ? "" : " · sell upgrades first"}</span></label>`).join("")}</div>`;
       }).join("");
-      return `<div><h3>${who === me ? "You give" : esc(p.n) + " gives"}</h3><div class="tpick">${grp || '<span class="small muted">Nothing to trade</span>'}</div>
+      return `<div><h3>${tr.bet ? (who === me ? "💀 You put up" : "🏆 " + esc(p.n) + " puts up") : who === me ? "You give" : esc(p.n) + " gives"}</h3><div class="tpick">${grp || '<span class="small muted">Nothing to trade</span>'}</div>
         <label class="small" style="display:block;margin-top:6px">Commitment (has ${money(p.cash)}) <input type="number" min="0" max="${p.cash}" step="10" value="${tr[side].c}" data-tc="${side}" style="width:100%"></label>
         ${p.goo[0] + p.goo[1] ? `<label class="small"><input type="checkbox" data-tj="${side}" ${tr[side].j[0] + tr[side].j[1] ? "checked" : ""}> 🎟️ a BAC Invite card</label>` : ""}</div>`;
     };
-    const t = { from: me, to: o, give: tr.give, get: tr.get }, err = POLY.tradeErr(st, t), any = tr.give.p.length + tr.get.p.length + tr.give.c + tr.get.c;
-    modal(`<h2>🤝 Trade</h2><div class="row" style="margin-bottom:8px">With: ${others.map(i => `<button class="sm ${i === o ? "pri" : ""}" data-tw="${i}">${av(st.pl[i].tok, "sm")} ${esc(st.pl[i].n)}</button>`).join("")}</div>
-      <p class="small muted" style="margin:0 0 8px">The dots next to each set show who owns each of its properties (empty = for sale).</p>
-      <div class="tcol">${col(me, "give")}${col(o, "get")}</div>${feeNote(tr.give.p)}${feeNote(tr.get.p)}
-      ${any && !err ? `<div class="tsumm"><b>If ${esc(st.pl[o].n)} says yes:</b><ul class="timp">${impactLines(t, me).join("")}</ul></div>` : ""}
+    const t = { from: me, to: o, give: tr.give, get: tr.get }, any = tr.give.p.length + tr.get.p.length + tr.give.c + tr.get.c;
+    const emptyS = x => !x.c && !x.p.length && !x.j[0] && !x.j[1];
+    let err = POLY.tradeErr(st, t); if (!err && tr.bet && (emptyS(tr.give) || emptyS(tr.get))) err = "Both sides of a bet need something riding on it.";
+    if (!err && tr.bet && (st.duels || []).some(d => (d.from === me && d.to === o) || (d.to === me && d.from === o))) err = "Finish your bet with them first.";
+    const E = { c: 0, p: [], j: [0, 0] };
+    const summ = !any || err ? "" : tr.bet
+      ? `<div class="tsumm"><b>🏆 If you win:</b><ul class="timp">${impactLines({ from: me, to: o, give: E, get: tr.get }, me).join("")}</ul><b>💀 If you lose:</b><ul class="timp">${impactLines({ from: me, to: o, give: tr.give, get: E }, me).join("")}</ul></div>`
+      : `<div class="tsumm"><b>If ${esc(st.pl[o].n)} says yes:</b><ul class="timp">${impactLines(t, me).join("")}</ul></div>`;
+    modal(`<h2>${tr.bet ? "⚔️ Bet" : "🤝 Trade"}</h2>${st.set.bets ? `<div class="seg" style="margin-bottom:8px"><button data-g="betmode" data-v="trade" class="${tr.bet ? "" : "on"}">🤝 Trade</button><button data-g="betmode" data-v="bet" class="${tr.bet ? "on" : ""}">⚔️ Bet</button></div>` : ""}
+      <div class="row" style="margin-bottom:8px">With: ${others.map(i => `<button class="sm ${i === o ? "pri" : ""}" data-tw="${i}">${av(st.pl[i].tok, "sm")} ${esc(st.pl[i].n)}</button>`).join("")}</div>
+      ${tr.bet ? `<div class="betg">${POLY.BET_GAMES.map(gk => `<button class="sm ${tr.bet === gk ? "pri" : ""}" data-g="betgame" data-v="${gk}">${BETN[gk]}</button>`).join("")}</div><p class="small muted" style="margin:6px 0 8px">You both put something up. ${tr.bet === "coin" ? "A coin flip decides who takes it all, the moment they accept." : tr.bet === "dice" ? "You both roll two dice the moment they accept: higher total takes it all." : tr.bet === "rps" ? "You both pick rock, paper or scissors at the same time." : tr.bet === "draw" ? "You both play the Hey, Look! quick draw: the faster one takes it all." : "You both play the same random minigame: the higher score takes it all."}</p>`
+        : '<p class="small muted" style="margin:0 0 8px">The dots next to each set show who owns each of its properties (empty = for sale).</p>'}
+      <div class="tcol">${col(me, "give")}${col(o, "get")}</div>${tr.bet ? "" : feeNote(tr.give.p) + feeNote(tr.get.p)}
+      ${summ}
       <div class="small ${err ? "bad-t" : "ok-t"}" style="margin-top:8px">${err && !any ? '<span class="muted">Pick what each side puts in.</span>' : err ? esc(err) : "Ready to send."}</div>
-      <div class="row end" style="margin-top:10px"><button data-x="1">Cancel</button><button class="pri" data-g="tradesend" ${err ? "disabled" : ""}>Send offer</button></div>`, { wide: true, kind: "trade" });
+      <div class="row end" style="margin-top:10px"><button data-x="1">Cancel</button><button class="pri" data-g="tradesend" ${err ? "disabled" : ""}>${tr.bet ? "⚔️ Send the bet" : "Send offer"}</button></div>`, { wide: true, kind: "trade" });
   }
   document.addEventListener("change", e => {
     if (!tr || !modalOpen("trade")) return;
@@ -723,6 +811,78 @@ const Game = (() => {
     if (t.dataset.tc) { tr[t.dataset.tc].c = Math.max(0, Math.floor(+t.value || 0)); drawTrade(); }
     if (t.dataset.tj) { const who = t.dataset.tj === "give" ? me : tr.to, p = st.pl[who]; tr[t.dataset.tj].j = t.checked ? (p.goo[0] ? [1, 0] : [0, 1]) : [0, 0]; drawTrade(); }
   });
+
+  /* ---------- 2.0: items ---------- */
+  function useItem(k) {
+    const I = POLY.ITEMS[k]; if (!I || !L().items.includes(k)) return;
+    const others = st.pl.map((p, i) => i).filter(i => i !== me && !st.pl[i].out && !((k === "swap" || k === "ufo") && st.pl[i].jail));
+    if (I.t === "pl") {
+      if (!others.length) { toast("Nobody to use it on."); return; }
+      modal(`<h2>${I.e} ${esc(I.n)}</h2><p class="small muted">${esc(I.d)}</p><div class="list">${others.map(i => `<button class="li" data-g="itemgo" data-k="${k}" data-t="${i}" style="width:100%;text-align:left">${av(st.pl[i].tok, "md")}<div class="grow"><b>${esc(st.pl[i].n)}</b><small>${money(st.pl[i].cash)} · worth ${money(POLY.worth(st, i))}${(st.pl[i].it || []).includes("mirror") ? " · 🪞 has a mirror!" : ""}</small></div></button>`).join("")}</div><div class="row end" style="margin-top:8px"><button data-x="1">Cancel</button></div>`, { kind: "item" });
+      return;
+    }
+    if (I.t === "num") {
+      const pp = st.pl[me].pos;
+      modal(`<h2>${I.e} ${esc(I.n)}</h2><p class="small muted">${esc(I.d)}</p><div class="aimg">${[1, 2, 3, 4, 5, 6].map(n => { const sq = (pp + n) % 40; return `<button data-g="itemgo" data-k="${k}" data-t="${n}"><b>${n}</b><small>${esc(short(SQ[sq].n))}</small></button>`; }).join("")}</div><div class="row end" style="margin-top:8px"><button data-x="1">Cancel</button></div>`, { kind: "item" });
+      return;
+    }
+    if (I.t === "rr" || I.t === "sq") {
+      const sqs = I.t === "rr" ? POLY.RR.filter(x => x !== st.pl[me].pos) : POLY.OWN.filter(x => SQ[x].t === "p" && st.own[x] >= 0 && st.own[x] !== me && !st.pl[st.own[x]].out && !(st.tim && st.tim.sq === x));
+      if (!sqs.length) { toast("There’s nowhere to use it right now."); return; }
+      pick = { k, sqs, msg: `${I.e} <b>${esc(I.n)}</b>: tap ${I.t === "rr" ? "a BAC video" : "someone else’s property"} on the board (they’re highlighted).` };
+      renderCenter(); return;
+    }
+    act({ a: "item", k });
+  }
+  /* ---------- 2.0: minigames ---------- */
+  const miniToks = () => [st.pl[me] ? st.pl[me].tok : 0].concat(st.pl.filter((p, i) => !p.out && i !== me).map(p => p.tok));
+  async function startMini() {
+    const m = st.mini; if (miniBusy || !m || watching || !L().mini) return;
+    miniBusy = true; miniKey = m.r + ":" + m.seed;
+    const al = st.pl.filter(p => !p.out).length, pr = POLY.miniPrizes(al);
+    const score = await Mini.play(m.g, m.seed, { toks: miniToks(), sub: `Everyone plays · 1st ${money(pr[0])}${pr[1] ? " · 2nd " + money(pr[1]) : ""}${st.set.items ? " · the winner gets an item" : ""}` });
+    miniBusy = false;
+    if (!st.mini || st.mini.seed !== m.seed || !L().mini) { Mini.close(); toast("⏱ The minigame ended before you finished."); return; }
+    await act({ a: "mini", v: score });
+    miniWaitUpdate();
+  }
+  function miniWaitUpdate() {
+    if (!Mini.isOpen() || miniBusy || !st.mini) return;
+    const m = st.mini;
+    Mini.wait(`<h2>Waiting for the others…</h2><div class="mwait">${m.need.filter(i => !st.pl[i].out).map(i => `<span class="${m.sc[i] !== undefined ? "ok" : ""}">${av(st.pl[i].tok, "sm")}${esc(short(st.pl[i].n))} ${m.sc[i] !== undefined ? "✔" : "…"}</span>`).join("")}</div>`);
+  }
+  async function miniResults(e) {
+    const m = POLY.MINIS[e.g] || {}, res = e.res, mineIn = res.some(r => r[0] === me);
+    const top = res.slice(0, 3), order = [1, 0, 2].filter(k => top[k]);
+    const html = `<div class="mgbig">${m.e || "🎮"}</div><h2>${esc(m.n || "Minigame")}</h2>
+      <div class="podium">${order.map(k => { const r = top[k], p = st.pl[r[0]]; return `<div class="pp p${r[3] + 1}">${av(p.tok, "md")}<b>${esc(short(p.n))}</b><small>${r[1]} pts</small><div class="blk">${r[3] + 1}</div></div>`; }).join("")}</div>
+      <div class="mrows">${res.map(r => `<div class="mrow">${av(st.pl[r[0]].tok, "sm")}<span class="grow">${r[0] === me ? "<b>You</b>" : esc(st.pl[r[0]].n)}</span><b>${r[1]}</b>${r[2] ? `<span class="ok-t">+${money(r[2])}</span>` : '<span class="muted">—</span>'}</div>`).join("")}</div>`;
+    Sfx.play(res[0] && res[0][0] === me ? "win" : "cash");
+    if (res[0] && res[0][0] === me && res[0][1] > 0) FX.burst(cosOf(me).fx, ["#ffd84a", "#60ffec", "#fff"], 60);
+    if (watching || (!mineIn && !Mini.isOpen())) { FX.chip(`🎮 ${esc(m.n || "")}: ${res[0] ? esc(st.pl[res[0][0]].n) + " wins" : "done"}`, 2600); return; }
+    await new Promise(res2 => { let t = 0; const fin = () => { clearTimeout(t); Mini.close(); res2(); }; Mini.podium(html, fin); t = setTimeout(fin, mineIn ? 6500 : 3500); });
+  }
+  /* ---------- 2.0: bets you have to play (rock paper scissors, quick draw, minigame) ---------- */
+  async function promptDuel(d, force) {
+    if (!d || d.picks[me] !== undefined || (duelBusy[d.id] && !force) || watching) return;
+    const o = d.from === me ? d.to : d.from, win = d.from === me ? d.get : d.give, lose = d.from === me ? d.give : d.get;
+    if (d.g === "rps") {
+      duelBusy[d.id] = 1;
+      modal(`<h2>⚔️ Rock paper scissors vs ${esc(st.pl[o].n)}</h2><p class="small muted">Win: ${sideText(st, win)} · Lose: ${sideText(st, lose)}. You both pick at the same time.</p>
+        <div class="rpsg">${["✊ Rock", "✋ Paper", "✌️ Scissors"].map((n, v) => `<button data-g="rps" data-id="${d.id}" data-v="${v}"><span>${n.split(" ")[0]}</span>${n.split(" ")[1]}</button>`).join("")}</div><div class="row end" style="margin-top:8px"><button data-x="1">Later</button></div>`, { kind: "duel" });
+      return;
+    }
+    if (Mini.isOpen() || miniBusy) return;
+    duelBusy[d.id] = 1; miniBusy = true;
+    const score = await Mini.play(d.mg, d.seed, { toks: [st.pl[me].tok, st.pl[o].tok], duel: `vs ${st.pl[o].n} · win ${sideText(st, win).replace(/<[^>]+>/g, "")}` });
+    miniBusy = false;
+    const now = (st.duels || []).find(x => x.id === d.id);
+    if (!now || now.picks[me] !== undefined) { Mini.close(); return; }
+    await act({ a: "duel", id: d.id, v: score });
+    const still = (st.duels || []).find(x => x.id === d.id);
+    if (still) { Mini.wait(`<h2>Waiting for ${esc(st.pl[o].n)}…</h2><p class="small muted">You scored ${score}. The bet is settled when they’ve played too.</p><div class="row" style="justify-content:center;margin-top:8px"><button class="sm" onclick="Mini.close()">Keep playing meanwhile</button></div>`); }
+    else Mini.close();
+  }
 
   /* ---------- the end ---------- */
   async function gameOver() {
@@ -735,12 +895,54 @@ const Game = (() => {
     if (mode === "solo" && !statsSaved) { statsSaved = true; rewarded = false; try { const k = "bacopoly-local", s = JSON.parse(localStorage.getItem(k) || "{}"); s.games = (s.games || 0) + 1; if (iWon) s.wins = (s.wins || 0) + 1; s.best = Math.max(s.best || 0, nw[me] || 0); localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem("bacopoly-solo"); } catch (e) {} }
     await sleep(iWon ? 1600 : 600);
     const why = w && w.why === "rounds" ? "Time’s up: the richest player wins." : "Everyone else went bankrupt.";
+    const aw = awards(), chart = worthChart();
     modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : st.win === me ? "🤖 The bot playing your seat won!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
       <div class="rank">${order.map(i => `<div class="li ${i === st.win ? "w" : ""}"><b style="width:22px">${st.pl[i].place || "–"}</b>${av(st.pl[i].tok, "md")}<div class="grow"><b>${esc(st.pl[i].n)}${i === me && st.pl[i].n !== "You" ? " (you)" : ""}</b><small>${st.pl[i].out ? "bankrupt" : "worth " + money(nw[i] ?? POLY.worth(st, i))} · biggest rent collected ${money(st.pl[i].st.big)}</small></div></div>`).join("")}</div>
-      <div id="rwd"></div><div class="row end" style="margin-top:12px">${mode === "solo" && soloCfg ? '<button data-g="again">🔁 Play again</button>' : ""}<button class="pri" data-g="menu">🏠 Menu</button></div>`, { kind: "over" });
+      ${aw.length ? `<div class="ghead">🏅 Awards</div><div class="awg">${aw.map(a => `<div class="aw">${av(st.pl[a.i].tok, "sm")}<div><b>${a.e} ${esc(a.n)}</b><small>${esc(st.pl[a.i].n)} · ${esc(a.txt)}</small></div></div>`).join("")}</div>` : ""}
+      ${chart ? `<div class="ghead">📈 Net worth, round by round</div>${chart}` : ""}
+      <div id="rwd"></div><div class="row end" style="margin-top:12px">${mode === "solo" && soloCfg ? '<button data-g="again">🔁 Play again</button>' : mode === "online" && G && !watching ? `<button data-g="rematch">🔁 ${G.rematch ? "Join the rematch" : "Rematch"}</button>` : ""}<button class="pri" data-g="menu">🏠 Menu</button></div>`, { kind: "over", wide: true });
     renderCenter(); renderPane();
     if (mode === "solo" && st.pl[me] && !rewarded) { rewarded = true; const sid = soloSid; soloSid = 0; PolyProg.soloEnd(sid, POLY.PROG.summary(st, me, 0), $("rwd")); }
     else if (mode === "online" && G && !watching && st.pl[me]) PolyProg.onlineEnd(G.id, $("rwd"));
+  }
+
+  // 🏅 a few fun awards from everyone's numbers for the game (the ones that apply)
+  function awards() {
+    const P2 = st.pl.map((p, i) => ({ i, s: p.st || {} })), out = [];
+    const best = (k, min) => { let b = null; P2.forEach(x => { const v = x.s[k] || 0; if (v >= (min || 1) && (!b || v > b.v)) b = { i: x.i, v }; }); return b; };
+    const add = (b, e, n, f) => { if (b) out.push({ i: b.i, e, n, txt: f(b.v) }); };
+    add(best("rent"), "💰", "Rent Collector", v => money(v) + " in rent");
+    const props = st.pl.map((p, i) => ({ i, v: POLY.OWN.filter(x => st.own[x] === i).length })).sort((a, b) => b.v - a.v)[0];
+    if (props && props.v) out.push({ i: props.i, e: "🏠", n: "Landlord", txt: props.v + " properties at the end" });
+    add(best("big", 300), "💥", "Highway Robbery", v => "collected " + money(v) + " in one go");
+    add(best("minis"), "🎮", "Minigame Star", v => v + " minigame" + (v > 1 ? "s" : "") + " won");
+    add(best("bets"), "⚔️", "High Roller", v => v + " bet" + (v > 1 ? "s" : "") + " won");
+    add(best("tim"), "🦹", "Timrek Slayer", v => "beat Timrek " + v + "×");
+    add(best("bagel", 2), "🥯", "Bagel Hunter", v => v + " good bagels");
+    add(best("items", 2), "🎁", "Power User", v => v + " items used");
+    add(best("runin", 2), "🤺", "PVPHQ Champion", v => v + " run-ins won");
+    add(best("trades", 2), "🤝", "Dealmaker", v => v + " trades");
+    add(best("dbl", 4), "🎲", "Doubles Machine", v => v + " doubles");
+    add(best("jail", 3), "⛓️", "We Are Committed", v => "stuck in WAC " + v + "×");
+    if (Array.isArray(st.hw) && st.hw.length > 5) {   // was in last place at some point, finished in the top two
+      const fin = st.pl.map((p, i) => i).filter(i => (st.pl[i].place || 99) <= 2);
+      fin.forEach(i => { if (out.some(a => a.n === "Comeback Call")) return; if (st.hw.some(row => { const alive = row.map((v, j) => [v, j]).filter(x => x[0] > 0); return alive.length > 2 && alive.every(x => x[1] === i || x[0] > row[i]); })) out.push({ i, e: "📈", n: "Comeback Call", txt: "was in last place, finished #" + st.pl[i].place }); });
+    }
+    return out.slice(0, 6);
+  }
+  // 📈 everyone's net worth over the rounds (2.0 games keep it in st.hw)
+  function worthChart() {
+    const hw = Array.isArray(st.hw) ? st.hw : null; if (!hw || hw.length < 3) return "";
+    const W2 = 320, H2 = 120, max = Math.max(1, ...hw.flat()), n = hw.length;
+    const lines = st.pl.map((p, i) => `<polyline fill="none" stroke="${PCOL(i)}" stroke-width="${i === me ? 3 : 2}" stroke-linejoin="round" points="${hw.map((row, k) => (k / (n - 1) * W2).toFixed(1) + "," + (H2 - (row[i] || 0) / max * (H2 - 6) - 3).toFixed(1)).join(" ")}"/>`).join("");
+    return `<svg class="wchart" viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none" role="img" aria-label="Net worth chart">${[0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W2}" y1="${H2 * f}" y2="${H2 * f}" stroke="#ffffff14"/>`).join("")}${lines}</svg>
+      <div class="wleg">${st.pl.map((p, i) => `<span><i style="background:${PCOL(i)}"></i>${esc(short(p.n))}</span>`).join("")}<span class="muted">top: ${money(max)}</span></div>`;
+  }
+  async function rematch(btn) {
+    if (!G) return; btn.disabled = true;
+    const r = await Net.api("/poly/rematch", { id: G.id });
+    if (!r.ok) { toast(esc(r.j.error || "Couldn’t set up a rematch.")); btn.disabled = false; return; }
+    closeModal(); stop(); Screens.openGame(r.j.game);
   }
 
   const srvNow = () => (G ? G.now + (Date.now() - gotAt) : Date.now());
@@ -790,6 +992,7 @@ const Game = (() => {
     if (wasWatching !== watching) { tab = "log"; renderTabs(); renderPane(); if (watching && !over) { closeModal(); toast("🪑 You were away too long, so someone took over your seat. You’re watching now.", 5000); } }
     if (watching) setTimeout(seatOffer, 50);
     if (g.status === "done" && st && st.ph !== "over") { over = true; }
+    if (g.rematch && modalOpen("over")) { const b = document.querySelector('[data-g="rematch"]'); if (b && !/Join/.test(b.textContent)) b.textContent = "🔁 Join the rematch"; }
     if (!busy) { renderCenter(); renderTabs(); if (tab === "chat" || tab === "trades" || tab === "mine") renderPane(); }
     bidWho();
   }
@@ -808,7 +1011,6 @@ const Game = (() => {
     if (pollOn) return; pollOn = true;
     const myMode = mode;
     while (pollOn && mode === myMode && G) {
-      if (document.hidden) { await sleep(1500); continue; }
       pollCtl = new AbortController();
       const r = await Net.api(`/poly/wait?id=${G.id}&rev=${G.rev}&crev=${G.crev}&t=14`, undefined, { signal: pollCtl.signal });
       if (!pollOn || mode !== myMode) break;
@@ -820,14 +1022,25 @@ const Game = (() => {
     }
     pollOn = false;
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && mode === "online" && pollCtl) { try { pollCtl.abort(); } catch (e) {} } });
+  // back from another tab: whatever piled up plays instantly (you don't have to sit through everyone else's moves), and the game asks the server for news right away
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !mode) return;
+    if (busy && q.length) catchUp = true;
+    if (mode === "online" && pollCtl) { try { pollCtl.abort(); } catch (e) {} }
+    if (mode === "solo" && !over && !busy) afterAnim();
+  });
 
   /* ---------- clicks ---------- */
   document.addEventListener("click", async e => {
     if (!mode || !$("scr-game").classList.contains("on") && !modalOpen() && !e.target.closest(".spot")) return;
     if (walking) return;   // taps while you walk your piece are steps
     const cell = e.target.closest("[data-sq].cell");
-    if (cell && !e.target.closest(".modal")) { cardModal(+cell.dataset.sq); return; }
+    if (cell && !e.target.closest(".modal")) {
+      const sq = +cell.dataset.sq, l = L();
+      if (l.warp && sq !== st.pl[me].pos && !acting) { await act({ a: "goto", sq }); return; }
+      if (pick && pick.sqs) { if (pick.sqs.includes(sq)) { const p = pick; pick = null; renderCenter(); await act({ a: "item", k: p.k, t: sq }); } else toast(pick.msg.replace(/<[^>]+>/g, "")); return; }
+      cardModal(sq); return;
+    }
     const pl = e.target.closest("[data-pl]"); if (pl && !e.target.closest(".modal")) { playerModal(+pl.dataset.pl); return; }
     const tw = e.target.closest("[data-tw]"); if (tw && tr && modalOpen("trade")) { tr.to = +tw.dataset.tw; tr.get = { c: 0, p: [], j: [0, 0] }; Sfx.play("click"); drawTrade(); return; }
     const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; Sfx.play("click"); renderTabs(); renderPane(); return; }
@@ -852,11 +1065,24 @@ const Game = (() => {
     if (k === "spot") { buySpot(); return; }
     if (k === "mortbuy") {   // the "Mortgage to buy or bid" rule: raise exactly what's needed, then buy
       const l = L(); if (!l.decline || l.buy) { if (l.buy) { Spot.close(); await act({ a: "buy" }); } return; }
-      const plan = planRaise(SQ[st.pl[me].pos].price); if (!plan) { toast("Even mortgaging everything isn’t enough."); return; }
+      const plan = planRaise(L().price || SQ[st.pl[me].pos].price); if (!plan) { toast("Even mortgaging everything isn’t enough."); return; }
       g.disabled = true; if (await runPlan(plan) && L().buy) { Spot.close(); await act({ a: "buy" }); } else if (buyOpen) buySpot(true);
       return;
     }
     if (k === "build") { openBuild(); return; }
+    if (k === "item") { useItem(g.dataset.k); return; }
+    if (k === "itemgo") { closeModal(); await act({ a: "item", k: g.dataset.k, t: g.dataset.t === undefined ? null : +g.dataset.t }); return; }
+    if (k === "pickcancel") { pick = null; renderCenter(); return; }
+    if (k === "bus") { await act({ a: "bus", v: +g.dataset.v }); return; }
+    if (k === "miniplay") { startMini(); return; }
+    if (k === "duelplay") { const d = (st.duels || []).find(x => L().duels.includes(x.id)); if (d) promptDuel(d, true); return; }
+    if (k === "duelgo") { const d = (st.duels || []).find(x => x.id === +g.dataset.id); if (d) promptDuel(d, true); return; }
+    if (k === "rps") { closeModal(); const id = +g.dataset.id; duelBusy[id] = 1; await act({ a: "duel", id, v: +g.dataset.v }); if (tab === "trades") renderPane(); return; }
+    if (k === "betmode") { if (tr) { tr.bet = g.dataset.v === "trade" ? null : tr.bet || "coin"; drawTrade(); } return; }
+    if (k === "betgame") { if (tr) { tr.bet = g.dataset.v; drawTrade(); } return; }
+    if (k === "betopen") { tradeOpen(+g.dataset.to, true); return; }
+    if (k === "locker") { PolyProg.locker(); return; }
+    if (k === "rematch") { rematch(g); return; }
     if (k === "full") { bigMode(); return; }
     if (k === "bidopen") { openBid(); return; }
     if (k === "bidraise" || k === "bidpass") {
@@ -881,7 +1107,7 @@ const Game = (() => {
     if (k === "bankruptask") { modal(`<h2>Go bankrupt?</h2><p>You’re out of the game and ${st.debt && st.debt.to >= 0 ? esc(st.pl[st.debt.to].n) + " gets everything you own" : "your properties go back to the bank"}. Only do this if you really can’t raise ${money(st.debt ? st.debt.amt : 0)}.</p><div class="row end"><button data-x="1">Keep trying</button><button class="bad" data-g="bankrupt">Go bankrupt</button></div>`); return; }
     if (k === "bankrupt") { closeModal(); await act({ a: "bankrupt" }); return; }
     if (k === "tradeopen") { tradeOpen(+g.dataset.to); return; }
-    if (k === "tradesend") { const ok = await act({ a: "offer", to: tr.to, give: tr.give, get: tr.get }); if (ok) { closeModal(); FX.chip(`🤝 Offer sent to <b>${esc(st.pl[tr.to].n)}</b>. Waiting for an answer…`, 2600); tab = "trades"; renderTabs(); renderPane(); } return; }
+    if (k === "tradesend") { const ok = await act(Object.assign({ a: "offer", to: tr.to, give: tr.give, get: tr.get }, tr.bet ? { bet: tr.bet } : {})); if (ok) { closeModal(); FX.chip(`${tr.bet ? "⚔️ Bet" : "🤝 Offer"} sent to <b>${esc(st.pl[tr.to].n)}</b>. Waiting for an answer…`, 2600); tab = "trades"; renderTabs(); renderPane(); } return; }
     if (k === "card-info") { cardModal(+g.dataset.sq); return; }
     if (k === "prof") { closeModal(); if (window.BACSocial) BACSocial.profile(g.dataset.id); return; }
     if (k === "take") { g.disabled = true; await takeSeat(+g.dataset.seat); return; }
@@ -898,7 +1124,7 @@ const Game = (() => {
   function cardModal(sq) {
     const l = L(), mine = st.own[sq] === me, b = [];
     if (mine) {
-      if (l.build.includes(sq)) b.push(`<button class="ok" data-pa="build" data-sq="${sq}">⬆️ Upgrade: ${esc(SQ[sq].u[st.lvl[sq]])} (${money(GROUPS[SQ[sq].g].house)})</button>`);
+      if (l.build.includes(sq)) b.push(`<button class="ok" data-pa="build" data-sq="${sq}">⬆️ Upgrade: ${esc(SQ[sq].u[st.lvl[sq]])} (${POLY.upCost(st, me, sq) ? money(POLY.upCost(st, me, sq)) : "free"})</button>`);
       if (l.sell.includes(sq)) b.push(`<button data-pa="sell" data-sq="${sq}">⬇️ Sell an upgrade (+${money(GROUPS[SQ[sq].g].house / 2)})</button>`);
       if (l.mort.includes(sq)) b.push(`<button data-pa="mort" data-sq="${sq}">🏦 Mortgage (+${money(SQ[sq].price / 2)})</button>`);
       if (l.unmort.includes(sq)) b.push(`<button data-pa="unmort" data-sq="${sq}">🏦 Pay off the mortgage (${money(POLY.unmortCost(sq))})</button>`);
@@ -914,5 +1140,7 @@ const Game = (() => {
       <div class="list">${list.length ? list.map(x => `<div class="prop${st.mort[x] ? " m" : ""}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}" data-g="card-info" data-sq="${x}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${st.mort[x] ? "mortgaged" : st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> ${esc(SQ[x].u[st.lvl[x] - 1])}` : ""}</small></div></div>`).join("") : '<span class="muted small">No properties yet.</span>'}</div>
       <div class="row end" style="margin-top:10px">${takeable().includes(i) ? `<p class="small muted" style="flex-basis:100%;margin:0 0 6px">You’d take over everything this seat has and play the rest of the game. Games you join part-way don’t count for the leaderboards.</p><button class="pri" data-g="take" data-seat="${i}">🪑 Take over this seat</button>` : ""}${seat && seat.id && !seat.me && !seat.left && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
   }
-  return { start, stop, got, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; }, set sid(v) { soloSid = v || 0; saveSolo(); } };
+  // 🎨 you changed something in the locker: show it right away (online, the server tells everyone else)
+  function cosChanged(eq) { if (!st) return; if (mode === "online" && G && G.seats[me]) G.seats[me].cos = Object.assign({}, G.seats[me].cos || {}, eq || {}); applyRings(); renderPlayers(); }
+  return { start, stop, got, cosChanged, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; }, set sid(v) { soloSid = v || 0; saveSolo(); } };
 })();

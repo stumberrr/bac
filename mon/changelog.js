@@ -1,6 +1,6 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
- {n:7, v:"1.2", date:"Dec 2026", title:"The Old Call", items:[
+ {n:7, v:"1.2", date:"Dec 29, 2026", title:"The Old Call", items:[
   "🏝️ The Old Call: a whole new story after the Hall of Fame. Once you're the Champion, head back to Lobby Town. Somebody is waiting at Mortimer's door.",
   "🐾 48 new BACemon (the BACedex now goes up to 162), 30 new moves and 10 new Move Discs.",
   "⛵ New islands to explore, each with its own trial, new trainers and new places. Plus a few BACemon nobody has seen in a very long time.",
@@ -10,33 +10,33 @@ const MON_CHANGELOG = [
   "🗺️ The Town Map and Fly know all the new places.",
   "Your save keeps everything. Your completion % just has more to fill now: more BACemon, Discs, quests and post-game goals."
  ]},
- {n:6, v:"1.1.3", date:"Dec 2026", title:"No more getting stuck", items:[
+ {n:6, v:"1.1.3", date:"Dec 29, 2026", title:"No more getting stuck", items:[
   "🏭 Ride the belts to the top of the Utensils Minus Factory and you couldn't get back down. Now a conveyor on the right side takes you back to the factory floor.",
   "🚂 Fainting or using a Leave Call partway through a one-way trip could leave you with no way back. Now there's always a ride back.",
   "💾 Closing the game in the middle of one story scene could leave you stuck. Now the scene picks up where it left off.",
   "⚔️ Some trainers counted as beaten when you beat a different trainer. Now every trainer battles you.",
   "🔍 We also checked every spot on every map for other places you could get stuck."
  ]},
- {n:5, v:"1.1.2", date:"Dec 2026", title:"Stamp rarity and new profiles", items:[
+ {n:5, v:"1.1.2", date:"Dec 29, 2026", title:"Stamp rarity and new profiles", items:[
   "👥 Every stamp in the Stamp Book shows what % of players have it, and who.",
   "🌐 Player profiles show their stamps and highlights from every BAC game, including their BACemon progress.",
   "📜 Windows with more in them now show a scrollbar."
  ]},
- {n:4, v:"1.1.1", date:"Dec 2026", title:"Shiny new badges and more stamps", items:[
+ {n:4, v:"1.1.1", date:"Dec 28, 2026", title:"Shiny new badges and more stamps", items:[
   "🏅 Every Gym badge has its own design now, matching its Gym. They glint on your Trainer Card, and winning one shows it off big.",
   "📮 More stamps for BACemon (and 22 new ones across the BAC games), plus a 🏆 stamp leaderboard in the Stamp Book.",
   "🥯 A Bagel Day and 📞 100 achievements in Keep the Call Alive each add a sticker to your Trainer Card. Your first badge here also brings a buddy to Keep the Call Alive.",
   "Don’t want a sticker? Turn it off in the Stamp Book’s 🎁 Unlocks page.",
   "None of this changes your adventure or your completion %."
  ]},
- {n:3, v:"1.1", date:"Dec 2026", title:"Stamps and golden bagels", items:[
+ {n:3, v:"1.1", date:"Dec 28, 2026", title:"Stamps and golden bagels", items:[
   "📮 The BAC Stamp Book: one stamp collection for every BAC game. Open it from ONLINE, then STAMPS.",
   "🥯 The daily golden bagel hunt: today’s golden bagel sparkles somewhere in a town you’ve been to. The Bagel Detector knows which one. Find one in every BAC game for a Bagel Day.",
   "📺 The TVs, the arcade cabinet and the BACopoly table now show real news and scores from the other BAC games.",
   "⭐ Win a game of BACopoly to put a sticker on your Trainer Card. 🎲 And your first badge here unlocks BACemon dice in BACopoly.",
   "None of this changes your adventure or your completion %."
  ]},
- {n:2, v:"1.0.1", date:"Dec 2026", title:"Less guessing", items:[
+ {n:2, v:"1.0.1", date:"Dec 25, 2026", title:"Less guessing", items:[
   "See each starter before you pick it.",
   "Battles show how many BACemon each trainer has, with balls that go grey when one faints.",
   "Before you use a move, see its category, accuracy, what it does, and whether it's super effective.",
@@ -49,7 +49,7 @@ const MON_CHANGELOG = [
   "Hidden items: pressing A while standing right on top of one picks it up now.",
   "Fixed: a BACemon you switch in no longer shows its damage before it's actually hit.",
  ]},
- {n:1, v:"1.0", date:"Dec 2026", title:"A new BAC adventure", items:[
+ {n:1, v:"1.0", date:"Dec 24, 2026", title:"A new BAC adventure", items:[
   "Welcome in! A brand-new BAC game: pick your first BACemon, battle trainers, earn badges and fill the BACedex.",
   "Over 100 BACemon to catch, a whole region to explore, and plenty to do once you've seen the credits.",
   "Three save files: keep up to three games going, and delete one from the title screen when you want a fresh start.",

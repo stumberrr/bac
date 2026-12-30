@@ -68,7 +68,11 @@ function rulesList(s, online) {
   return [{ quick: "Quick (20 rounds)", std: "40 rounds", long: "Long (80 rounds)", classic: "No round limit (until one is left)" }[s.len] || (s.rounds ? s.rounds + " rounds" : "until one is left"),
     money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", online && s.pub !== undefined ? (s.pub ? "public" : "private") : "", s.deal ? s.deal + " dealt properties each" : "",
     s.auction ? (s.bidMode === "open" ? "open auctions" : "sealed-bid auctions") + "" : "no auctions", s.aucMort ? "mortgage to buy or bid" : "", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
-    s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : ""].filter(Boolean);
+    s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : "",
+    s.bets ? "⚔️ bets" : "", s.mini ? "🎮 minigames every " + s.mini + " rounds" : "", s.chaos ? (s.chaos === 2 ? "🌀 chaos every round" : "🌀 chaos events") : "", s.items ? "🎁 items" : "", s.speed ? "the BAC die" : "",
+    s.ot ? "overtime from round " + s.ot : "", s.shortage ? "housing shortage" : "", s.aucAll ? "everything goes to auction" : "", s.underdog ? "comeback bonus" : "", s.homeBonus ? "welcome-home bonus" : "", s.snake ? "snake eyes pay" : "",
+    s.runin ? "PVPHQ run-ins" : "", s.jackpot && s.jarSeed ? money(s.jarSeed) + " in the jar" : "", s.tax === "pct" ? "taxes by worth" : "", s.bail && s.bail !== 50 ? money(s.bail) + " bail" : "", s.timrek && s.timLvl === 0 ? "chill Timrek" : s.timrek && s.timLvl === 2 ? "terrible Timrek" : "",
+    s.bagels && s.bagelRate === 0 ? "few bagels" : s.bagels && s.bagelRate === 2 ? "lots of bagels" : ""].filter(Boolean);
 }
 
 /* ---------- the board ----------
@@ -125,6 +129,17 @@ const Board = (() => {
         bg = document.createElement("span"); bg.className = "bgl " + b; bg.dataset.k = b;
         bg.innerHTML = `<img src="img/${src}.png" alt="" onerror="if(!this.dataset.s){this.dataset.s=1;this.src='img/${src}.svg'}else{this.replaceWith('🥯')}">`; el.appendChild(bg);
       } else if (!b && bg) bg.remove();
+      const dr = (st.drops || []).find(d => d.sq === i), dk = dr ? dr.k : ""; let dg = el.querySelector(".drp");
+      if (dk && (!dg || dg.dataset.k !== dk)) {
+        if (dg) dg.remove(); dg = document.createElement("span"); dg.className = "drp " + dk; dg.dataset.k = dk;
+        dg.innerHTML = dk === "box" ? '<i class="mbox">🎁</i>' : `<img src="img/golden-bagel.png" alt="" onerror="this.replaceWith('🥯')">`; el.appendChild(dg);
+      } else if (!dk && dg) dg.remove();
+      el.classList.toggle("staked", !!(st.stk && st.stk[i]));
+      if (i === 20) {   // the BAC jar: how much is in it, right on the square
+        let jar = el.querySelector(".jar");
+        if (st.set.jackpot) { if (!jar) { jar = document.createElement("span"); jar.className = "jar"; el.appendChild(jar); } const t = "🏺 " + money(st.pot || 0); if (jar.textContent !== t) { jar.textContent = t; jar.classList.remove("bump"); void jar.offsetWidth; jar.classList.add("bump"); } jar.title = "The BAC jar: land on Back And Committed to take it all"; }
+        else if (jar) jar.remove();
+      }
       const tm = !!(st.tim && st.tim.sq === i); let tk = el.querySelector(".timk");
       if (tm && !tk) { tk = document.createElement("i"); tk.className = "timk timf"; tk.setAttribute("role", "img"); tk.setAttribute("aria-label", "Timrek is here"); el.appendChild(tk); } else if (!tm && tk) tk.remove();
       el.classList.toggle("timh", tm);
@@ -202,7 +217,12 @@ function evText(e, st) {
   switch (e.k) {
     case "start": return `🎬 The call begins! ${P(e.p)} ${e.p === VIEWER ? "go" : "goes"} first.`;
     case "round": return `— Round ${e.r} —`;
-    case "roll": return `🎲 ${P(e.p)} rolled ${e.d[0]} + ${e.d[1]}${e.d[0] === e.d[1] ? " (doubles!)" : ""}`;
+    case "roll": {
+      if (e.x === "aim") return `🎯 ${P(e.p)} aimed for exactly ${e.d[0]}`;
+      const two = e.d.length >= 2 ? `${e.d[0]} + ${e.d[1]}` : `${e.d[0]}`, dbl = e.d.length >= 2 && e.d[0] === e.d[1] ? " (doubles!)" : "";
+      const third = e.x === "speed" ? ` + the BAC die: ${["", "1", "2", "3", "📞 Mortimer", "📞 Mortimer", "🚂 Harpy Express"][e.d[2]]}` : e.x === "tri" ? ` + ${e.d[2]}` : "";
+      return `🎲 ${P(e.p)} rolled ${two}${third}${e.plus ? ` (+${e.plus} 🍔)` : ""}${dbl}${e.x === "lag" ? " (just one die 🐌)" : ""}`;
+    }
     case "roll2": return `🎲 ${P(e.p)} rolled ${e.d[0]} + ${e.d[1]} for the bill`;
     case "move": return `➡️ ${P(e.p)} → ${S(e.to)}`;
     case "go": return e.land ? `👋 ${P(e.p)} landed right on Welcome In! <span class="ok-t">+${money(e.amt)}</span>` : `👋 ${P(e.p)} passed Welcome In! <span class="ok-t">+${money(e.amt)}</span>`;
@@ -227,16 +247,16 @@ function evText(e, st) {
     case "owe": return `⚠️ ${P(e.p)} ${e.p === VIEWER ? "owe" : "owes"} ${money(e.amt)} and ${e.p === VIEWER ? "have" : "has"} to raise it`;
     case "card": return `${e.deck === "rng" ? "🎲 RNGdle" : "📅 Call Milestones"}: ${esc(cardText(e))}`;
     case "jail": return `📵 ${PS(e.p)} call dropped! ${P(e.p)} ${e.p === VIEWER ? "wake" : "wakes"} up in We Are Committed…`;
-    case "free": return `🔓 ${P(e.p)} got out of WAC${e.how === "doubles" ? " by rolling doubles" : e.how === "card" ? " with a BAC Invite" : " (paid ₵50)"}`;
+    case "free": return `🔓 ${P(e.p)} got out of WAC${e.how === "doubles" ? " by rolling doubles" : e.how === "card" ? " with a BAC Invite" : " (paid " + money(POLY.bailAmt(st)) + ")"}`;
     case "stay": return `⛓️ ${P(e.p)} ${isAre(e.p)} still stuck in WAC…`;
-    case "jail3": return `⛓️ Third try for ${p2(e.p)}: pay ₵50 and leave WAC`;
+    case "jail3": return `⛓️ Third try for ${p2(e.p)}: pay ${money(POLY.bailAmt(st))} and leave WAC`;
     case "speed": return `⚡ Three doubles in a row! ${PS(e.p)} connection overheated`;
     case "build": return `⬆️ ${P(e.p)} upgraded ${S(e.sq)}: ${esc(SQ[e.sq].u[e.lvl - 1])}${e.lvl === 5 ? " 👑 maxed out!" : ""}`;
     case "sell": return `⬇️ ${P(e.p)} sold an upgrade on ${S(e.sq)}`;
     case "mort": return `🏦 ${P(e.p)} mortgaged ${S(e.sq)} (+${money(e.amt)})`;
     case "unmort": return `🏦 ${P(e.p)} paid off ${S(e.sq)} (${money(e.amt)})`;
     case "set": return `✨ ${P(e.p)} completed <b>${esc(GROUPS[e.g].title)}</b> (the ${esc(GROUPS[e.g].name.toLowerCase())} set)! Rent doubles and upgrades unlock`;
-    case "offer": return `🤝 ${P(e.p)} sent ${p2(e.to)} a trade offer`;
+    case "offer": return e.bet ? `⚔️ ${P(e.p)} challenged ${p2(e.to)} to a bet (${BETN[e.bet] || "bet"})` : `🤝 ${P(e.p)} sent ${p2(e.to)} a trade offer`;
     case "trade": return `🤝 Trade done: ${P(e.p)} ⇄ ${p2(e.to)}. ${tradeSummary(st, e.p, e.give, e.get)}`;
     case "reject": return `🙅 ${P(e.to)} turned down ${ps2(e.p)} offer`;
     case "cancel": return `↩️ ${P(e.p)} took back an offer`;
@@ -246,7 +266,7 @@ function evText(e, st) {
     case "bagel": return e.b === "gold" ? `🥯 ${P(e.p)} grabbed the golden bagel! <span class="ok-t">+${money(e.amt)}</span>` : e.b === "blessed" ? `😇 ${PS(e.p)} red bagel was BLESSED! <span class="ok-t">+${money(e.amt)}</span>` : e.b === "red" ? `🥯 Timrek’s counterfeit bagel! ${P(e.p)} lost <span class="bad-t">${money(e.amt)}</span>` : `❄️ Winter is coming: ${P(e.p)} ${isAre(e.p)} frozen and ${e.p === VIEWER ? "skip" : "skips"} the next turn`;
     case "bagelgone": return `🥯 The bagel on ${S(e.sq)} went stale`;
     case "timup": return `${TIMF} <b>Timrek the Terrible</b> took the host chair at ${S(e.sq)}! It earns ${e.o >= 0 ? p2(e.o) : "its owner"} nothing until someone lands there and beats him.`;
-    case "timmeet": return `${TIMF} ${P(e.p)} ran into Timrek at ${S(e.sq)}! Fight him (roll ${e.need} or more for ${money(e.amt)}) or agree to his terms (₵50)`;
+    case "timmeet": return `${TIMF} ${P(e.p)} ran into Timrek at ${S(e.sq)}! Fight him (roll ${e.need} or more for ${money(e.amt)}) or agree to his terms (${money(POLY.timTerms(st))})`;
     case "timbeat": return `🏆 ${P(e.p)} rolled a ${e.d} and beat Timrek the Terrible! The chair is safe. <span class="ok-t">+${money(e.amt)}</span> He’ll be back, and tougher.`;
     case "timwin": return `${TIMF} ${P(e.p)} rolled a ${e.d} (needed ${e.need}). Timrek wins, keeps the chair and charges <span class="bad-t">${money(e.amt)}</span>`;
     case "timpay": return `📜 ${P(e.p)} agreed to Timrek’s terms of service (${money(e.amt)})`;
@@ -263,9 +283,47 @@ function evText(e, st) {
     case "left": return `🚪 ${P(e.p)} left. A bot is playing ${e.p === VIEWER ? "your" : "their"} seat`;
     case "dealt": return `🃏 ${P(e.p)} ${e.p === VIEWER ? "were" : "was"} dealt ${e.sqs.map(S).join(", ")}`;
     case "turn": return null;
+    // 2.0
+    case "snake": return `🐍 Snake eyes! ${P(e.p)} rolled double 1s: <span class="ok-t">+${money(e.amt)}</span>`;
+    case "triples": return `🎯 TRIPLES on the BAC die! ${P(e.p)} can go to any square`;
+    case "buspick": return `🚂 ${P(e.p)} rode the Harpy Express ${Math.abs(e.n)} space${Math.abs(e.n) === 1 ? "" : "s"}`;
+    case "warp": return `🎯 ${P(e.p)} jumped to ${S(e.to)}`;
+    case "callmv": return `📞 Mortimer calls ${p2(e.p)} on to ${S(e.to)}`;
+    case "callnone": return `📞 Mortimer called, but there was nowhere to go`;
+    case "again": return `🔁 ${P(e.p)} ${e.p === VIEWER ? "get" : "gets"} another roll`;
+    case "home": return `🏠 Welcome home! ${P(e.p)} landed on ${e.p === VIEWER ? "your" : "their"} own ${S(e.sq)}: <span class="ok-t">+${money(e.amt)}</span>`;
+    case "runin": return `⚔️ PVPHQ run-in! ${P(e.p)} rolled ${e.d[0]}, ${p2(e.o)} rolled ${e.d[1]}: ${e.w < 0 ? "a tie, nobody pays" : `${p2(e.w)} ${e.w === VIEWER ? "win" : "wins"} <span class="ok-t">${money(e.amt)}</span>`}`;
+    case "ironblock": return `🦸 ${PS(e.p)} Ironman Suit blocked <b>${money(e.amt)}</b> rent at ${S(e.sq)}!`;
+    case "ironround": return `🦸 Is that Ironman? It’s ${p2(e.p)}! No rent at ${S(e.sq)} (${money(e.amt)} saved)`;
+    case "itemget": return `${ITEMS2(e.it).e} ${P(e.p)} got ${ITEMS2(e.it).a} <b>${esc(ITEMS2(e.it).n)}</b>${e.why === "box" ? " from a mystery box" : e.why === "mini" ? " for winning the minigame" : e.why === "card" ? "" : e.why === "gift" ? " from a Mystery Gift" : ""}`;
+    case "itemfull": return `🎒 ${PS(e.p)} pockets are full: <span class="ok-t">+${money(e.amt)}</span> instead`;
+    case "item": return `${ITEMS2(e.it).e} ${P(e.p)} used <b>${esc(ITEMS2(e.it).n)}</b>${e.t !== null && e.t !== undefined && POLY.ITEMS[e.it] && POLY.ITEMS[e.it].t === "pl" ? " on " + p2(e.t) : e.t !== null && e.t !== undefined && POLY.ITEMS[e.it] && (POLY.ITEMS[e.it].t === "sq" || POLY.ITEMS[e.it].t === "rr") ? ": " + S(e.t) : e.it === "aim" ? ": " + e.t : ""}`;
+    case "mirror": return `🪞 ${PS(e.p)} mirror bounced ${ps2(e.o)} ${esc(ITEMS2(e.it).n)} right back!`;
+    case "tswap": return `🔀 ${P(e.p)} and ${p2(e.o)} swapped places`;
+    case "ufo": return `🛸 Brandon’s pet alien beamed ${p2(e.p)} to ${S(e.to)}`;
+    case "magnet": return `🧲 ${P(e.p)} pulled in everything on the board`;
+    case "dropup": return e.b === "box" ? `🎁 Mystery box${e.sqs.length > 1 ? "es" : ""} on ${e.sqs.map(S).join(", ")}!` : `🌧️ Golden bagels on ${e.sqs.map(S).join(", ")}!`;
+    case "dropgone": return null;
+    case "chaos": { const c = POLY.CHAOS[e.c] || {}; return `🌀 <b>CHAOS: ${c.e || ""} ${esc(c.n || e.c)}</b>. ${esc(c.d || "")}${e.c === "ironman" && e.p >= 0 ? ` It’s ${p2(e.p)}!` : ""}`; }
+    case "hop": return `🔀 Server hop! ${e.moves.length} piece${e.moves.length === 1 ? "" : "s"} got shuffled around`;
+    case "pswap": return `🔁 Property swap: ${P(e.a[0])} got ${S(e.b[1])}, ${p2(e.b[0])} got ${S(e.a[1])}`;
+    case "jarup": return `🏺 The bank dropped <span class="ok-t">${money(e.amt)}</span> in the BAC jar`;
+    case "chaosnone": return `🌀 …nothing to swap. Lucky.`;
+    case "ot": return `⏰ <b>Overtime!</b> All rent is now ×${e.m}`;
+    case "minigo": { const m = POLY.MINIS[e.g] || {}; return `🎮 <b>Minigame: ${m.e || ""} ${esc(m.n || "")}</b>! Everyone plays`; }
+    case "mpick": return null;
+    case "minires": { const m = POLY.MINIS[e.g] || {}, w = e.res.filter(r => r[3] === 0 && r[1] > 0); return `🎮 ${esc(m.n || "Minigame")}: ${w.length ? w.map(r => p2(r[0])).join(" & ") + ` ${w.length > 1 || w[0][0] === VIEWER ? "win" : "wins"} with ${w[0][1]} points <span class="ok-t">+${money(w[0][2])}</span>` : "nobody scored"}`; }
+    case "duel": return `⚔️ ${P(e.p)} and ${p2(e.to)} are settling a bet with ${BETN[e.g] || "a duel"}${e.g === "mini" && POLY.MINIS[e.mg] ? ": " + esc(POLY.MINIS[e.mg].n) : ""}`;
+    case "dpick": return null;
+    case "dtie": return `✊ Rock paper scissors: a tie! Pick again`;
+    case "betres": { const l = e.w === e.p ? e.to : e.p, x = e.w === e.p ? e.get : e.give; return `⚔️ ${P(e.w)} won the bet${e.g === "coin" ? ` (the coin landed ${e.side === 0 ? "heads" : "tails"})` : e.g === "dice" && e.d ? ` (${e.d[0][0] + e.d[0][1]} vs ${e.d[1][0] + e.d[1][1]})` : e.g === "rps" && e.picks ? ` (${RPS[e.picks[0]]} vs ${RPS[e.picks[1]]})` : e.picks ? ` (${e.picks[0]} vs ${e.picks[1]} points)` : ""}${e.forfeit ? " by forfeit" : e.late ? " (time ran out)" : ""} and ${e.w === VIEWER ? "take" : "takes"} ${sideText(st, x)} from ${p2(l)}`; }
     default: return null;
   }
 }
+// 2.0 helpers for the words
+const BETN = { coin: "🪙 a coin flip", dice: "🎲 a high roll", rps: "✊ rock paper scissors", draw: "⚡ a quick draw", mini: "🎮 a minigame" };
+const RPS = ["✊ rock", "✋ paper", "✌️ scissors"];
+function ITEMS2(k) { const I = POLY.ITEMS[k] || { n: k, e: "❔" }; return { n: I.n, e: I.e, a: /^[AEIOU]/.test(I.n) ? "an" : "a", d: I.d || "" }; }
 function bidList(b, st) { const k = Object.keys(b || {}); if (!k.length) return ""; return ` <span class="muted small">(${k.map(i => esc(st.pl[i] ? st.pl[i].n : "?") + " " + money(b[i])).join(", ")})</span>`; }
 function sideText(st, x) {
   const bits = [];

@@ -15,6 +15,7 @@ const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 864e5, LIVE_IDLE = 7 * 864e5, 
 const TIMERS = [45, 90, 150, 300];             // seconds a player gets for each decision before the game plays it for them
 const BID_MS = 25000;                          // sealed-bid auctions: time to bid
 const OPEN_BID_MS = 20000;                     // open auctions: time for each turn to raise or drop out
+const MINI_MS = 90000;                         // 2.0 minigames: time to play and send a score (missing one doesn't count as being away)
 const AFK_AUTO = 2;                            // timeouts in a row before a bot takes over the seat (until the player acts again)
 const GRACE_MS = 60000;                        // public games: once a bot is playing for someone who stopped, they get this long to tap I'm back. After that anyone watching can take the seat (it stays theirs until someone does)
 const WAIT_MAX = 15000, WAIT_STEP = 1100;      // long-poll: hold a request this long, checking the database this often (stays far under 50 queries a request)
@@ -57,7 +58,7 @@ const profObj = r => (r ? { xp: r.xp, coins: r.coins, ach: J(r.ach, []), tot: J(
 // a profile plus what stamps from other BAC games unlock here (x = { dice: true, ... }, see CROSS in stampdata.js)
 async function profX(env, uid, row) { const p = profObj(row === undefined ? await profRow(env, uid) : row); try { p.x = await stampCross(env, uid); } catch (e) { p.x = {}; } return p; }
 // what's equipped (anything no longer unlocked falls back to the default)
-const eqOf = p => { const e = p.eq || {}, ok = (slot, d) => (e[slot] && PG.cosUnlocked(p, slot, e[slot]) ? e[slot] : d); return { dice: ok("dice", "classic"), ring: ok("ring", "none"), title: ok("title", "none") }; };
+const eqOf = p => { const e = p.eq || {}, ok = (slot, d) => (e[slot] && PG.cosUnlocked(p, slot, e[slot]) ? e[slot] : d), D = PG.COS_DEF || { dice: "classic", ring: "none", title: "none" }, o = {}; Object.keys(D).forEach(k => { o[k] = ok(k, D[k]); }); return o; };
 function profOut(p) { const L = PG.levelOf(p.xp); return { xp: p.xp, level: L.level, into: L.into, need: L.need, coins: p.coins, ach: p.ach, owned: p.owned, eq: eqOf(p), tot: p.tot, x: p.x || {}, soloLeft: Math.max(0, SOLO_DAY - (p.solo_day === new Date().toISOString().slice(0, 10) ? p.solo_n : 0)) }; }
 // cosmetics that a level or an achievement just unlocked
 const unlocksBetween = (a, b) => Object.keys(PG.COS).flatMap(slot => PG.COS[slot].filter(c => (c.lvl || c.ach) && !PG.cosUnlocked(a, slot, c.id) && PG.cosUnlocked(b, slot, c.id)).map(c => ({ slot, id: c.id, n: c.n })));
@@ -84,6 +85,19 @@ async function finishRewards(env, g, s, seats) {
   const w = seats[s.win]; if (w && w.u && !w.left && people.length >= 2) await stampPolyWin(env, g.id, w.u, people.length);
 }
 const seatCos = async (env, uid) => eqOf(await profX(env, uid));
+// 🎨 changed something mid-game: update your seat in every lobby and game you're in (a quick retry if a move lands at the same moment)
+async function seatsWear(env, uid, cos) {
+  const rows = (await env.DB.prepare("SELECT g.id FROM poly_seats p JOIN poly_games g ON g.id = p.game_id WHERE p.user_id = ? AND g.status IN ('lobby', 'live')").bind(uid).all()).results || [];
+  for (const r of rows.slice(0, MAX_ACTIVE)) {
+    for (let k = 0; k < 3; k++) {
+      const g = await loadGame(env, r.id); if (!g) break;
+      const seats = J(g.seats, []), i = seats.findIndex(x => x.u === uid); if (i < 0) break;
+      seats[i].cos = cos;
+      const u = await env.DB.prepare("UPDATE poly_games SET seats = ?, rev = rev + 1, updated = ? WHERE id = ? AND rev = ?").bind(JSON.stringify(seats), Date.now(), g.id, g.rev).run();
+      if (u.meta && u.meta.changes) break;
+    }
+  }
+}
 // players who already played ranked online games before levels existed start with credit for them: 100 XP a game, and the achievements their record already earns
 async function seedProf(env, uid) {
   const st = await env.DB.prepare("SELECT games, wins FROM poly_stats WHERE user_id = ?").bind(uid).first();
@@ -152,6 +166,7 @@ function gameOut(g, uid) {
     seats: seats.map((x, i) => ({ n: x.n, tok: x.tok, b: x.b || 0, av: x.av || "", id: x.u || null, me: !!uid && x.u === uid, left: !!x.left, auto: !!(meta.auto && meta.auto[i]), joined: !!x.joined, cos: x.cos || null, gr: (meta.auto && meta.auto[i] && meta.grace && meta.grace[i]) || 0, away: isAway(meta, i, x) })),
     set: J(g.settings, {}), rev: g.rev, crev: meta.crev || 0, state: st, dl: meta.dl || 0, now: Date.now(), chat: meta.chat || [],
     open: g.status === "live" && meta.open && meta.open.until > Date.now() && !(meta.open.away && !(meta.auto && meta.auto[meta.open.seat])) ? meta.open : null, watch: you < 0,
+    rematch: meta.rematch || 0,
   };
 }
 const loadGame = (env, id) => env.DB.prepare("SELECT * FROM poly_games WHERE id = ?").bind(id).first();
@@ -169,7 +184,7 @@ function schedule(s, meta, now, newEvents) {
   });
   const need = POLY.needs(s), humans = need.filter(i => !isAuto(s, meta, i)), botsDue = POLY.pending(s).filter(i => isAuto(s, meta, i));
   const set = meta.set || {};
-  meta.dl = humans.length ? now + (s.ph === "bid" ? (s.auc && s.auc.open ? OPEN_BID_MS : BID_MS) : (set.timer || 90) * 1000) : 0;
+  meta.dl = humans.length ? now + (s.ph === "bid" ? (s.auc && s.auc.open ? OPEN_BID_MS : BID_MS) : s.ph === "mini" ? MINI_MS : (set.timer || 90) * 1000) : 0;
   // give everyone's screen time to animate what just happened before the next bot move
   meta.bot = botsDue.length ? now + Math.max(1200, Math.min(6500, 650 + 420 * (newEvents || 0))) : 0;
 }
@@ -183,11 +198,13 @@ async function tick(env, g) {
   meta.afk = meta.afk || s.pl.map(() => 0); meta.auto = meta.auto || s.pl.map(() => 0); meta.set = meta.set || J(g.settings, {});
   // 1) humans who ran out of time: play the move the game needs for them (safe choices), and count a strike
   if (meta.dl && now >= meta.dl) {
+    const miniTO = s.ph === "mini";   // didn't play a minigame in time: it scores 0, but isn't a strike
     for (const i of POLY.needs(s).filter(i => !isAuto(s, meta, i))) {
       for (let k = 0; k < 25 && POLY.needs(s).includes(i) && s.ph !== "over"; k++) {
         const a = POLY.bot(s, i, rng, { afk: true }); if (!a) break;
         const r = POLY.act(s, i, a, rng); if (r.error) break; s = r.state; changed = true;
       }
+      if (miniTO) continue;
       meta.afk[i] = (meta.afk[i] || 0) + 1;
       if (meta.afk[i] >= AFK_AUTO && !meta.auto[i]) { meta.auto[i] = 1; pushChat(meta, i, -1); }
     }
@@ -197,7 +214,7 @@ async function tick(env, g) {
     let lastBot = -1;
     while (steps < 16 && s.ph !== "over") {
       const need = POLY.needs(s), pend = POLY.pending(s);
-      const i = need.find(x => isAuto(s, meta, x)) ?? pend.find(x => isAuto(s, meta, x) && s.trades.some(t => t.to === x));
+      const i = need.find(x => isAuto(s, meta, x)) ?? pend.find(x => isAuto(s, meta, x) && (POLY.botDue ? POLY.botDue(s, x) : s.trades.some(t => t.to === x)));
       if (i === undefined) break;
       if (lastBot >= 0 && i !== lastBot && need.includes(i) && i === s.cur && s.ph === "roll") break;   // the next bot's turn waits for the next tick
       const a = POLY.bot(s, i, rng, meta.auto[i] && !s.pl[i].bot ? { afk: true, reject: true } : {}); if (!a) break;
@@ -336,6 +353,46 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
     const id = r.meta.last_row_id;
     await env.DB.prepare("INSERT INTO poly_seats (game_id, user_id, seat) VALUES (?, ?, 0)").bind(id, user.id).run();
     return json(req, env, { ok: true, game: gameOut(await loadGame(env, id), user.id) });
+  }
+
+  if (path === "/poly/rematch" && m === "POST") {
+    const b = await body(), id = int(b.id), old = await loadGame(env, id);
+    if (!old) return fail(req, env, 404, "That game is gone.");
+    const oseats = J(old.seats, []); if (!oseats.some(x => x.u === user.id)) return fail(req, env, 403, "You weren’t in that game.");
+    if (old.status !== "done") return fail(req, env, 409, "That game isn’t over yet.");
+    const om = J(old.meta, {});
+    if (om.rematch) {   // someone already set it up: join it
+      const rg = await loadGame(env, om.rematch);
+      if (rg && rg.status === "lobby") {
+        const seats = J(rg.seats, []); if (seats.some(x => x.u === user.id)) return json(req, env, { ok: true, game: gameOut(rg, user.id) });
+        if (seats.length >= MAX_SEATS) return fail(req, env, 409, "The rematch is full.");
+        const mine = oseats.find(x => x.u === user.id);
+        seats.push({ u: user.id, b: 0, n: me.n, av: me.av, tok: freeToken(seats, mine ? mine.tok : 0), cos: await seatCos(env, user.id) });
+        const r = await env.DB.prepare("UPDATE poly_games SET seats = ?, rev = rev + 1, updated = ? WHERE id = ? AND rev = ? AND status = 'lobby'").bind(JSON.stringify(seats), Date.now(), rg.id, rg.rev).run();
+        if (!(r.meta && r.meta.changes)) return fail(req, env, 409, "The lobby just changed. Try again.");
+        await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO poly_seats (game_id, user_id, seat) VALUES (?, ?, ?)").bind(rg.id, user.id, seats.length - 1), env.DB.prepare("DELETE FROM poly_invites WHERE game_id = ? AND user_id = ?").bind(rg.id, user.id)]);
+        return json(req, env, { ok: true, game: gameOut(await loadGame(env, rg.id), user.id) });
+      }
+      if (rg && rg.status === "live") return fail(req, env, 409, "The rematch already started.");
+    }
+    const act = (await env.DB.prepare("SELECT COUNT(*) AS n FROM poly_seats p JOIN poly_games g ON g.id = p.game_id WHERE p.user_id = ? AND g.status IN ('lobby', 'live')").bind(user.id).first()).n;
+    if (act >= MAX_ACTIVE) return fail(req, env, 400, "You’re in " + MAX_ACTIVE + " games already. Finish or leave one first.");
+    const set = cleanSettings(J(old.settings, {})), mine = oseats.find(x => x.u === user.id);
+    const seats = [{ u: user.id, b: 0, n: me.n, av: me.av, tok: mine ? mine.tok : 0, cos: await seatCos(env, user.id) }];
+    oseats.filter(x => !x.u && x.b).forEach(x => { const tok = freeToken(seats, x.tok); seats.push({ u: null, b: x.b, n: POLY.CALLERS[tok][0], tok }); });
+    let code = newCode();
+    for (let i = 0; i < 5 && await env.DB.prepare("SELECT 1 FROM poly_games WHERE code = ? AND status IN ('lobby', 'live')").bind(code).first(); i++) code = newCode();
+    const now = Date.now();
+    const r = await env.DB.prepare("INSERT INTO poly_games (code, host, status, seats, settings, rev, meta, created, updated) VALUES (?, ?, 'lobby', ?, ?, 1, ?, ?, ?)").bind(code, user.id, JSON.stringify(seats), JSON.stringify(set), JSON.stringify({ crev: 0, chat: [] }), now, now).run();
+    const nid = r.meta.last_row_id;
+    const others = [...new Set(oseats.filter(x => x.u && x.u !== user.id).map(x => x.u))];
+    await env.DB.batch([env.DB.prepare("INSERT INTO poly_seats (game_id, user_id, seat) VALUES (?, ?, 0)").bind(nid, user.id)].concat(others.map(u => env.DB.prepare("INSERT OR REPLACE INTO poly_invites (game_id, user_id, from_id, created) VALUES (?, ?, ?, ?)").bind(nid, u, user.id, now))));
+    for (let k = 0; k < 3; k++) {   // the finished game points at the rematch, so everyone's game-over screen can offer it
+      const og = await loadGame(env, id), m2 = J(og.meta, {}); m2.rematch = nid;
+      const u = await env.DB.prepare("UPDATE poly_games SET meta = ?, rev = rev + 1 WHERE id = ? AND rev = ?").bind(JSON.stringify(m2), id, og.rev).run();
+      if (u.meta && u.meta.changes) break;
+    }
+    return json(req, env, { ok: true, game: gameOut(await loadGame(env, nid), user.id) });
   }
 
   if (path === "/poly/join" && m === "POST") {
@@ -585,7 +642,9 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
     const players = row.bots + 1, maxR = row.rounds || 150;
     const sum = { rounds: num("rounds", maxR), len: ["quick", "std", "long", "classic"].includes(x.len) ? x.len : "", place: Math.max(1, Math.min(players, num("place", 6) || players)), worth: num("worth", 100000), props: num("props", 28),
       sets: num("sets", 8), crown: num("crown", 22), ups: num("ups", 110), big: num("big", 20000), rent: num("rent", 1e6), tim: num("tim", 20), bagel: num("bagel", 40), trades: num("trades", 40), auc: num("auc", 28), jail: num("jail", 40),
-      dbl: num("dbl", 80), owed: bit("owed"), ko: num("ko", players - 1), laps: num("laps", 60), out: bit("out"), players, humans: 0, gaveUp: bit("gaveUp") };
+      dbl: num("dbl", 80), owed: bit("owed"), ko: num("ko", players - 1), laps: num("laps", 60), out: bit("out"), players, humans: 0, gaveUp: bit("gaveUp"),
+      minis: num("minis", 40), bets: num("bets", 60), betbig: num("betbig", 100000), rpsw: num("rpsw", 60), items: num("items", 120), tri: num("tri", 40), runin: num("runin", 120), iron: num("iron", 60),
+      chaos: bit("chaos"), mini: bit("mini"), ot: bit("ot") };
     sum.win = bit("win") && sum.place === 1 && !sum.out ? 1 : 0; if (sum.win) sum.place = 1;
     if (sum.len === "classic" && row.rounds) sum.len = "";   // a Classic game has no round limit
     if (now - row.started < sum.rounds * 2000) sum.gaveUp = 1;   // finished faster than the bots could play it (skipped to the end): only a little XP
@@ -604,13 +663,14 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
         if (p.coins < c.price) return fail(req, env, 400, "You need " + (c.price - p.coins) + " more coins.");
         const owned = p.owned.concat(slot + ":" + id), eq = { ...p.eq, [slot]: id };
         const u = await env.DB.prepare("UPDATE poly_prof SET coins = coins - ?, owned = ?, eq = ?, updated = ? WHERE user_id = ? AND coins >= ? AND owned = ?").bind(c.price, JSON.stringify(owned), JSON.stringify(eq), Date.now(), user.id, c.price, r.owned).run();
-        if (u.meta && u.meta.changes) return json(req, env, { ok: true, prof: profOut({ ...p, coins: p.coins - c.price, owned, eq }) });
+        if (u.meta && u.meta.changes) { const np = { ...p, coins: p.coins - c.price, owned, eq }; await seatsWear(env, user.id, eqOf(np)); return json(req, env, { ok: true, prof: profOut(np) }); }
         continue;   // something changed at the same moment: try again
       }
       if (b.op === "equip") {
         if (!PG.cosUnlocked(p, slot, id)) return fail(req, env, 400, "You haven’t unlocked that yet.");
         const eq = { ...p.eq, [slot]: id };
         await env.DB.prepare("INSERT INTO poly_prof (user_id, eq, updated) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET eq = excluded.eq, updated = excluded.updated").bind(user.id, JSON.stringify(eq), Date.now()).run();
+        await seatsWear(env, user.id, eqOf({ ...p, eq }));
         return json(req, env, { ok: true, prof: profOut({ ...p, eq }) });
       }
       return fail(req, env, 400, "Bad request.");
