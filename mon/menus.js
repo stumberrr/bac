@@ -156,7 +156,9 @@
       const it = D.ITEMS[r]; idx = bagList(POCKETS[pocket][0]).indexOf(r);
       if (o.battle) {
         if (it.fx.ball) return { item: r, ball: true };
+        if (M.nuzRule && M.nuzRule("noitems")) { await M.say("No items in battle: that's one of this run's rules. Only balls."); continue; }
         if (!(it.fx.heal || it.fx.cure || it.fx.revive || it.fx.pp)) { await M.say("You can't use that now."); continue; }
+        if (it.fx.revive && M.nuzOn && M.nuzOn()) { await M.say("In a Nuzlocke, a BACemon that faints is gone for good. No bringing it back."); continue; }
         const k = await M.partyMenu({ pick: true, msg: "Use on which BACemon?" });
         if (k === null || k < 0) continue;
         const m = M.G.party[k];
@@ -207,6 +209,7 @@
   }
   async function useItem(id) {
     const it = D.ITEMS[id], fx = it.fx, G = M.G;
+    if (fx.revive && M.nuzOn && M.nuzOn()) { await M.say("In a Nuzlocke, a BACemon that faints is gone for good. No bringing it back."); return; }
     if (fx.heal || fx.cure || fx.revive || fx.pp) {
       for (;;) {
         const k = await M.partyMenu({ pick: true, msg: "Use on which BACemon?" }); if (k === null || k < 0) return;
@@ -217,7 +220,8 @@
       }
     }
     if (fx.candy) {
-      const k = await M.partyMenu({ pick: true, msg: "Feed it to which BACemon?", filter: m => m.lv >= 100 ? "It's already at the top level!" : null }); if (k === null || k < 0) return;
+      const cap = M.nuzCap ? M.nuzCap() : 0;   // a Nuzlocke level cap
+      const k = await M.partyMenu({ pick: true, msg: "Feed it to which BACemon?", filter: m => m.lv >= 100 ? "It's already at the top level!" : cap && m.lv >= cap ? "It's at the level cap (Lv " + cap + ")!" : null }); if (k === null || k < 0) return;
       const m = G.party[k], s = D.SPECIES[m.id]; M.removeItem(id);
       const ev = []; B.addExp(m, D.expFor(s.grow, m.lv + 1) - m.exp, ev, k);
       M.sfx && M.sfx("levelUp"); await M.say(B.name(m) + " grew to Lv. " + m.lv + "!");

@@ -1,5 +1,15 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:10, v:"1.3", date:"Dec 30, 2026", title:"Nuzlocke and Soul Link runs", items:[
+  "🛡️ Nuzlocke runs: pick NUZLOCKE after NEW GAME. You can only catch the first wild BACemon you meet in each area, a BACemon that faints is gone for good, and if your whole team faints the run is over.",
+  "📋 Pick extra rules when you start: nicknames, and the hardcore ones, level caps and no items in battle. Every rule only makes the run harder, each one says what it does on the rules screen, and they all lock once the run starts.",
+  "💯 Every run goes for its own 100%, on a new page of your Trainer Card: badges, the Champion, discs, side quests and the post-game, done while the run is still going. It leaves out the BACedex and anything a run can't always do, like the BACoffs Cup, so a run can always get there. It's separate from the normal 100%.",
+  "🔗 Soul Link: a Nuzlocke with a friend. Pick SOUL LINK after NEW GAME and invite a BAC friend (or join their invite). The two BACemon from the same area are a pair: when one falls, so does the other. And you can't both have the same BACemon.",
+  "⏳ In a Soul Link you play in step: neither of you can catch in a new area or take on the next big battle while the other is behind. You share one % (your two cards averaged), you can see each other's Trainer Card, and you win together.",
+  "📖 RUN on the START menu shows your rules, the level cap, every area you've used and the BACemon you've lost. END RUN stops a run whenever you like, and the file carries on as a normal game.",
+  "🏆 New leaderboards (best run and fastest Champion, for Nuzlocke and for Soul Link) and 8 new stamps, including Nuzlocke 100% and Soul Link 100%. Five of them unlock titles in BACopoly.",
+  "🃏 The Trainer Card's POST-GAME page fits on the screen again."
+ ]},
  {n:9, v:"1.2.2", date:"Dec 30, 2026", title:"The all-time BACedex", items:[
   "📖 New on the title screen: BACEDEX, with every BACemon you've seen or caught in any of your save files. From now on it keeps them even if you delete a save file, and when you're logged in it follows you to every device.",
   "🌟 It remembers your golden BACemon too, and once you've caught what something evolves into, it shows when it evolves.",

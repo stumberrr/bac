@@ -86,6 +86,7 @@
   M.hasSave = () => [1, 2, 3].some(n => { try { return !!localStorage.getItem(M.slotKey(n)); } catch (e) { return false; } });
   M.save = function (quiet) {
     if (!M.G || M.noSave) return false;
+    if (M.nuzCheck) M.nuzCheck();   // a Nuzlocke run: did it just reach its finish line? (mon/nuzlocke.js)
     M.G.saved = Date.now();
     try { localStorage.setItem(M.slotKey(), JSON.stringify(M.G)); } catch (e) { if (!quiet) console.warn(e); return false; }
     if (M.cloudSave) M.cloudSave(quiet);
@@ -156,7 +157,14 @@
       const pick = r < 0 ? null : (typeof items[r] === "string" ? items[r] : items[r].t);
       if (pick === "CONTINUE") { M.G = save; await continueGame(); return; }
       if (pick === "SAVE FILES") { const n = await saveFiles(); if (n) { M.setSlot(n); M.G = M.readSlot(n); await continueGame(); return; } continue; }
-      if (pick === "NEW GAME") { const n = await pickNewFile(files); if (!n) continue; M.setSlot(n); await newGame(); return; }
+      if (pick === "NEW GAME") {
+        const n = await pickNewFile(files); if (!n) continue;
+        const inv = M.linkInvites ? M.linkInvites() : 0, about = ["The full adventure, the usual way.", "A tougher run: one catch per area, and a BACemon that faints is gone for good.", inv ? "A Nuzlocke with a friend. You have an invite waiting!" : "A Nuzlocke with a friend, linked: your catches live and fall together."];
+        const kind = M.nuzSetup ? await M.menu(["NORMAL GAME", "NUZLOCKE", inv ? "SOUL LINK (" + inv + ")" : "SOUL LINK"], { x: 128, y: 84, w: 108, info: k => { M.box(4, 84, 120, 58); M.wrap(about[k], 104).slice(0, 4).forEach((ln, j) => M.text(ln, 12, 92 + j * 12)); } }) : 0;
+        if (kind < 0) continue;
+        let nuz = null; if (kind > 0) { M.titleScene.menu = false; nuz = kind === 1 ? await M.nuzSetup() : await M.soulSetup(); if (!nuz) continue; }
+        M.setSlot(n); await newGame(nuz); return;
+      }
       if (pick === "BACEDEX") { await M.dexMenu({ all: true }); continue; }   // every BACemon from every save file (no game is loaded)
       if (pick === "OPTIONS") { M.G = M.G || M.newState(); M.noSave = true; await M.optionsMenu(); M.noSave = false; M.G = null; }
     }
@@ -165,6 +173,7 @@
   function fileBox(g, x, y, n) {
     M.box(x, y, 140, 72); M.text(g.name, x + 10, y + 8); if (n) M.rtext("FILE " + n, x + 130, y + 8, "#a04020"); M.text("BACedex", x + 10, y + 22); M.rtext(String(Object.keys(g.dex.caught).length), x + 130, y + 22);
     M.text("Badges", x + 10, y + 34); M.rtext(String(g.badges.length), x + 130, y + 34); M.text("Time", x + 10, y + 46); M.rtext(M.playTime(g.ms), x + 130, y + 46);
+    if (g.nuz && M.nuzStatus) { M.text("Run", x + 10, y + 58); M.rtext(M.nuzStatus(g), x + 130, y + 58, g.nuz.won ? "#c89010" : g.nuz.over ? "#a04040" : "#6a3a9a"); return; }
     const c = M.completion && M.completion(g); if (c) { M.text("Complete", x + 10, y + 58); M.rtext(c.pct + "%", x + 130, y + 58, c.pct >= 100 ? "#c89010" : undefined); }
   }
   const fileRows = files => files.map((g, k) => "FILE " + (k + 1)).concat(["BACK"]);
@@ -226,8 +235,9 @@
       }
     },
   };
-  async function newGame() {
+  async function newGame(nuz) {
     M.G = M.newState();
+    if (nuz) M.G.nuz = nuz;   // a Nuzlocke run (mon/nuzlocke.js)
     await M.fade(true, 14);
     M.scene = M.introScene; M.introScene.show = null; M.music && M.music("intro");
     await M.fade(false, 14);
@@ -305,6 +315,7 @@
       if (M.G.party.length) items.push("BACEMON");
       items.push("BAG");
       if (M.questMenu) items.push("QUESTS");
+      if (M.G.nuz && M.nuzMenu) items.push("RUN");   // a Nuzlocke run's rules, the areas used and the fallen
       items.push(M.G.name.toUpperCase(), "SAVE", "OPTIONS", "ONLINE", "EXIT");
       const r = await M.menu(items, { x: 164, y: 2, w: 74, i: Math.min(lastMenu, items.length - 1), start: true, rows: 9 });
       if (r < 0 || items[r] === "EXIT") return;
@@ -316,6 +327,7 @@
       else if (k === "SAVE") { if (await saveMenu()) return; }
       else if (k === "OPTIONS") await M.optionsMenu();
       else if (k === "QUESTS") await M.questMenu();
+      else if (k === "RUN") await M.nuzMenu();
       else if (k === "ONLINE") await (M.onlineMenu ? M.onlineMenu() : M.say("Online features are loading..."));
       else await M.trainerCard();
     }
@@ -331,48 +343,118 @@
   // no spoilers: a row with nothing in it yet is ??? ... unless every row you've started is full, then the next one shows
   const reveal = list => { const shown = list.map(r => r[1] > 0); if (list.every((r, k) => !shown[k] || r[1] >= r[2])) { const k = shown.indexOf(false); if (k >= 0) shown[k] = true; } return shown; };
   M.trainerCard = async function () {
-    const G = M.G, c = M.completion && M.completion(), pages = c ? (c.champ ? 3 : 2) : 1;
-    const gold = c && c.pct >= 100, shown = c ? reveal(c.rows) : [], shownPost = c ? reveal(c.post) : [];
+    const G = M.G, c = M.completion && M.completion();
+    // a Nuzlocke or Soul Link run has its own 100% (DATA.runCard, mon/nuzlocke.js): its own pages, after the card. A Soul Link's % is
+    // the two of you averaged, and you can see your partner's card too (from what their game last told the link, mon/soullink.js)
+    const n = G.nuz, run = n && M.nuzCard ? M.nuzCard() : null, live = !!(run && M.nuzOn && M.nuzOn());
+    const t = run && n.mode === "soul" && M.nuzSoulTheirs ? M.nuzSoulTheirs(G) : null, tc = t ? DATA.runCardOf(t.card, n.won) : null;
+    const rpct = run ? M.nuzRunPct(G) : 0, tname = t ? (t.name || "Partner") : "";
+    const pages = ["card"].concat(t ? ["partner"] : [], run ? ["run"] : [], run && (run.champ || (tc && tc.champ)) ? ["runpost"] : [], c ? ["complete"] : [], c && c.champ && !live ? ["post"] : []);
+    const gold = c && c.pct >= 100, rgold = !!(run && n.won), shown = c ? reveal(c.rows) : [], shownPost = c ? reveal(c.post) : [];
+    const both = (a, b) => a.map((r, k) => [r[0], Math.max(r[1], b ? b[k][1] : 0), r[2]]);   // what either of you has (for the ??? rows)
+    const shownRun = run ? reveal(both(run.rows, tc && tc.rows)) : [], shownRunPost = run ? reveal(both(run.post, tc && tc.post)) : [];
+    const kind = run ? (n.mode === "soul" ? "SOUL LINK" : "NUZLOCKE") : "", RUNC = "#6a3a9a";
+    const SHORT = { rematches: "Gym rematches", champAgain: "League again", stumberr: "Beat Stumberr", bacoffs: "BACoffs Cup", ranked: "Ranked 10 in a row", trials: "Old Call trials", mortimer: "Find Mortimer", showdown: "Host Showdown" };
+    const val = (got, need) => need === 1 ? (got >= need ? "DONE" : "-") : Math.min(got, need) + "/" + need;
     const row = (label, got, need, y, vis) => {
       const done = got >= need;
       if (!vis) { M.text("???", 18, y, "#a8a090"); M.rtext("???", 222, y, "#a8a090"); return; }
       M.text(label, 18, y, done ? "#308030" : undefined);
-      M.rtext(need === 1 ? (done ? "DONE" : "-") : Math.min(got, need) + "/" + need, 222, y, done ? "#308030" : undefined);
+      M.rtext(val(got, need), 222, y, done ? "#308030" : undefined);
     };
+    // a Soul Link: you and your partner side by side
+    const row2 = (label, a, b, need, y, vis) => {
+      if (!vis) { M.text("???", 18, y, "#a8a090"); M.rtext("???", 184, y, "#a8a090"); M.rtext("???", 222, y, "#a8a090"); return; }
+      M.text(label, 18, y, a >= need && b >= need ? "#308030" : undefined);
+      M.rtext(val(a, need), 184, y, a >= need ? "#308030" : undefined); M.rtext(val(b, need), 222, y, b >= need ? "#308030" : undefined);
+    };
+    const head2 = y => { M.rtext("YOU", 184, y, "#806850"); M.rtext(fitW(tname.toUpperCase(), 34), 222, y, "#806850"); };
+    const fitW = (s, w) => { if (M.textW(s) <= w) return s; while (s.length > 1 && M.textW(s + ".") > w) s = s.slice(0, -1); return s + "."; };
+    const bar = (got, need, y, col) => { M.rect(18, y, 204, 6, "#d8d0c0"); M.rect(18, y, Math.round(204 * Math.min(got, need) / need), 6, col); };
+    // how the run is going, in a line or two
+    const runLines = () => {
+      const lost = n.deaths ? n.deaths + " lost" : "nobody lost";
+      if (n.won) return ["Won! " + (n.deaths ? n.deaths + " BACemon lost along the way." : "Not a single BACemon lost."), "Time: " + M.playTime(n.won.ms)];
+      if (n.over) return ["Over: " + ({ wipe: "the whole team fainted", partner: "the linked team fell", quit: "the link was ended", retired: "you ended it" }[n.over.why] || "it ended") + ".", "Kept at " + rpct + "%, " + lost + "."];
+      if (t && run.full) return ["You're at 100%! It's won together,", "once " + fitW(tname, 80) + " is too (" + tc.pct + "%)."];
+      return ["In progress, " + lost + ".", t ? "You " + run.pct + "%, " + fitW(tname, 80) + " " + tc.pct + "%." : "Everything except the BACedex."];
+    };
+    const badgeRow = (have, y) => { for (let k = 0; k < 8; k++) { const h = have.includes(k); const x = 22 + k * 26; M.rect(x, y, 20, 18, h ? "#283040" : "#d8d0c0"); if (h) M.badgeIcon && M.badgeIcon(k, x + 2, y + 1); } };
     await M.push({
       page: 0,
       update(I) {
         if (I.hit("b") || I.hit("start")) { M.finish(this); return; }
-        if (I.hit("a") || I.hit("right")) { if (this.page + 1 >= pages) { if (I.hit("a")) M.finish(this); return; } this.page++; M.sfx && M.sfx("move"); }
+        if (I.hit("a") || I.hit("right")) { if (this.page + 1 >= pages.length) { if (I.hit("a")) M.finish(this); return; } this.page++; M.sfx && M.sfx("move"); }
         if (I.hit("left") && this.page > 0) { this.page--; M.sfx && M.sfx("move"); }
       },
       draw() {
-        M.rect(0, 0, 240, 160, gold ? "#5a4410" : "#203050");
-        M.box(8, 8, 224, 144, { fill: gold ? "#fff4c8" : "#fdf6e0" });
-        if (pages > 1) for (let k = 0; k < pages; k++) M.rect(108 + k * 10, 146, 6, 3, k === this.page ? "#a04020" : "#c8c0b0");
-        if (this.page === 0) {
+        const pg = pages[this.page], gl = pg === "complete" || pg === "post" || (pg === "card" && !run) ? gold : rgold;
+        M.rect(0, 0, 240, 160, gl ? "#5a4410" : run ? "#2a1838" : "#203050");
+        M.box(8, 8, 224, 144, { fill: gl ? "#fff4c8" : "#fdf6e0" });
+        if (pages.length > 1) { const x0 = 120 - pages.length * 5 + 2; for (let k = 0; k < pages.length; k++) M.rect(x0 + k * 10, 146, 6, 3, k === this.page ? "#a04020" : "#c8c0b0"); }
+        if (pg === "card") {
           M.text("BAC TRAINER CARD", 18, 16, "#a04020"); M.rtext("ID No. " + G.tid, 222, 16);
           M.text("NAME", 18, 34); M.text(G.name, 70, 34);
           M.text("MONEY", 18, 50); M.text("₵" + G.money.toLocaleString("en-US"), 70, 50);
           M.text("BACEDEX", 18, 66); M.text(String(M.dexCount()), 70, 66);
           M.text("TIME", 18, 82); M.text(M.playTime(G.ms), 70, 82);
           M.text("GOLDEN", 18, 98); M.text(String(Object.keys(G.dex.gold).length), 70, 98);
-          if (c) { M.rtext(c.pct + "%", 222, 98, gold ? "#c89010" : "#a04020"); M.rtext("COMPLETE", 222, 84, "#806850"); }
+          if (run) { M.rtext(kind, 222, 76, RUNC); M.rtext(rpct + "%", 222, 88, rgold ? "#c89010" : RUNC); if (c) M.rtext(c.pct + "% COMPLETE", 222, 100, "#806850"); }
+          else if (c) { M.rtext(c.pct + "%", 222, 98, gold ? "#c89010" : "#a04020"); M.rtext("COMPLETE", 222, 84, "#806850"); }
           M.ctx().drawImage(M.personC(G.look, "down", 0), 176, 30, 32, 40);
           if (M.cardSticker) M.cardSticker(198, 54);   // a BACopoly stamp unlocks it (mon/cross.js)
           M.text("BADGES", 18, 116);
-          for (let k = 0; k < 8; k++) { const has = G.badges.includes(k); const x = 22 + k * 26; M.rect(x, 126, 20, 18, has ? "#283040" : "#d8d0c0"); if (has) M.badgeIcon && M.badgeIcon(k, x + 2, 127); }
+          badgeRow(G.badges, 126);
           return;
         }
-        if (this.page === 1) {
+        if (pg === "partner") {   // your partner's Trainer Card, as their game last told the link
+          M.text("LINKED TRAINER", 18, 16, RUNC); M.rtext(t.status === "invite" && !t.got ? "NOT JOINED YET" : "SOUL LINK", 222, 16, RUNC);
+          M.text("NAME", 18, 34); M.text(fitW(tname, 96), 70, 34);
+          M.text("CARD", 18, 50); M.text(tc.pct + "%", 70, 50, tc.full ? "#c89010" : RUNC);
+          M.text("LOST", 18, 66); M.text(String(t.deaths | 0), 70, 66);
+          M.text("AREAS", 18, 82); M.text(String(t.areas | 0), 70, 82);
+          M.text("TOGETHER", 18, 98); M.text(rpct + "%", 84, 98, rgold ? "#c89010" : RUNC);
+          if (t.look) M.ctx().drawImage(M.personC(t.look, "down", 0), 176, 30, 32, 40);
+          else { M.rect(176, 30, 32, 40, "#e8e0d0"); M.ctext("?", 192, 44, "#a8a090"); }
+          M.text("BADGES", 18, 116);
+          badgeRow(t.bl || [], 126);
+          return;
+        }
+        if (pg === "run") {
+          M.text(kind + " RUN", 18, 16, RUNC); M.rtext(rpct + "%" + (t ? " TOGETHER" : ""), 222, 16, rgold ? "#c89010" : RUNC);
+          bar(t ? run.got + Math.min(run.need, t.got | 0) : run.got, t ? run.need * 2 : run.need, 30, rgold ? "#e8b020" : "#9a5ad0");
+          if (t) {
+            head2(40);
+            run.rows.forEach(([label, got, need], k) => row2(label, got, tc.rows[k][1], need, 52 + k * 11, shownRun[k]));
+            runLines().forEach((ln, k) => M.text(ln, 18, 112 + k * 12, k ? "#806850" : RUNC));
+            return;
+          }
+          run.rows.forEach(([label, got, need], k) => row(label, got, need, 42 + k * 12, shownRun[k]));
+          runLines().forEach((ln, k) => M.text(ln, 18, 104 + k * 12, k ? "#806850" : RUNC));
+          M.text(rgold ? "100%! All of it, as a Nuzlocke." : live ? (shownRun.includes(false) ? "More rows show up as you play." : "It only counts while the run is going.") : "The normal 100% is on its own page.", 18, 130, "#806850");
+          return;
+        }
+        if (pg === "runpost") {
+          M.text(kind + " POST-GAME", 18, 16, RUNC);
+          if (t) {
+            head2(28);
+            run.post.forEach(([label, got, need, key], k) => row2(SHORT[key] || label, got, tc.post[k][1], need, 40 + k * 11, shownRunPost[k]));
+            M.text(rgold ? "Everything. Together!" : shownRunPost.includes(false) ? "More rows show up as you play." : "Rematches are once a day.", 18, 130, "#806850");
+            return;
+          }
+          run.post.forEach(([label, got, need], k) => row(label, got, need, 32 + k * 12, shownRunPost[k]));
+          M.text(rgold ? "Everything. As a Nuzlocke!" : shownRunPost.includes(false) ? "More rows show up as you play." : "Rematches are once a day.", 18, 130, "#806850");
+          return;
+        }
+        if (pg === "complete") {
           M.text("COMPLETION", 18, 16, "#a04020"); M.rtext(c.pct + "%", 222, 16, gold ? "#c89010" : "#a04020");
-          M.rect(18, 30, 204, 6, "#d8d0c0"); M.rect(18, 30, Math.round(204 * c.got / c.need), 6, gold ? "#e8b020" : "#48a048");
+          bar(c.got, c.need, 30, gold ? "#e8b020" : "#48a048");
           c.rows.forEach(([label, got, need], k) => row(label, got, need, 44 + k * 14, shown[k]));
-          M.text(gold ? "100%! You did literally everything." : shown.includes(false) ? "More rows show up as you play." : "Every row full = 100%.", 18, 130, "#806850");
+          M.text(gold ? "100%! You did literally everything." : run ? "The normal 100%. Not part of the run." : shown.includes(false) ? "More rows show up as you play." : "Every row full = 100%.", 18, 130, "#806850");
           return;
         }
         M.text("POST-GAME", 18, 16, "#a04020");
-        c.post.forEach(([label, got, need], k) => row(label, got, need, 34 + k * 16, shownPost[k]));
+        c.post.forEach(([label, got, need], k) => row(label, got, need, 32 + k * 12, shownPost[k]));
         M.text(gold ? "Show Prof. Mortimer your card!" : shownPost.includes(false) ? "More rows show up as you play." : "Rematches are once a day.", 18, 130, "#806850");
       },
     });

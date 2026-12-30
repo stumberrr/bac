@@ -45,6 +45,7 @@
       kind: o.kind || "wild", turn: 0, over: null, runs: 0, trainer: o.trainer || null, group: !!o.group,
       canCatch: o.kind !== "trainer" && o.canCatch !== false, canRun: o.kind !== "trainer" && o.canRun !== false,
       sides: [side(o.party), side(o.foe)], took: new Set(), items: (o.trainer && o.trainer.items ? o.trainer.items.slice() : []), payday: 0,
+      cap: Math.max(0, Math.min(100, Math.floor(o.cap) || 0)),   // a Nuzlocke level cap (0 = none): no EXP past it
     };
     st.sides[0].act = Math.max(0, o.party.findIndex(m => m.hp > 0));
     st.took.add(st.sides[0].act);
@@ -303,12 +304,15 @@
   /* ---------------- experience ---------------- */
   function expGain(st, foe) { return Math.max(1, Math.floor(SPECIES[foe.id].bx * foe.lv / 7 * (st.kind === "trainer" ? 1.5 : 1))); }
   function giveExp(st, foe, ev) {
-    const gain = expGain(st, foe), party = st.sides[0].party;
+    const gain = expGain(st, foe), party = st.sides[0].party, cap = st.cap || 100;
     party.forEach((m, k) => {
       if (m.hp <= 0 || m.lv >= 100) return;
       const took = st.took.has(k);
       if (!took && !st.group) return;
-      const g = took ? gain : Math.max(1, Math.floor(gain / 4));   // the Group Call shares a quarter with everyone who sat out, so the level curve stays like the old games
+      if (m.lv >= cap) { if (took) ev.push(text(name(m) + " is at the level cap (Lv " + cap + "), so it can't grow any more for now.")); return; }
+      let g = took ? gain : Math.max(1, Math.floor(gain / 4));   // the Group Call shares a quarter with everyone who sat out, so the level curve stays like the old games
+      if (cap < 100) g = Math.max(0, Math.min(g, D.expFor(SPECIES[m.id].grow, cap) - m.exp));   // stops right at the cap
+      if (!g) return;
       ev.push(text(name(m) + " gained " + g + " EXP. Points!"));
       addExp(m, g, ev, k);
     });

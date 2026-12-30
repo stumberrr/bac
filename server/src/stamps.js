@@ -50,7 +50,7 @@ const num = v => (Number.isFinite(+v) ? +v : 0);
 /* ---------- what each game has recorded about one player ---------- */
 async function facts(env, user) {
   const uid = user.id, one = (q, ...a) => env.DB.prepare(q).bind(...a).first().catch(() => null), all = (q, ...a) => env.DB.prepare(q).bind(...a).all().then(r => r.results).catch(() => []);
-  const [sv, cards, arc, gift, fr, pp, ps, pseen, ls, lseen, ms, mslot, mseen, mpvp, bp, bg, nw] = await Promise.all([
+  const [sv, cards, arc, gift, fr, pp, ps, pseen, ls, lseen, ms, mslot, mseen, mpvp, mrun, bp, bg, nw] = await Promise.all([
     one("SELECT all_tot, leg, ach, boss_w, play FROM saves WHERE user_id = ?", uid),
     one("SELECT COUNT(DISTINCT c.card) AS kinds, MAX(c.foil) AS foil, MAX(CASE WHEN c.card LIKE '%-3' THEN 1 ELSE 0 END) AS legend FROM cards c WHERE c.user_id = ? AND c.n > 0", uid),
     one("SELECT COUNT(*) AS n FROM arcade WHERE user_id = ?", uid),
@@ -65,6 +65,7 @@ async function facts(env, user) {
     one("SELECT 1 AS y FROM mon_slots WHERE user_id = ? LIMIT 1", uid),
     one("SELECT 1 AS y FROM mon_seen WHERE user_id = ?", uid),
     one("SELECT wins FROM mon_pvp WHERE user_id = ?", uid),
+    one("SELECT SUM(b8) AS b8, MAX(CASE WHEN champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS champ, MAX(CASE WHEN b8 = 1 AND b8_deaths = 0 THEN 1 ELSE 0 END) AS clean, MAX(CASE WHEN hard = 1 AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS hard, MAX(CASE WHEN mode = 'solo' AND won = 1 THEN 1 ELSE 0 END) AS w100, SUM(CASE WHEN mode = 'soul' THEN b8 ELSE 0 END) AS sb8, MAX(CASE WHEN mode = 'soul' AND champ_ms IS NOT NULL THEN 1 ELSE 0 END) AS schamp, MAX(CASE WHEN mode = 'soul' AND won = 1 THEN 1 ELSE 0 END) AS s100 FROM mon_nuz WHERE user_id = ?", uid),
     one("SELECT total, full, streak, best, last FROM bagel_prof WHERE user_id = ?", uid),
     all("SELECT game, COUNT(*) AS n FROM bagels WHERE user_id = ? GROUP BY game", uid),
     one("SELECT 1 AS y FROM news WHERE user_id = ? AND hidden = 0 LIMIT 1", uid),
@@ -77,7 +78,9 @@ async function facts(env, user) {
          play: sv ? num(sv.play) : 0, legcard: !!(cards && num(cards.legend)), foil: !!(cards && num(cards.foil)) },
     p: { seen: !!(pseen || pp || ps), games: Math.max(num(T.games), ps ? num(ps.games) : 0), wins: num(T.wins), online: num(T.online), owins: num(T.owins), tim: num(T.tim), minis: num(T.minis), bets: num(T.bets), level: pp ? POLY.PROG.levelOf(pp.xp).level : 1, nach: pp ? num(pp.nach) : 0 },
     l: { seen: !!(lseen || ls), lives: ls ? num(ls.lives) : 0, age: ls ? num(ls.best_age) : 0, worth: ls ? num(ls.best_worth) : 0, fol: ls ? num(ls.best_fol) : 0, nach: ls ? num(ls.nach) : 0 },
-    m: { seen: !!(mseen || ms || mslot), save: !!(ms || mslot), badges: ms ? num(ms.badges) : 0, dex: ms ? num(ms.dex) : 0, golden: ms ? num(ms.golden) : 0, champ: !!(ms && ms.champ_ms), pct: ms ? num(ms.pct) : 0, pvp: mpvp ? num(mpvp.wins) : 0 },
+    m: { seen: !!(mseen || ms || mslot), save: !!(ms || mslot), badges: ms ? num(ms.badges) : 0, dex: ms ? num(ms.dex) : 0, golden: ms ? num(ms.golden) : 0, champ: !!(ms && ms.champ_ms), pct: ms ? num(ms.pct) : 0, pvp: mpvp ? num(mpvp.wins) : 0,
+         nuz: mrun ? num(mrun.b8) : 0, nuzChamp: !!(mrun && num(mrun.champ)), nuzClean: !!(mrun && num(mrun.clean)), nuzHard: !!(mrun && num(mrun.hard)), nuz100: !!(mrun && num(mrun.w100)),
+         soul: mrun ? num(mrun.sb8) : 0, soulChamp: !!(mrun && num(mrun.schamp)), soul100: !!(mrun && num(mrun.s100)) },
     b: { total: bp ? num(bp.total) : 0, full: bp ? num(bp.full) : 0, best: bp ? num(bp.best) : 0, streak: bp ? num(bp.streak) : 0, last: bp ? bp.last || "" : "", g },
     x: { friends: fr ? num(fr.n) : 0, news: !!(nw && visible), claim: {} },
   };

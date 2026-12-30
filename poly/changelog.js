@@ -6,6 +6,9 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:15, v:"2.0.2", date:"Dec 30, 2026", title:"New titles from BACemon", items:[
+  "🏷️ Five new titles in the 🎨 Locker, unlocked by BACemon's new Nuzlocke and Soul Link stamps: Nuzlocker, Hardcore, Soul Bound, Nuzlocke Legend and Unbreakable."
+ ]},
  {n:14, v:"2.0.1", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
   "📱 On a phone, and in the Home Screen app, a window’s ✕ stays at the top while you scroll, and nothing hides under the notch or the home bar.",
   "⬅️ Your phone’s Back button closes the window on top or goes back a screen. In a game, press it twice to leave, so a stray swipe can’t take you out."

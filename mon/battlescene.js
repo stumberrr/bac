@@ -195,7 +195,9 @@
     o = o || {};
     const goldRate = M.has("goldencharm") ? 256 : 512;
     const foe = B.mk(id, lv, { gold: o.gold !== undefined ? o.gold : Math.random() * goldRate < 1 });
-    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch });
+    const nuz = M.nuzWild ? M.nuzWild(foe, o) : null;   // a Nuzlocke run: is this the area's one catch? (mon/nuzlocke.js)
+    if (nuz && nuz.wait) { await M.say(nuz.wait); return "run"; }   // a Soul Link run: your partner hasn't caught up yet
+    return run({ kind: "wild", foe: [foe], canRun: o.canRun !== false, music: o.music || "wild", legendary: o.legendary, bg: o.bg, boost: o.boost, host: o.host, canCatch: o.host ? false : o.canCatch, nuz });
   };
   S.battle = async function (tr, npc) {
     if (tr.cls === "rival") M.vo && M.vo("heylook", { chance: 0.6, cool: 300 });
@@ -208,7 +210,7 @@
     if (!G.party.some(m => m.hp > 0)) return "lose";
     M.music && M.music(o.music);
     await transition(o.kind === "trainer");
-    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun, canCatch: o.canCatch });
+    st = B.start({ kind: o.kind, party: G.party, foe: o.foe, trainer: o.trainer ? { name: (D.CLASSES[o.trainer.cls] && o.trainer.cls !== "rival" ? D.CLASSES[o.trainer.cls] + " " : "") + o.trainer.name, ai: o.trainer.ai || (o.trainer.cls === "leader" || o.trainer.cls === "elite" || o.trainer.cls === "champion" || o.trainer.cls === "boss" || o.trainer.cls === "rival" ? 2 : 1), items: o.trainer.items } : null, group: G.group && M.has("groupcall"), canRun: o.canRun, canCatch: o.canCatch, cap: M.nuzCap ? M.nuzCap() : 0 });
     if (o.boost) for (const k in o.boost) if (k in st.sides[1].v.stg) st.sides[1].v.stg[k] = o.boost[k];   // a Host BACemon starts with its stats raised
     V = view(); V.bg = o.bg || bgFor();
     const prevScene = M.scene; M.scene = M.battleScene;
@@ -216,15 +218,21 @@
     let result;
     try { result = await play(o); }
     catch (e) { console.error(e); result = "run"; }
+    // a Nuzlocke run: the area's catch is used up, and every BACemon that fainted is gone for good (mon/nuzlocke.js)
+    if (o.nuz && M.nuzEndWild) M.nuzEndWild(o, result);
+    const lost = M.nuzAfter ? M.nuzAfter(o, result) : [];
+    if (lost.length && !G.party.length) result = "lose";   // knocked out together with the last foe: still a wipe
+    const over = result === "lose" && M.nuzWipe ? M.nuzWipe(o) : false;   // the whole team is gone: the run is over
     // back to the world
     for (const m of G.party) { delete m._fainted; }
     await M.fade(true, 14);
     M.scene = prevScene === M.battleScene ? M.overworld : prevScene; V.msg = null;
     const map = M.curMap();
-    if (result === "lose" && !(o.trainer && o.trainer.canLose)) { await blackout(); return "lose"; }
+    if (result === "lose" && !(o.trainer && o.trainer.canLose)) { await blackout(); if (over) await M.nuzOverSay(); return "lose"; }
     if (result === "lose") S.heal();
     M.music && M.music(map ? map.def.music : null);
     await M.fade(false, 14);
+    if (over) await M.nuzOverSay(); else if (lost.length) await M.nuzMourn(lost);
     // a few BAC voice clips at the natural moments (only sometimes, see M.vo)
     if (result === "run" && o.kind === "wild") M.vo && M.vo("seeyou", { chance: 0.35, cool: 180 });
     if (result === "lose" && o.trainer && o.trainer.canLose) M.vo && M.vo("runback", { chance: 0.8, cool: 120 });
@@ -267,6 +275,7 @@
       if (foe.gold) { M.sfx && M.sfx("shiny"); M.vo && M.vo("lookwhat"); for (let i = 0; i < 12; i++) V.parts.push({ k: "spark", x0: EN.x + 32, y0: EN.y + 36, a: i / 12 * Math.PI * 2, r: 30, c: "#f8e060", t: 0, life: 40 }); }
       V.ebox = 0; await tween(16, k => { V.ebox = k; });
       await msg((foe.gold ? "Whoa! A Golden " : o.legendary || o.host ? "" : "A wild ") + B.name(foe) + (o.host ? ", the Host of the call, appeared!" : " appeared!") + (foe.gold ? " It's shining!" : ""));
+      if (o.nuz && o.nuz.note) await msg(o.nuz.note);
       if (o.boost) await msg(B.name(foe) + "'s aura is huge! Its stats went up!");
     } else {
       const showBars = tween(12, k => { V.bars = k; });
@@ -341,6 +350,7 @@
         if (!r) continue;
         if (r.ball) {
           if (o.kind === "trainer") { await msg("You can't catch another trainer's BACemon!"); continue; }
+          if (o.nuz && !o.nuz.can) { await msg(o.nuz.why); continue; }   // a Nuzlocke run: not this one (the ball isn't used)
           M.removeItem(r.item); return { k: "ball", item: r.item };
         }
         M.removeItem(r.item); return { k: "item", item: r.item, on: r.on, move: r.move };
@@ -619,10 +629,13 @@
     G.stats.caught++; if (m.gold) G.stats.golden++;
     delete m._fainted;
     m.met = { map: M.curMap() ? M.curMap().def.name : "?", lv: m.lv }; m.ot = G.name; m.tid = G.tid;
+    if (o.nuz) { o.nuzMon = m; if (o.nuz.first) m.nuzArea = o.nuz.area; }   // a Nuzlocke run: which area it was the catch of (Soul Link pairs)
     const fresh = !G.dex.caught[m.id];
     if (fresh) { await msg(B.name(m) + "'s data was added to the BACedex.", { wait: true }); M.caught(m); await M.dexPage(m.id, { fresh: true }); }
     V.ball = null; V.msg = null;
-    if (await M.yesno("Give the caught " + B.name(m) + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [B.name(m)]); if (nn && nn !== D.SPECIES[m.id].name) m.nick = nn; }
+    const mustName = M.nuzRule && M.nuzRule("nick");   // a Nuzlocke run with the nicknames rule: every catch gets a name
+    if (mustName) await msg("Give " + B.name(m) + " a name. It's part of the team now.", { wait: true });
+    if (mustName || await M.yesno("Give the caught " + B.name(m) + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [B.name(m)]); if (nn && nn !== D.SPECIES[m.id].name) m.nick = nn; }
     m.hp = Math.max(1, m.hp); m.st = m.st || null;
     const r = M.addMon(m);
     if (r.where === "box") await M.say(B.name(m) + " was sent to Box " + (r.box + 1) + " on the PC.");

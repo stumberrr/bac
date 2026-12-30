@@ -410,7 +410,7 @@
     await say("...", "DidoDidoDido");
     M.shakeT = 30; M.sfx && M.sfx("run");
     await say("Something is still marching around the field! It's dancing! It's the Host of the call!");
-    const res = await S.wild("macarenewt", 60, { host: true, boost: { atk: 1, def: 1, spe: 1 }, canRun: false, music: "boss" });
+    const res = await S.wild("macarenewt", 60, { host: true, row: "trial46", boost: { atk: 1, def: 1, spe: 1 }, canRun: false, music: "boss" });
     if (res !== "win") { await say("Dido. (Regroup and try again. Roll call will wait.)", "DidoDidoDido"); return; }
     set("pin46"); set("trial46");
     await say("DIDO DIDO! (Outstanding! You beat the Host!)", "DidoDidoDido");
@@ -888,7 +888,7 @@
     M.shakeT = 30; M.sfx && M.sfx("run");
     await say("The giant cereal bowl is shaking!");
     await say("CUT! CUT! Something's in the milk! It's huge! It's the Host of the call!", "Samuel Seabury");
-    const res = await S.wild("cerealoop", 63, { host: true, boost: { spa: 1, spd: 1, spe: 1 }, canRun: false, music: "boss" });
+    const res = await S.wild("cerealoop", 63, { host: true, row: "trial100", boost: { spa: 1, spd: 1, spe: 1 }, canRun: false, music: "boss" });
     if (res !== "win") { await say("Take five, everybody. We'll go again when you're ready.", "Finley"); return; }
     set("pin100"); set("trial100");
     await say("And... CUT! That's a wrap! That was the best take we've ever had!", "Finley");
@@ -1212,7 +1212,7 @@
     await say("...Wait. One window's still open. It's... growling?");
     M.shakeT = 30; M.sfx && M.sfx("run");
     await say("Something jumps out of the last window! It's the Host of the call!");
-    const res = await S.wild("windowolf", 66, { host: true, boost: { atk: 1, spa: 1, spe: 1 }, canRun: false, music: "boss" });
+    const res = await S.wild("windowolf", 66, { host: true, row: "trial143", boost: { atk: 1, spa: 1, spe: 1 }, canRun: false, music: "boss" });
     if (res !== "win") { await say("It's back in the window. Give me a minute and we'll go again.", "Jakob"); return; }
     set("pin143"); set("trial143");
     await say("You did it. Tech support complete. Ticket closed.", "Jakob");
@@ -1438,7 +1438,7 @@
     await say("TEN! NINE! EIGHT! ... THREE! TWO! ONE! HAPPY NEW YEAR!");
     M.shakeT = 30; M.sfx && M.sfx("run");
     await say("The biggest firework of the night doesn't explode. It lands. It's the Host of the call!");
-    const res = await S.wild("midnova", 68, { host: true, boost: { spa: 1, spd: 1, spe: 1 }, canRun: false, music: "boss" });
+    const res = await S.wild("midnova", 68, { host: true, row: "trialny", boost: { spa: 1, spd: 1, spe: 1 }, canRun: false, music: "boss" });
     if (res !== "win") { await say("It flew back up into the sky. It'll be back at midnight. It's always almost midnight here.", "EthanChannel"); return; }
     set("pinny"); set("trialny");
     await say("Happy New Year! For real! I got it all on camera!", "EthanChannel");
@@ -1671,7 +1671,7 @@
     await say("Here goes!");
     M.shakeT = 30; M.sfx && M.sfx("run");
     await say("The boomerang comes back... with something holding it! It's the Host of the call!");
-    const res = await S.wild("kickaroo", 70, { host: true, boost: { atk: 1, def: 1, spe: 1 }, canRun: false, music: "boss" });
+    const res = await S.wild("kickaroo", 70, { host: true, row: "trialtos", boost: { atk: 1, def: 1, spe: 1 }, canRun: false, music: "boss" });
     if (res !== "win") { await say("Crikey, it hopped off with my boomerang! Give it a sec, it always comes back.", "kiqsk"); return; }
     set("pintos"); set("trialtos");
     await say("Too right! You beat the Host of the call!", "kiqsk");
@@ -2139,11 +2139,12 @@
       await say("This is where the Hosts come to rest. All five of them. And they're restless.", "BrandonMP611");
     }
     await say("Let's run it back. Let's take this one step further. All five Hosts, one after another. No healing in between.", "BrandonMP611");
+    if (M.nuzGate && !(await M.nuzGate("hostShowdown"))) return;   // a Soul Link run: in step with your partner (mon/soullink.js)
     if (!(await M.yesno("Take on the Host Showdown?"))) { await say("Whenever you're ready. They'll be here. They always come back.", "BrandonMP611"); return; }
     for (let i = 0; i < HOSTS.length; i++) {
       const [id, boost] = HOSTS[i];
       await say("Host " + (i + 1) + " of 5!");
-      const r = await S.wild(id, 75, { host: true, boost, canRun: false, music: "boss" });
+      const r = await S.wild(id, 75, { host: true, row: "hostShowdown", boost, canRun: false, music: "boss" });
       if (r !== "win") { await say("That's okay. Let's run it back. That's kind of the whole thing.", "BrandonMP611"); return; }
     }
     const first = !flag("hostShowdown"); set("hostShowdown");

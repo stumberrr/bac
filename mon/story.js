@@ -373,7 +373,9 @@
     const ok = await M.yesno("Do you want " + DATA.SPECIES[sp].name + ", the " + type + " BACemon?");
     M.showMon = null;
     if (!ok) return;
+    if (M.soulStarterClaim) { const no = await M.soulStarterClaim(sp); if (no) { await say(no); return; } }   // a Soul Link run: you two can't both have it (mon/soullink.js)
     const m = BATTLE.mk(sp, 5, { met: { map: "Mortimer's House", lv: 5 } });
+    if (M.G.nuz && M.G.nuz.mode === "soul") m.nuzArea = "Mortimer's House";   // the first pair
     M.addMon(m); M.setFlag("gotStarter"); M.setFlag("took_" + sp); M.G.starter = sp;
     S.hide("ball_" + sp);
     M.sfx && M.sfx("keyitem");
@@ -4403,6 +4405,7 @@
     const R = M.G.ranked = M.G.ranked || { best: 0, runs: 0 };
     await say("Welcome to Ranked! Win as many battles in a row as you can. Your team gets healed after every win. One loss and your run is over.", "Ranked Ref");
     if (R.best) await say("Your best streak is " + R.best + ". That's " + rankOf(R.best) + " rank.", "Ranked Ref");
+    if (M.nuzGate && !(await M.nuzGate("rk10"))) return;   // a Soul Link run: in step with your partner (mon/soullink.js)
     if (!(await M.yesno("Start a Ranked run?"))) return;
     S.heal(); let streak = 0;
     for (;;) {
@@ -4497,6 +4500,7 @@
   }
 
   /* ---------- 1. Monumental Milestones: Mortimer's Aide rewards your BACedex ---------- */
+  // (the discs here need lots of kinds caught, so a Nuzlocke run's 100% leaves them out: DATA.COMPLETE.runSkip)
   const MILES = [[10, "disc05"], [20, "disc28"], [35, "disc16"], [50, "disc10"], [70, "disc22"], [90, "disc12"], [110, "luckybagel"], [130, "maxrejoin"], [150, "zebrabread"]];
   wrapTalk("lab", "aide", async base => {
     if (!M.flag("gotDex")) return "base";
@@ -4840,7 +4844,9 @@
   M.storyGoal = function () {
     const G = M.G, b = G.badges || [];
     if (!M.flag("gotStarter")) return ["Pick your first BACemon", "Prof. Mortimer's House is in Lobby Town. He has three BACemon waiting for you."];
-    if (M.flag("champion")) return ["Go for 100%", "You're the Champion! Fill every row of your Trainer Card. Pick your name on the menu to see it."];
+    if (M.flag("champion")) return M.nuzOn && M.nuzOn()
+      ? ["Go for 100%", "You're the Champion! Now fill your run's page on your Trainer Card: the post-game, discs and side quests. Pick your name on the menu to see it."]
+      : ["Go for 100%", "You're the Champion! Fill every row of your Trainer Card. Pick your name on the menu to see it."];
     if (b.length >= 8) return ["Head for The Call", "All 8 badges! The WAC Road leads to The Call, where the Elite Four are waiting."];
     const next = [0, 1, 2, 3, 4, 5, 6, 7].find(k => !b.includes(k));
     return ["Next Gym: " + GYM_AT[next], "Your next badge is at the Gym in " + GYM_AT[next] + ". Stuck? Talk to people around town and check your map."];
@@ -4872,7 +4878,10 @@
         }
         if (list.length - 1 < total) M.text((total - list.length + 1) + " more side quests to find", 22, 90, "#a0a8b0");
         M.box(4, 106, 232, 50);
-        M.wrap(list[this.i].hint, 214).slice(0, 3).forEach((ln, k) => M.text(ln, 12, 112 + k * 14));
+        // a Nuzlocke or Soul Link run: a few quests need particular BACemon caught, so they aren't part of the run's 100% (DATA.runCard)
+        const q = list[this.i], off = M.nuzOn && M.nuzOn() && DATA.COMPLETE.runSkip.quests.includes(q.id);
+        M.wrap(q.hint, 214).slice(0, off ? 2 : 3).forEach((ln, k) => M.text(ln, 12, 112 + k * 14));
+        if (off) M.text("Not part of your run's 100%.", 12, 140, "#6a3a9a");
       },
     });
   };
@@ -5093,6 +5102,10 @@
         return;
       }
       await before(n);
+      // a Nuzlocke or Soul Link run has its own 100% (mon/nuzlocke.js)
+      const nz = M.G.nuz, run = nz && M.nuzCard ? M.nuzCard() : null, kind = nz && nz.mode === "soul" ? "Soul Link" : "Nuzlocke";
+      if (run && M.nuzOn && M.nuzOn()) { await say("How's the " + kind + " going? Your Trainer Card says the run is " + M.nuzRunPct() + "% done. Everything but the BACedex counts. Be careful out there.", "Mortimer"); return; }
+      if (run && nz.won && !nz.mortSaid) { nz.mortSaid = 1; await say("Hold on. A whole " + kind + " run, all the way to 100%? That's monumental, {p}. I'm putting your Trainer Card on the fridge.", "Mortimer"); }
       if (c.pct < 100 && M.flag("pgMort")) await say("Your Trainer Card says you're " + c.pct + "% done. Fill every row and come show me. I'll make it official.", "Mortimer");
     };
   }
@@ -5152,17 +5165,21 @@
       let s; try { s = take(); } catch (e) { return; } if (!s) return;
       if (!snap || snapFor !== M.G) { snap = s; snapFor = M.G; return; }
       const pct = " (" + s.c.pct + "% complete)";
+      // a Nuzlocke or Soul Link run: badges, the Champion and the post-game count for the run's own 100% (mon/nuzlocke.js)
+      const run = M.nuzOn && M.nuzOn() && M.nuzCard ? M.nuzCard() : null, rpct = run ? " (" + (M.G.nuz.mode === "soul" ? "Soul Link " : "Nuzlocke ") + M.nuzRunPct() + "%)" : pct;
       for (const x of M.QUESTS) {
         const a = snap.q[x.id], b = s.q[x.id];
-        if (b === 2 && a !== 2) { const r = s.c.rows[4]; M.toast("Quest complete: " + x.name + "! Side quests " + Math.min(r[1], r[2]) + "/" + r[2], { col: "#8a5a10" }); }
+        if (b === 2 && a !== 2) { const r = run && !DATA.COMPLETE.runSkip.quests.includes(x.id) ? run.rows[3] : s.c.rows[4]; M.toast("Quest complete: " + x.name + "! Side quests " + Math.min(r[1], r[2]) + "/" + r[2], { col: "#8a5a10" }); }
         else if (b === 1 && a === 0) M.toast("New quest: " + x.name + ". Check QUESTS on the menu.", { col: "#2a4a8a" });
       }
       s.c.rows.forEach((r, k) => {
         if (k === 4 || k === 5 || r[1] <= snap.c.rows[k][1]) return;   // quests have their own toast, the post-game is listed one by one below
         const nextGym = k === 0 && r[1] < 8 ? ". " + M.storyGoal()[0] + "." : "";
-        M.toast((r[2] === 1 ? ROWS[k] + ": done!" + pct : ROWS[k] + " " + Math.min(r[1], r[2]) + "/" + r[2] + pct) + nextGym);
+        // a run's own page has its own disc count (DATA.runCard: a few discs need catches)
+        const p = k === 2 ? pct : rpct, rr = run && k === 3 ? run.rows[2] : r;
+        M.toast((rr[2] === 1 ? ROWS[k] + ": done!" + p : ROWS[k] + " " + Math.min(rr[1], rr[2]) + "/" + rr[2] + p) + nextGym);
       });
-      s.c.post.forEach((r, k) => { if (r[1] > snap.c.post[k][1]) M.toast(r[0] + (r[2] === 1 ? ": done!" : " " + Math.min(r[1], r[2]) + "/" + r[2]) + pct); });
+      s.c.post.forEach((r, k) => { if (r[1] > snap.c.post[k][1]) M.toast(r[0] + (r[2] === 1 ? ": done!" : " " + Math.min(r[1], r[2]) + "/" + r[2]) + rpct); });
       if (s.c.pct >= 100 && snap.c.pct < 100) M.toast("100% complete! Show Prof. Mortimer your Trainer Card.", { col: "#a07010", life: 260 });
       if (s.mile && s.mile !== snap.mile) M.toast("You've caught " + s.mile + " kinds of BACemon! Mortimer's Aide has a reward for you in Lobby Town.", { col: "#2a4a8a", life: 220 });
       if (s.cb && !snap.cb) M.toast("The Callback is charged. Trainers you've beaten might want a rematch!", { col: "#2a4a8a", sfx: null });

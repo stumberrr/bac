@@ -1,0 +1,334 @@
+/* ==========================================================================
+   mon/nuzlocke.js  |  BACemon: Nuzlocke runs
+   --------------------------------------------------------------------------
+   A Nuzlocke is a save file with extra rules, kept in G.nuz. Always on:
+     - one catch per area: only the first wild BACemon you meet in each area (a map's name) can be caught,
+       even if it gets away or you knock it out
+     - a BACemon that faints is gone for good: it goes to the graveyard (G.nuz.grave)
+     - if your whole team faints, the run is over
+   Picked when the run starts and locked after that (G.nuz.rules): nicknames, and the hardcore ones. Every one of them makes the run
+   harder or changes nothing: no clauses that let you catch more (no dupes or golden clause).
+   The goal: the run's own 100%, its page on the Trainer Card (DATA.runCard): everything but the BACedex, while the run is going, minus
+   what a run can't always do (quests and discs that need particular BACemon caught, and the BACoffs Cup), so it can't get stuck. Reaching 8 badges and the Champion along the way are kept (G.nuz.marks)
+   for the stamps and the Fastest boards. END RUN on RUN stops a run whenever you like; the card keeps how far it got (G.nuz.card).
+   Free, as in most Nuzlockes: your first pick, gifts, and the very first battle with Bagel (you only have one BACemon then).
+   Once the run is won or over the rules are off, and any fallen BACemon come back to the PC (the record stays).
+   battlescene.js, menus.js and game.js call the M.nuz* functions; the server reads G.nuz from cloud saves for the
+   Nuzlocke leaderboards and stamps (server/src/mon.js).
+   ========================================================================== */
+(function () {
+  "use strict";
+  const M = window.M, B = BATTLE, D = DATA;
+  const RULES = [
+    ["nick", "NICKNAMES", 1, "Name every catch: a Nuzlocke tradition that makes losing one hurt more. Off: naming is up to you."],
+    ["caps", "LEVEL CAPS", 0, "Hardcore: no leveling past the strongest BACemon of the next leader you have to beat. RUN shows the cap."],
+    ["noitems", "NO ITEMS IN BATTLE", 0, "Hardcore: in battle, the only thing you can use from the bag is a ball. Heal between battles instead."],
+  ];
+  // the level cap: the strongest BACemon of the next leader you have to beat. The Elite Four and the Champion come one after another,
+  // so theirs is the Champion's. The post-game can go in any order, so after that it's the strongest one there (Bagel's, in the rematch).
+  const CAPS = [13, 21, 27, 32, 37, 43, 48, 56], CAP_LEAGUE = 65, CAP_POST = 78;
+  M.NUZ_RULES = RULES;
+
+  const nz = () => M.G && M.G.nuz;
+  M.nuzOn = () => { const n = nz(); return !!(n && !n.over && !n.won); };
+  M.nuzRule = k => M.nuzOn() && !!nz().rules[k];
+  const badges = G => new Set((G.badges || []).filter(b => Number.isInteger(b) && b >= 0 && b < 8)).size;
+  M.nuzCap = () => {
+    if (!M.nuzRule("caps")) return 0;
+    const G = M.G, b = badges(G);
+    return b < 8 ? CAPS[b] : !(G.flags && G.flags.champion) ? CAP_LEAGUE : CAP_POST;
+  };
+  // the three that are always on, in every run: the game never reads a setting for them, so nothing can turn them off.
+  // They're listed (with what they do) on the rules screen, RUN → RULES and a friend's Soul Link invite.
+  const ALWAYS = [
+    ["ONE CATCH PER AREA", "Always on: you can only catch the first wild BACemon you meet in each area, even if it runs or faints."],
+    ["FAINTED = GONE", "Always on: a BACemon that faints is gone for good. It goes on the FALLEN list. Nothing brings it back."],
+    ["TEAM WIPE = RUN OVER", "Always on: if your whole team faints, the run is over. In a Soul Link, it's over for both of you."],
+  ];
+  // the run's page on the Trainer Card (DATA.runCard): your own 100%
+  M.nuzCard = g => { try { return D.runCard(g || M.G); } catch (e) { return null; } };
+  // the run's %: your own card's, or in a Soul Link the two of you averaged (DATA.soulPct), so it's the same in both games
+  M.nuzRunPct = g => {
+    g = g || M.G; const n = g && g.nuz, c = M.nuzCard(g); if (!c) return 0;
+    if (!n || n.mode !== "soul" || !n.link) return c.pct;
+    if (n.won) return 100;
+    const t = (M.nuzSoulTheirs && M.nuzSoulTheirs(g)) || {};
+    return D.soulPct(c, { got: t.got | 0, full: !!t.full });
+  };
+  const kindName = n => (n.mode === "soul" ? "Soul Link" : "Nuzlocke");
+  const areaName = () => { const m = M.curMap(); return (m && m.def && m.def.name) || "this area"; };
+  const nm = m => B.name(m);
+
+  /* ---------- a new run: the rules screen (NEW GAME → NUZLOCKE). Returns the new G.nuz, or null to go back ---------- */
+  M.nuzSetup = async function (o) {
+    o = o || {};
+    if (!o.quiet) {
+      await M.say("A Nuzlocke is a tougher way to play. Three rules are always on.");
+      await M.say("One: you can only catch the first wild BACemon you meet in each area.");
+      await M.say("Two: a BACemon that faints is gone for good. Three: if your whole team faints, the run is over.");
+      await M.say("The goal is the run's own 100% on your Trainer Card: everything but the BACedex. Badges, the Champion, discs, side quests and the post-game.");
+      await M.say("Pick the rest. Once the run starts, they're locked in.");
+    }
+    const pick = o.pick || { rules: Object.fromEntries(RULES.map(r => [r[0], r[2]])) };
+    // the three main rules are always on (they're on the screen so you can read them, but they can't be turned off), then the ones you pick, then START
+    const fixed = ALWAYS.length, rows = fixed + RULES.length + 1;
+    const r = await M.push({
+      i: rows - 1,
+      update(I) {
+        if (I.hitR("up")) { this.i = (this.i + rows - 1) % rows; M.sfx && M.sfx("move"); }
+        if (I.hitR("down")) { this.i = (this.i + 1) % rows; M.sfx && M.sfx("move"); }
+        const flip = I.hit("left") || I.hit("right") || I.hit("a");
+        if (this.i < fixed && flip) M.sfx && M.sfx("back");   // always on: nothing to change
+        else if (this.i < rows - 1 && flip) { const k = RULES[this.i - fixed][0]; pick.rules[k] = pick.rules[k] ? 0 : 1; M.sfx && M.sfx("move"); }
+        else if (this.i === rows - 1 && I.hit("a")) { M.sfx && M.sfx("select"); M.finish(this, 1); }
+        if (I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this, 0); }
+      },
+      draw() {
+        M.rect(0, 0, 240, 160, "#2a1838"); M.rect(0, 0, 240, 16, "#4a2a60");
+        M.text(o.title || "NUZLOCKE RULES", 6, 4, "#ffffff", "#200c30"); M.rtext("LOCKED AT START", 234, 4, "#d8b8f0", "#200c30");
+        M.box(4, 18, 232, 97, { fill: "#f8f8f8" });
+        const y0 = 25, line = (k, label, val, col) => { const y = y0 + k * 12; M.text(label, 18, y, k < fixed ? "#5a4a6a" : undefined); M.rtext(val, 226, y, col); if (this.i === k) M.cursor(9, y); };
+        ALWAYS.forEach(([label], j) => line(j, label, "ALWAYS", "#6a3a9a"));
+        RULES.forEach(([k, label], j) => line(fixed + j, label, pick.rules[k] ? "ON" : "OFF", pick.rules[k] ? "#308030" : "#a03030"));
+        line(rows - 1, "START THE RUN", "", undefined);
+        M.box(4, 117, 232, 41, { fill: "#fbf6ea" });
+        const d = this.i < fixed ? ALWAYS[this.i][1] : this.i < rows - 1 ? RULES[this.i - fixed][3] : "Move up to a rule to see what it does. The goal: 100% on your Trainer Card's run page. RUN on the START menu can end the run.";
+        M.wrap(d, 218).slice(0, 3).forEach((ln, j) => M.text(ln, 12, 121 + j * 11, "#5a4a3a"));
+      },
+    });
+    if (!r) return null;
+    if (!(await M.yesno("Ready? These rules can't be changed once the run starts.", { no: true }))) return M.nuzSetup(Object.assign({}, o, { quiet: true, pick }));
+    return { v: 2, mode: o.mode || "solo", rules: pick.rules, start: Date.now(), areas: {}, grave: [], deaths: 0, marks: {}, over: null, won: null };
+  };
+
+  /* ---------- wild battles: can this one be caught? (battlescene.js S.wild) ---------- */
+  M.nuzWild = function (foe, o) {
+    if (!M.nuzOn() || o.host || o.canCatch === false) return null;
+    const n = nz(), area = areaName();
+    if (n.areas[area]) return { can: false, area, why: "You've already had your one catch in " + area + "." };
+    if (M.nuzSoul) { const s = M.nuzSoul(foe, area); if (s) return s; }   // Soul Link: your partner's BACemon (mon/soullink.js)
+    return { can: true, first: true, area, note: "This is your one chance to catch a BACemon in " + area + "!" };
+  };
+  // after a wild battle: the first one in an area uses it up, caught or not
+  M.nuzEndWild = function (o, result) {
+    const z = o.nuz, n = nz(); if (!z || !n || !z.first || n.areas[z.area]) return;
+    n.areas[z.area] = { id: o.foe[0].id, got: result === "caught" ? 1 : 0, at: Date.now() };
+    if (M.nuzSoulArea) M.nuzSoulArea(z.area, n.areas[z.area], o.nuzMon);   // a Soul Link run: the pair (mon/soullink.js)
+  };
+  // the first battle with Bagel costs nothing: there's only your first BACemon then (every other battle counts, even ones the story lets you lose)
+  const free = o => !!(o.trainer && o.trainer.id === "rival1");
+  // after any battle: every BACemon that fainted goes to the graveyard (returned so the game can say so)
+  M.nuzAfter = function (o, result) {
+    if (!M.nuzOn() || o.pvp || free(o)) return [];
+    const G = M.G, n = nz(), lost = G.party.filter(m => m.hp <= 0);
+    for (const m of lost) {
+      G.party.splice(G.party.indexOf(m), 1);
+      delete m._fainted;
+      n.grave.push({ m, at: Date.now(), ms: G.ms || 0, where: areaName(), by: o.trainer ? o.trainer.name : o.foe && o.foe[0] ? D.SPECIES[o.foe[0].id].name : "" });
+      n.deaths++;
+      if (M.nuzSoulDeath) M.nuzSoulDeath(m);
+    }
+    void result;
+    return lost;
+  };
+  M.nuzMourn = async function (lost) {
+    for (const m of lost || []) await M.say(nm(m) + " is gone for good. Rest easy, " + nm(m) + ".");
+  };
+
+  /* ---------- the end of a run ---------- */
+  // the fallen come back to the PC (the record of who fell, where and to whom stays)
+  const release = M.nuzRelease = function () {
+    const G = M.G, n = nz();
+    n.grave = n.grave.map(g => {
+      if (!g.m) return g;
+      const m = g.m; m.hp = 1; m.st = null;
+      if (G.party.length < 6) G.party.push(m); else pcAdd(m);
+      return { id: m.id, nick: m.nick || "", lv: m.lv, gold: !!m.gold, at: g.at, ms: g.ms, where: g.where, by: g.by };
+    });
+  };
+  function pcAdd(m) {   // straight into the first box with room (no BACedex entry: it was caught already)
+    const G = M.G;
+    for (let k = 0; k < G.boxes.length; k++) { const b = (G.box + k) % G.boxes.length; if (G.boxes[b].length < 30) { G.boxes[b].push(m); return; } }
+    G.boxes.push([m]);
+  }
+  // the end of a run: what its Trainer Card page had right then (G.nuz.card), then over (why: wipe, partner, quit, retired) or won
+  M.nuzEnd = function (why) {
+    const n = nz(), G = M.G; if (!M.nuzOn()) return false;
+    const c = M.nuzCard(G), pct = why === "won" ? 100 : M.nuzRunPct(G); n.card = c ? c.keys : {};
+    const rec = { at: Date.now(), ms: G.ms || 0, deaths: n.deaths, pct };
+    if (why === "won") n.won = rec; else n.over = Object.assign(rec, { why, badges: badges(G) });
+    release();
+    return true;
+  };
+  // the whole team fainted: the run is over (battlescene.js, before the usual blackout)
+  M.nuzWipe = function (o) {
+    if (!M.nuzOn() || (o && free(o))) return false;
+    M.nuzEnd("wipe");
+    if (M.nuzSoulOver) M.nuzSoulOver("wipe");
+    return true;
+  };
+  M.nuzOverSay = async function () {
+    const n = nz(); if (!n || !n.over || n.overSaid) return;
+    n.overSaid = 1;
+    await M.say("Your " + kindName(n) + " run is over at " + n.over.pct + "%. " + n.deaths + " BACemon fell along the way.");
+    await M.say("Your fallen BACemon are back, and the rules are off. You can keep playing this file as a normal game. Your Trainer Card keeps how far the run got.");
+  };
+  // milestones on the way, while the run is going (the stamps and the Fastest boards): all 8 badges, and the Champion
+  function marks() {
+    const n = nz(); if (!M.nuzOn()) return;
+    const G = M.G, mk = n.marks || (n.marks = {});
+    if (!mk.b8 && badges(G) >= 8) mk.b8 = { at: Date.now(), ms: G.ms || 0, deaths: n.deaths };
+    if (!mk.champ && G.flags && G.flags.champion) mk.champ = { at: Date.now(), ms: G.ms || 0, deaths: n.deaths };
+  }
+  // the goal: the run's Trainer Card page at 100% (checked whenever the game saves, and whenever you're free). A Soul Link is won together.
+  let toldFull = 0;
+  M.nuzCheck = function () {
+    const n = nz(); if (!M.nuzOn()) return;
+    marks();
+    const G = M.G, c = M.nuzCard(G); if (!c || !c.full || M.scene === M.battleScene) return;
+    if (n.mode === "soul" && n.link && M.nuzSoulReady && !M.nuzSoulReady()) {
+      if (Date.now() - toldFull > 600000) { toldFull = Date.now(); M.toast("🔗 Your Soul Link page is at 100%! A Soul Link is won together: you both win once " + (M.nuzSoulPartner() || { name: "your partner" }).name + " fills theirs.", { life: 420, col: "#6a3a9a" }); }
+      return;
+    }
+    M.nuzEnd("won");
+    if (M.nuzSoulWon) M.nuzSoulWon();
+    M.toast("🏆 " + kindName(n) + " 100%! " + (n.deaths ? n.deaths + " lost along the way." : "Not a single BACemon lost!"), { life: 420, col: "#6a3a9a", sfx: "keyitem" });
+  };
+  // only when you're just walking around (no text box, menu or battle), so the rules never come off in the middle of something
+  const freeNow = () => M.G && M.scene === M.overworld && !M.layers.some(L => !L.passthrough && !L.invisible) && !M.busy && !M.inputLocked;
+  if (typeof document !== "undefined" && document.body) setInterval(() => { if (M.G && M.nuzOn()) { marks(); if (freeNow()) M.nuzCheck(); } }, 1000);
+
+  /* ---------- seeing the run: RUN on the START menu ---------- */
+  function progress() {   // the next thing to do on the run's page: badges, the League, then whatever's left
+    const G = M.G, f = G.flags || {}, b = badges(G), c = M.nuzCard(G);
+    if (b < 8) return b + "/8 badges";
+    if (!f.champion) return "Elite Four next";
+    const r = [c.rows[4], c.rows[3], c.rows[2]].find(x => x[1] < x[2]);
+    return r ? r[0] + " " + r[1] + "/" + r[2] : "All done!";
+  }
+  M.nuzStatus = g => {   // one line for the title screen's file box
+    const n = g && g.nuz; if (!n) return "";
+    const pct = M.nuzRunPct(g) + "%";
+    return n.won ? "WON! 100%" : n.over ? "OVER AT " + pct : (n.mode === "soul" ? "SOUL LINK " : "NUZLOCKE ") + pct;
+  };
+  M.nuzMenu = async function () {
+    const n = nz(); if (!n) return;
+    const G = M.G, under = () => {
+      M.rect(0, 0, 240, 160, "#2a1838"); M.rect(0, 0, 240, 16, "#4a2a60");
+      M.text(n.mode === "soul" ? "SOUL LINK RUN" : "NUZLOCKE RUN", 6, 4, "#ffffff", "#200c30");
+      M.rtext(n.won ? "WON!" : n.over ? "OVER" : "IN PROGRESS", 234, 4, n.won ? "#f8d860" : n.over ? "#f09090" : "#a8f0b0", "#200c30");
+      M.box(4, 20, 150, 136, { fill: "#f8f8f8" });
+      const c = M.nuzCard(G), areas = Object.keys(n.areas).length, caught = Object.values(n.areas).filter(a => a.got).length;
+      const t = n.mode === "soul" && M.nuzSoulTheirs ? M.nuzSoulTheirs(G) : null;
+      const rows = t ? [["Linked with", fit(t.name, 70)], ["Together", M.nuzRunPct(G) + "%"], ["Your card", c.pct + "%"], [fit(t.name, 56) + "'s card", t.status === "invite" && !t.got ? "not joined" : D.runCardOf(t.card, n.won).pct + "%"]]
+        : [["Trainer Card", c.pct + "%"]];
+      rows.push(["Next", n.won ? "Done!" : n.over ? "-" : progress()], ["Lost", String(n.deaths)], ["Areas used", areas + (areas ? " (" + caught + " caught)" : "")]);
+      const cap = M.nuzCap(); if (cap) rows.push(["Level cap", "Lv " + cap]);
+      if (n.won) rows.push(["Time", M.playTime(n.won.ms)]);
+      rows.forEach(([a, b2], j) => { M.text(a, 12, 28 + j * 12); M.rtext(b2, 148, 28 + j * 12, j === (t ? 1 : 0) ? "#6a3a9a" : undefined); });
+      const on = RULES.filter(rr => n.rules[rr[0]]).map(rr => rr[1]), ry = 28 + rows.length * 12 + 4;
+      M.text("Rules:", 12, ry, "#6a3a9a");
+      M.wrap(on.length ? on.join(", ") : "Just the three main ones", 134).slice(0, Math.max(1, Math.floor((150 - ry - 12) / 11) + 1)).forEach((ln, j) => M.text(ln, 12, ry + 12 + j * 11, "#5a4a6a"));
+    };
+    if (n.mode === "soul" && M.nuzSoulPoll) M.nuzSoulPoll();
+    for (;;) {
+      const on = M.nuzOn(), soulOn = n.mode === "soul" && n.link && on;
+      const items = ["AREAS", "FALLEN", "RULES"].concat(soulOn ? ["LINKED", "END LINK"] : on ? ["END RUN"] : [], ["BACK"]);
+      const c = await M.menu(items, { x: 160, y: 20, w: 76, under }), k = items[c];
+      if (k === "AREAS") await areaList();
+      else if (k === "FALLEN") await fallenList();
+      else if (k === "RULES") await ruleList();
+      else if (k === "LINKED") await scroller("LINKED PAIRS", M.nuzSoulLines(), "No pairs yet. Your first picks are the first pair.");
+      else if (k === "END LINK") {
+        if (!(await M.yesno("End this Soul Link run for both of you? It counts as a loss, and it can't be undone.", { no: true }))) continue;
+        const q = await M.nuzSoulQuit();
+        if (!q) { await M.say("Couldn't reach the BAC server. Try again in a moment."); continue; }
+        if (q === "solo") { await M.say("Your Soul Link run couldn't be found, so this file carries on as a regular Nuzlocke."); return; }
+        M.nuzEnd("quit"); n.overSaid = 1;
+        await M.say("The Soul Link run is over at " + n.over.pct + "%. Your fallen BACemon are back, and you can keep playing this file as a normal game.");
+        M.save(true); return;
+      }
+      else if (k === "END RUN") {
+        const pct = M.nuzCard(G).pct;
+        if (!(await M.yesno("End your Nuzlocke run at " + pct + "%? The rules come off for good, and it can't be undone.", { no: true }))) continue;
+        M.nuzEnd("retired"); n.overSaid = 1;
+        await M.say("Your Nuzlocke run is over at " + pct + "%. Your Trainer Card keeps how far it got.");
+        await M.say("Your fallen BACemon are back, and you can keep playing this file as a normal game.");
+        M.save(true); return;
+      }
+      else return;
+    }
+  };
+  async function scroller(title, lines, empty) {
+    await M.push({
+      top: 0,
+      update(I) {
+        const max = Math.max(0, lines.length - 9);
+        if (I.hitR("down")) this.top = Math.min(max, this.top + 1);
+        if (I.hitR("up")) this.top = Math.max(0, this.top - 1);
+        if (I.hit("a") || I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this); }
+      },
+      draw() {
+        M.rect(0, 0, 240, 160, "#2a1838"); M.rect(0, 0, 240, 16, "#4a2a60"); M.text(title, 6, 4, "#ffffff", "#200c30");
+        M.box(4, 20, 232, 136, { fill: "#f8f8f8" });
+        if (!lines.length) M.wrap(empty, 210).forEach((ln, j) => M.text(ln, 14, 30 + j * 13, "#7a7a8a"));
+        lines.slice(this.top, this.top + 9).forEach(([a, b2, col], j) => { M.text(a, 14, 28 + j * 14, col); if (b2) M.rtext(b2, 226, 28 + j * 14, col); });
+        if (this.top > 0) M.text("↑", 222, 22, "#e04848", null);
+        if (this.top + 9 < lines.length) M.text("↓", 222, 146, "#e04848", null);
+      },
+    });
+  }
+  const fit = (s, w) => { if (M.textW(s) <= w) return s; while (s.length > 3 && M.textW(s + "..") > w) s = s.slice(0, -1); return s.trim() + ".."; };
+  function areaList() {
+    const n = nz(), list = Object.entries(n.areas).sort((a, b) => a[1].at - b[1].at)
+      .map(([area, a]) => [fit(area, 120), (a.got ? "" : "missed ") + D.SPECIES[a.id].name, a.got ? undefined : "#a0a0b0"]);
+    return scroller("AREAS", list, "No areas used yet. Your catch in each new area is the first wild BACemon you meet there.");
+  }
+  function fallenList() {
+    const n = nz(), list = n.grave.slice().reverse().map(g => {
+      const m = g.m || g, name = m.nick || D.SPECIES[m.id].name;
+      return [fit(name + " Lv " + m.lv, 112), fit((g.by ? "to " + g.by + ", " : "") + (g.where || ""), 104), "#7a4a5a"];
+    });
+    return scroller("FALLEN", list, "Nobody has fallen yet. Keep it that way.");
+  }
+  function ruleList() { const n = nz(); return M.nuzRulesView(n.rules, { soul: n.mode === "soul" }); }
+  // the rules of a run, locked: every one, with what it does as you move over it (RUN → RULES, and a friend's Soul Link invite)
+  M.nuzRulesView = async function (rules, o) {
+    o = o || {};
+    const list = ALWAYS.map(([label, d]) => [label, "ALWAYS", d, "#6a3a9a"])
+      .concat(RULES.map(([k, label, , d]) => [label, rules[k] ? "ON" : "OFF", d, rules[k] ? "#308030" : "#a03030"]))
+      .concat([["THE GOAL", "100%", "The run's own 100% on your Trainer Card: everything but the BACedex, while the run is going." + (o.soul ? " A Soul Link is won together." : ""), "#6a3a9a"]]);
+    const SHOW = 7;
+    await M.push({
+      i: 0, top: 0,
+      update(I) {
+        if (I.hitR("up") && this.i > 0) { this.i--; M.sfx && M.sfx("move"); }
+        if (I.hitR("down") && this.i < list.length - 1) { this.i++; M.sfx && M.sfx("move"); }
+        if (this.i < this.top) this.top = this.i; if (this.i >= this.top + SHOW) this.top = this.i - SHOW + 1;
+        if (I.hit("a") || I.hit("b") || I.hit("start")) { M.sfx && M.sfx("back"); M.finish(this); }
+      },
+      draw() {
+        M.rect(0, 0, 240, 160, "#2a1838"); M.rect(0, 0, 240, 16, "#4a2a60");
+        M.text(o.title || "RULES", 6, 4, "#ffffff", "#200c30"); M.rtext("LOCKED", 234, 4, "#d8b8f0", "#200c30");
+        M.box(4, 20, 232, 92, { fill: "#f8f8f8" });
+        list.slice(this.top, this.top + SHOW).forEach(([label, val, , col], j) => {
+          const y = 28 + j * 11; M.text(label, 18, y); M.rtext(val, 226, y, col); if (this.top + j === this.i) M.cursor(9, y);
+        });
+        if (this.top > 0) M.text("↑", 222, 21, "#e04848", null);
+        if (this.top + SHOW < list.length) M.text("↓", 222, 101, "#e04848", null);
+        M.box(4, 114, 232, 44, { fill: "#fbf6ea" });
+        M.wrap(list[this.i][2], 218).slice(0, 3).forEach((ln, j) => M.text(ln, 12, 119 + j * 12, "#5a4a3a"));
+      },
+    });
+  };
+
+  /* ---------- a new area with its catch still open: say so when you walk in ---------- */
+  const told = new Set();
+  const showName = M.showName;
+  M.showName = function (name) {
+    showName(name);
+    const n = nz(), m = M.curMap();
+    if (!M.nuzOn() || !name || told.has(name) || n.areas[name] || !m || !m.def.wild || !Object.keys(m.def.wild).length) return;
+    told.add(name); M.toast("🎯 Your catch in " + name + " is still open.", { col: "#6a3a9a", sfx: null });
+  };
+})();

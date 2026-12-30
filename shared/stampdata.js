@@ -70,6 +70,11 @@
     title_royal: { stamp: "bac_b100", game: "poly", n: "“Bagel Royalty” title", d: "A title under your name in BACopoly", e: "🏷️" },
     title_arcade: { stamp: "k_arcade10", game: "poly", n: "“Arcade Master” title", d: "A title under your name in BACopoly", e: "🏷️" },
     title_gold: { stamp: "m_gold", game: "poly", n: "“Golden Trainer” title", d: "A title under your name in BACopoly", e: "🏷️" },
+    title_nuz: { stamp: "m_nuz", game: "poly", n: "“Nuzlocker” title", d: "A title under your name in BACopoly", e: "🏷️" },
+    title_hard: { stamp: "m_nuzhard", game: "poly", n: "“Hardcore” title", d: "A title under your name in BACopoly", e: "🏷️" },
+    title_slink: { stamp: "m_soul", game: "poly", n: "“Soul Bound” title", d: "A title under your name in BACopoly", e: "🏷️" },
+    title_nuz100: { stamp: "m_nuz100", game: "poly", n: "“Nuzlocke Legend” title", d: "A title under your name in BACopoly", e: "🏷️" },
+    title_soul100: { stamp: "m_soul100", game: "poly", n: "“Unbreakable” title", d: "A title under your name in BACopoly", e: "🏷️" },
     trail_bagel: { stamp: "bac_b25", game: "poly", n: "Bagel Crumbs trail", d: "A trail behind your piece in BACopoly", e: "✨" },
     trail_pixel: { stamp: "m_hello", game: "poly", n: "Pixel Dust trail", d: "A trail behind your piece in BACopoly", e: "✨" },
     trail_fly: { stamp: "bac_friend5", game: "poly", n: "Butterflies trail", d: "A trail behind your piece in BACopoly", e: "✨" },
@@ -148,7 +153,9 @@
                                  play (seconds of active play), legcard (owns a Legendary card), foil (owns a foil card) }
        p: BACopoly             { seen, games, wins, online, owins, tim, level, nach }
        l: BACLife              { seen, lives, age, worth, fol, nach }
-       m: BACemon              { seen, save, badges, dex, golden, champ, pct, pvp }
+       m: BACemon              { seen, save, badges, dex, golden, champ, pct, pvp,
+                                 Nuzlocke runs (any kind, Soul Links too): nuz (runs with 8 badges), nuzChamp, nuzClean (8 badges, nobody lost), nuzHard,
+                                 nuz100 (a Nuzlocke at 100%), soul (Soul Links with 8 badges), soulChamp, soul100 (a Soul Link won) }
        b: golden bagels        { total, full (days with all four), best (longest streak of those days), g: { ktca, poly, life, mon } }
        x: everything else      { friends, news, claim: { id: 1 } }   (claim = the two stamps the page itself reports) */
   const S = (id, g, n, d, sh, ink, ic, t, o) => Object.assign({ id, g, n, d, sh, ink, ic, t }, o || {});
@@ -235,6 +242,14 @@
     S("m_pvp10", "mon", "Battle Veteran", "Win 10 online battles.", "scallop", "#24356b", "bolt", f => f.m.pvp >= 10),
     S("m_dex", "mon", "Full BACedex", "Catch all 162 BACemon.", "shield", GOLD, "book", f => f.m.dex >= 162, { r: 1 }),
     S("m_champ", "mon", "Hall of Fame", "Become the BACemon Champion.", "burst", GOLD, "hall", f => !!f.m.champ, { r: 1 }),
+    S("m_nuz", "mon", "Nuzlocke Survivor", "Earn all 8 badges in a BACemon Nuzlocke run (NEW GAME → NUZLOCKE).", "shield", "#5a2a7a", "shield", f => f.m.nuz >= 1),
+    S("m_nuzchamp", "mon", "Nuzlocke Champion", "Become the Champion in a Nuzlocke run.", "burst", "#7b3fb8", "crown", f => !!f.m.nuzChamp, { r: 1 }),
+    S("m_nuzclean", "mon", "Not a Scratch", "Earn all 8 badges in a Nuzlocke run without losing a single BACemon.", "star", "#1e8a4c", "spark", f => !!f.m.nuzClean, { r: 1 }),
+    S("m_nuzhard", "mon", "Hardcore", "Become the Champion in a Nuzlocke run with level caps and no items in battle.", "octagon", "#8a1f2a", "flame", f => !!f.m.nuzHard, { r: 2 }),
+    S("m_nuz100", "mon", "Nuzlocke 100%", "Get a Nuzlocke run to 100% on its Trainer Card page: every badge, the Champion and every post-game battle.", "burst", "#5a2a7a", "hundred", f => !!f.m.nuz100, { r: 2 }),
+    S("m_soul", "mon", "Soul Linked", "Earn all 8 badges in a Soul Link run with a friend (NEW GAME → SOUL LINK).", "diamond", "#c0447a", "friends", f => f.m.soul >= 1, { r: 1 }),
+    S("m_soulchamp", "mon", "Bound Together", "Become the Champion in a Soul Link run.", "burst", "#8a2a6a", "crown", f => !!f.m.soulChamp, { r: 2 }),
+    S("m_soul100", "mon", "Soul Link 100%", "Win a Soul Link run: both of your Trainer Card pages at 100%.", "diamond", "#8a2a6a", "hundred", f => !!f.m.soul100, { r: 2 }),
     S("m_100", "mon", "100%", "Reach 100% completion in BACemon.", "burst", HOLO, "hundred", f => f.m.pct >= 100, { r: 2 }),
     S("m_bagel", "mon", "Golden Route", "Find the daily golden bagel in BACemon.", "round", "#d9731a", "bagel", f => f.b.g.mon >= 1, { bagel: "mon" }),
   ];

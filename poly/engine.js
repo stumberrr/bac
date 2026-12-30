@@ -1648,7 +1648,9 @@
       { id: "speed", n: "Speed Demon", ach: "triples" }, { id: "ironman", n: "Is That Ironman?", ach: "ironman" }, { id: "veteran", n: "Day 300 Veteran", lvl: 30 },
       { id: "keeper", n: "Call Keeper", x: "title_keeper" }, { id: "achiever", n: "Overachiever", x: "title_ach" }, { id: "billionaire", n: "Billionaire", x: "title_bil" }, { id: "famous", n: "BAC Famous", x: "title_fame" },
       { id: "oldsoul", n: "Old Soul", x: "title_soul" }, { id: "researcher", n: "Researcher", x: "title_dex" }, { id: "completionist", n: "Completionist", x: "title_all" }, { id: "royalty", n: "Bagel Royalty", x: "title_royal" },
-      { id: "arcade", n: "Arcade Master", x: "title_arcade" }, { id: "trainer", n: "Golden Trainer", x: "title_gold" }],
+      { id: "arcade", n: "Arcade Master", x: "title_arcade" }, { id: "trainer", n: "Golden Trainer", x: "title_gold" },
+      { id: "nuzlocker", n: "Nuzlocker", x: "title_nuz" }, { id: "hardcore", n: "Hardcore", x: "title_hard" }, { id: "soulbound", n: "Soul Bound", x: "title_slink" },
+      { id: "nuzlegend", n: "Nuzlocke Legend", x: "title_nuz100" }, { id: "unbreakable", n: "Unbreakable", x: "title_soul100" }],
     // a trail of little things behind your piece when it moves (everyone sees it)
     trail: [{ id: "none", n: "No trail" }, { id: "sparkle", n: "Sparkles", lvl: 3 }, { id: "fire", n: "Flames", price: 500 }, { id: "snow", n: "Snowflakes", price: 400 }, { id: "notes", n: "Music Notes", price: 450 },
       { id: "coins", n: "Commitment", price: 700 }, { id: "stars", n: "Stars", lvl: 18 }, { id: "slime", n: "Slime", ach: "items5" }, { id: "bagel", n: "Bagel Crumbs", x: "trail_bagel" },

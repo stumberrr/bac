@@ -44,7 +44,7 @@
   css.textContent = "#bar button{position:relative}.nbadge{position:absolute;top:-3px;right:-3px;min-width:15px;height:15px;border-radius:8px;background:#e8484a;color:#fff;font:800 10px/15px Nunito,sans-serif;font-style:normal;padding:0 3px;display:none}.nbadge.on{display:block}"
     + ".modal .seg{display:inline-flex;gap:4px}.modal .seg button.on{background:#3533CD;color:#d9ffff}.modal .li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #2a2d3d}.modal .grow{flex:1}.modal .li small{display:block;color:var(--muted)}"
     + ".adr{border-bottom:1px solid #2a2d3d;padding:8px 0}.adr button.sm,.modal button.sm{padding:5px 9px;font-size:12px}.ntcq{border-left:3px solid #3533CD;margin:8px 0;padding:4px 10px;color:var(--muted)}.ok-t{color:#6ad88a}.bad-t{color:#f07070}"
-    + ".cl h3{margin:12px 0 4px;font-size:15px}.cl ul{margin:0;padding-left:18px;color:var(--muted);line-height:1.45}.stats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.stats div{background:#151722;border-radius:10px;padding:6px 10px;text-align:center;min-width:72px}.stats b{display:block;font-size:16px}.stats span{font-size:11px;color:var(--muted)}";
+    + ".cl h3{margin:12px 0 4px;font-size:15px}.cl ul{margin:0;padding-left:18px;color:var(--muted);line-height:1.45}.stats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.stats div{background:#151722;border-radius:10px;padding:6px 10px;text-align:center;min-width:72px}.lb td.v small{display:block;font-size:11px;color:var(--muted);font-weight:600}.stats b{display:block;font-size:16px}.stats span{font-size:11px;color:var(--muted)}";
   document.head.appendChild(css);
   function badge(id, n) { const el = $(id) && $(id).querySelector(".nbadge"); if (!el) return; el.textContent = n > 9 ? "9+" : String(n || ""); el.classList.toggle("on", !!n); }
   function updateBar() {
@@ -73,8 +73,12 @@
     const r = await Net.api("/mon/home?v=" + newsTop());
     if (!r.ok) { if (r.status === 401) home = null; updateBar(); return null; }
     home = r.j; adminOn = !!home.admin; updateBar(); if (adminOn) pending(); everIn(home.ever);
+    if (home.linkInv && !linkToldAt) { linkToldAt = Date.now(); toast("📩 You have a Soul Link invite! Start it from NEW GAME → SOUL LINK on the title screen.", 6000); }
+    if (M.nuzSoulPoll) M.nuzSoulPoll();
     return home;
   }
+  let linkToldAt = 0;
+  M.linkInvites = () => (home && home.linkInv) || 0;
   // the all-time BACedex on your account (every save file, on any device, even deleted ones) joins the one on this device
   function everIn(e) { if (e && M.everAdd) M.everAdd({ seen: e.s, caught: e.c, gold: e.g }); }
   async function account() {
@@ -165,16 +169,24 @@
   }
 
   /* ---------- 🏆 leaderboards ---------- */
-  const KINDS = [["dex", "BACedex"], ["complete", "Completion"], ["champ", "Fastest Champion"], ["ranked", "Ranked streak"], ["golden", "Golden"], ["pvp", "Online battles"]];
+  const KINDS = [["dex", "BACedex"], ["complete", "Completion"], ["champ", "Fastest Champion"], ["ranked", "Ranked streak"], ["golden", "Golden"], ["pvp", "Online battles"], ["nuz", "Nuzlocke"], ["nuzfast", "Fastest Nuzlocke"], ["soul", "Soul Link"], ["soulfast", "Fastest Soul Link"]];
   let lbKind = "dex";
   async function boards() {
     const tabs = KINDS.map(([k, n]) => `<button data-lb="${k}" class="${k === lbKind ? "on" : ""}">${n}</button>`).join("");
-    const what = { dex: "Most BACemon caught.", complete: "The highest completion on a Trainer Card. Every row full is 100%.", champ: "The least play time to become Champion for the first time.", ranked: "The longest win streak on the PVPHQ Ranked Ladder.", golden: "The most kinds of Golden BACemon caught.", pvp: "Online battle rating (after at least 3 battles)." }[lbKind];
+    const what = { dex: "Most BACemon caught.", complete: "The highest completion on a Trainer Card. Every row full is 100%.", champ: "The least play time to become Champion for the first time.", ranked: "The longest win streak on the PVPHQ Ranked Ladder.", golden: "The most kinds of Golden BACemon caught.", pvp: "Online battle rating (after at least 3 battles).",
+      nuz: "Each player's best Nuzlocke run: the highest % on the run's Trainer Card page (everything but the BACedex, done while the run is going). Ties go to runs with the hardcore rules (level caps, no items in battle), then to fewer BACemon lost.",
+      nuzfast: "The least play time to become Champion in a Nuzlocke run.",
+      soul: "Each player's best Soul Link run, with who they were linked to. Ranked like the Nuzlocke board.",
+      soulfast: "The least play time to become Champion in a Soul Link run." }[lbKind];
     modal(`<h2>🏆 Leaderboards</h2><div class="tabs">${tabs}</div><p class="small muted" style="margin:0 0 8px">${what}</p><div id="lbl"><span class="spin"></span></div>
       <p class="small muted">${Net.token() ? "Your best ever counts, from any save file, even one you've deleted since." : 'Log in to get on the leaderboards. <a href="#" data-nc="login" style="color:#9ec3ff">Log in</a>'}</p><div class="row end"><button data-x="1">Close</button></div>`, { kind: "lb" });
     const r = await Net.api("/mon/board?kind=" + lbKind), el = $("lbl"); if (!el || !modalOpen("lb")) return;
     if (!r.ok) { el.textContent = "Couldn’t load the leaderboard right now."; return; }
-    const fmt = x => lbKind === "dex" ? x.v + "/" + r.j.total : lbKind === "complete" ? x.v + "%" : lbKind === "champ" ? M.playTime(x.v) : lbKind === "ranked" ? x.v + (x.v === 1 ? " win" : " wins") : lbKind === "pvp" ? x.v + " (" + x.wins + "–" + x.losses + ")" : String(x.v);
+    const fmt = x => lbKind === "dex" ? x.v + "/" + r.j.total : lbKind === "complete" ? x.v + "%" : lbKind === "champ" ? M.playTime(x.v) : lbKind === "ranked" ? x.v + (x.v === 1 ? " win" : " wins") : lbKind === "pvp" ? x.v + " (" + x.wins + "–" + x.losses + ")"
+      : lbKind === "nuz" ? x.v + "%<small>" + (x.won ? "won, " : x.status === "over" ? "over, " : "") + (x.hard ? "hardcore, " : "") + (x.deaths ? x.deaths + " lost" : "nobody lost") + "</small>"
+      : lbKind === "nuzfast" ? M.playTime(x.v) + "<small>" + (x.hard ? "hardcore, " : "") + (x.deaths ? x.deaths + " lost by then" : "nobody lost") + "</small>"
+      : lbKind === "soul" ? x.v + "%<small>with " + esc(x.partner || "?") + (x.won ? ", won" : x.status === "over" ? ", over" : "") + (x.hard ? ", hardcore" : "") + "</small>"
+      : lbKind === "soulfast" ? M.playTime(x.v) + "<small>with " + esc(x.partner || "?") + (x.hard ? ", hardcore" : "") + "</small>" : String(x.v);
     const me = home && home.me.id;
     el.innerHTML = r.j.rows.length ? `<table class="lb">${r.j.rows.map((x, i) => `<tr class="${x.id === me ? "me" : ""}"><td class="n">${i + 1}</td><td><img src="${esc(x.avatar || "")}" alt="" onerror="this.style.visibility='hidden'">${esc(x.name)}</td><td class="v">${fmt(x)}</td></tr>`).join("")}</table>` : '<p class="muted">Nobody yet. Be the first!</p>';
   }

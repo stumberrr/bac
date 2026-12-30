@@ -486,14 +486,14 @@
     const discs = Object.keys(ITEMS).filter(id => ITEMS[id].pocket === "disc");
     const badges = Array.isArray(G && G.badges) ? new Set(G.badges.filter(b => Number.isInteger(b) && b >= 0 && b < 8)).size : 0;
     const post = [
-      ["Gym Leader rematches", COMPLETE.leaders.filter(id => fl["rm_" + id]).length, COMPLETE.leaders.length],
-      ["Elite Four and Champion again", fl.champAgain ? 1 : 0, 1],
-      ["Beat Stumberr", fl.stumWin ? 1 : 0, 1],
-      ["Win the BACoffs Cup", fl.bacoffsWon ? 1 : 0, 1],
-      ["Ranked: 10 wins in a row", fl.rk10 ? 1 : 0, 1],
-      ["Old Call trials", ["trial46", "trial100", "trial143", "trialny", "trialtos"].filter(f => fl[f]).length, 5],
-      ["Find Mortimer", fl.ocDone ? 1 : 0, 1],
-      ["Host Showdown", fl.hostShowdown ? 1 : 0, 1],
+      ["Gym Leader rematches", COMPLETE.leaders.filter(id => fl["rm_" + id]).length, COMPLETE.leaders.length, "rematches"],
+      ["Elite Four and Champion again", fl.champAgain ? 1 : 0, 1, "champAgain"],
+      ["Beat Stumberr", fl.stumWin ? 1 : 0, 1, "stumberr"],
+      ["Win the BACoffs Cup", fl.bacoffsWon ? 1 : 0, 1, "bacoffs"],
+      ["Ranked: 10 wins in a row", fl.rk10 ? 1 : 0, 1, "ranked"],
+      ["Old Call trials", ["trial46", "trial100", "trial143", "trialny", "trialtos"].filter(f => fl[f]).length, 5, "trials"],
+      ["Find Mortimer", fl.ocDone ? 1 : 0, 1, "mortimer"],
+      ["Host Showdown", fl.hostShowdown ? 1 : 0, 1, "showdown"],
     ];
     const rows = [
       ["Gym badges", badges, 8],
@@ -506,6 +506,47 @@
     const got = rows.reduce((a, r) => a + Math.min(r[1], r[2]), 0), need = rows.reduce((a, r) => a + r[2], 0);
     return { rows, post, got, need, pct: got >= need ? 100 : Math.min(99, Math.floor(got * 100 / need)), champ: !!fl.champion };
   }
+  /* ---------- a Nuzlocke or Soul Link run's own 100% (G.nuz, mon/nuzlocke.js): its page on the Trainer Card. Everything above but the
+     BACedex, done while the run is going, minus what a Nuzlocke can't always do, so a run that's still going can always get to 100%:
+     - what needs particular BACemon caught (one catch per area, and in a Soul Link only one of you can have each kind): the quests below,
+       Mortimer's Aide's discs for catching lots of kinds (MILES in story.js) and the Biggest Fan's disc
+     - the BACoffs Cup (only BACemon at level 30 or under: a run may have none left by then) and the quest that needs its cup
+     It doesn't count for the normal 100% above. A live run counts the save; a run that's over keeps what it had when it ended
+     (G.nuz.card, never more than the save has). steps = the badges, the Champion and the post-game battles: what a Soul Link keeps in
+     step (mon/soullink.js). The server reads all of it for the Nuzlocke boards and stamps. ---------- */
+  COMPLETE.runSkip = { quests: ["mile", "top7", "oclegend", "ocfan", "bacup"], discs: ["disc05", "disc10", "disc12", "disc16", "disc22", "disc28", "disc48"], post: ["bacoffs"] };
+  const RUN_KEYS = ["badges", "champion", "discs", "quests"].concat(completion(null).post.map(r => r[3]).filter(k => !COMPLETE.runSkip.post.includes(k)));
+  // the run page's parts for a save, in RUN_KEYS order: [label, how many the save has, how many it takes, key]
+  function runParts(G) {
+    const o = v => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+    const c = completion(G), fl = o(G && G.flags), bag = o(G && G.bag), skip = COMPLETE.runSkip;
+    const discs = Object.keys(ITEMS).filter(id => ITEMS[id].pocket === "disc" && !skip.discs.includes(id));
+    const quests = Object.keys(COMPLETE.quests).filter(k => !skip.quests.includes(k));
+    return [c.rows[0].concat("badges"), c.rows[1].concat("champion"), ["Move discs", discs.filter(id => (bag[id] | 0) > 0).length, discs.length, "discs"],
+      ["Side quests", quests.filter(k => COMPLETE.quests[k].every(f => fl[f])).length, quests.length, "quests"]]
+      .concat(c.post.filter(r => !skip.post.includes(r[3]))).map(r => [r[0], Math.min(r[1], r[2]), r[2], r[3]]);
+  }
+  function runBuild(all, won) {
+    const post = all.slice(4), sum = (list, i) => list.reduce((a, r) => a + r[i], 0);
+    const got = sum(all, 1), need = sum(all, 2), full = got >= need;
+    const keys = {}; all.forEach(r => { keys[r[3]] = r[1]; });
+    return { rows: all.slice(0, 4).concat([["Post-game", sum(post, 1), sum(post, 2), "post"]]), post, got, need, full, keys,
+      steps: all[0][1] + all[1][1] + sum(post, 1), stepsNeed: all[0][2] + all[1][2] + sum(post, 2),
+      pct: full || won ? 100 : Math.min(99, Math.floor(got * 100 / need)), champ: all[1][1] >= 1 };
+  }
+  const keyOf = (keys, k, max) => Math.max(0, Math.min(max, Math.floor(Number(keys && keys[k])) || 0));
+  function runCard(G) {
+    const n = G && G.nuz && typeof G.nuz === "object" ? G.nuz : {}, live = runParts(G);
+    const snap = (n.won || n.over) && n.card && typeof n.card === "object" ? n.card : null;
+    return runBuild(snap ? live.map(r => [r[0], keyOf(snap, r[3], r[1]), r[2], r[3]]) : live, !!n.won);
+  }
+  // a Soul Link partner's card, from the numbers their game sends (mon/soullink.js): the same rows as yours
+  function runCardOf(keys, won) { return runBuild(runParts(null).map(r => [r[0], keyOf(keys, r[3], r[2]), r[2], r[3]]), !!won); }
+  // a Soul Link's % is the two of you averaged, so it's the same number in both games: a = { got, need, full }, b = { got, full }
+  function soulPct(a, b) {
+    if (a.full && b.full) return 100;
+    return Math.min(99, Math.floor((a.got + Math.max(0, Math.min(a.need, b.got | 0))) * 100 / (2 * a.need)));
+  }
 
-  return { TYPES, TYPE_COLOR, eff, MOVES, TYPE_POOL, SPECIES, DEX, learnset, movesAt, expFor, ITEMS, DISCS, canLearnDisc, CLASSES, COMPLETE, completion };
+  return { TYPES, TYPE_COLOR, eff, MOVES, TYPE_POOL, SPECIES, DEX, learnset, movesAt, expFor, ITEMS, DISCS, canLearnDisc, CLASSES, COMPLETE, completion, RUN_KEYS, runCard, runCardOf, soulPct };
 });
