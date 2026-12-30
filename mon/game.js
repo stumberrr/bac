@@ -36,14 +36,42 @@
   M.has = id => M.count(id) > 0;
   M.addItem = (id, n) => { M.G.bag[id] = Math.min(999, (M.G.bag[id] || 0) + (n || 1)); };
   M.removeItem = (id, n) => { M.G.bag[id] = Math.max(0, (M.G.bag[id] || 0) - (n || 1)); if (!M.G.bag[id]) delete M.G.bag[id]; };
-  M.seen = id => { if (!M.G.dex.seen[id]) M.G.dex.seen[id] = Date.now(); };
+  M.seen = id => { if (!M.G.dex.seen[id]) M.G.dex.seen[id] = Date.now(); M.everAdd({ seen: [id] }); };
   M.caught = (m) => {
     const d = M.G.dex; M.seen(m.id); const fresh = !d.caught[m.id]; if (fresh) d.caught[m.id] = Date.now();
     if (m.gold && !d.gold[m.id]) d.gold[m.id] = Date.now();
+    M.everAdd({ caught: [m.id], gold: m.gold ? [m.id] : null });
     return fresh;
   };
   M.dexCount = () => Object.keys(M.G.dex.caught).length;
   M.seenCount = () => Object.keys(M.G.dex.seen).length;
+
+  /* ---------------- the all-time BACedex ----------------
+     Every BACemon you've ever seen, caught and caught golden, in any save file on this device (and on your account, when you're
+     logged in: net.js), kept even after a save file is deleted. The BACEDEX on the title screen shows it, and SELECT in the BACedex.
+     Saved as { seen, caught, gold }, each { speciesId: 1 } (localStorage "bacemon-everdex"). */
+  const EVER = "bacemon-everdex", EK = ["seen", "caught", "gold"];
+  let ever = null;
+  M.ever = () => {
+    if (!ever) {
+      let e = null; try { e = JSON.parse(localStorage.getItem(EVER) || "null"); } catch (x) {}
+      ever = { seen: {}, caught: {}, gold: {} };
+      if (e && typeof e === "object") for (const k of EK) if (e[k] && typeof e[k] === "object") for (const id in e[k]) if (DATA.SPECIES[id]) ever[k][id] = 1;
+    }
+    return ever;
+  };
+  // add to it: d = { seen, caught, gold }, each an object keyed by species (a save's dex) or a list of species. True if anything was new.
+  M.everAdd = d => {
+    if (!d) return false;
+    const E = M.ever(); let ch = false;
+    const put = (k, id) => { if (DATA.SPECIES[id] && !E[k][id]) { E[k][id] = 1; ch = true; } };
+    for (const k of EK) { const v = d[k]; if (v && typeof v === "object") for (const id of Array.isArray(v) ? v : Object.keys(v)) put(k, id); }
+    for (const id in E.gold) put("caught", id);   // caught golden = caught = seen
+    for (const id in E.caught) put("seen", id);
+    if (ch) try { localStorage.setItem(EVER, JSON.stringify(E)); } catch (x) {}
+    return ch;
+  };
+  M.everList = () => { const E = M.ever(); return { s: Object.keys(E.seen), c: Object.keys(E.caught), g: Object.keys(E.gold) }; };
   // a new BACemon joins: the party if there's room, otherwise the first box with space
   M.addMon = function (m) {
     m.ot = m.ot || M.G.name; m.tid = m.tid || M.G.tid;
@@ -119,15 +147,17 @@
     for (;;) {
       M.titleScene.menu = true;
       const files = [1, 2, 3].map(n => M.readSlot(n));
+      files.forEach(g => g && M.everAdd(g.dex));   // the all-time BACedex includes every save file there is
       if (!files[M.slot - 1] && files.some(Boolean)) M.setSlot(files.findIndex(Boolean) + 1);
-      const save = files[M.slot - 1];
-      const items = save ? ["CONTINUE", "SAVE FILES", "NEW GAME", "OPTIONS"] : files.some(Boolean) ? ["SAVE FILES", "NEW GAME", "OPTIONS"] : ["NEW GAME", "OPTIONS"];
-      const r = await M.menu(items, { x: save ? 136 : 156, y: save ? 70 : 84, w: save ? 100 : 80, draw: k => { if (save && k === 0) fileBox(save, 8, 84, M.slot); } });
+      const save = files[M.slot - 1], dex = Object.keys(M.ever().seen).length > 0;
+      const items = (save ? ["CONTINUE", "SAVE FILES", "NEW GAME"] : files.some(Boolean) ? ["SAVE FILES", "NEW GAME"] : ["NEW GAME"]).concat(dex ? ["BACEDEX"] : [], ["OPTIONS"]);
+      const r = await M.menu(items, { x: save ? 136 : 156, y: save ? (dex ? 62 : 70) : (dex ? 78 : 84), w: save ? 100 : 80, draw: k => { if (save && k === 0) fileBox(save, 8, 84, M.slot); } });
       M.titleScene.menu = false;
       const pick = r < 0 ? null : (typeof items[r] === "string" ? items[r] : items[r].t);
       if (pick === "CONTINUE") { M.G = save; await continueGame(); return; }
       if (pick === "SAVE FILES") { const n = await saveFiles(); if (n) { M.setSlot(n); M.G = M.readSlot(n); await continueGame(); return; } continue; }
       if (pick === "NEW GAME") { const n = await pickNewFile(files); if (!n) continue; M.setSlot(n); await newGame(); return; }
+      if (pick === "BACEDEX") { await M.dexMenu({ all: true }); continue; }   // every BACemon from every save file (no game is loaded)
       if (pick === "OPTIONS") { M.G = M.G || M.newState(); M.noSave = true; await M.optionsMenu(); M.noSave = false; M.G = null; }
     }
   }

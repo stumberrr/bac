@@ -249,37 +249,46 @@
   M.useItem = useItem;
   M.useRegistered = async () => { if (M.G.reg && M.has(M.G.reg)) { const r = await useItem(M.G.reg); void r; } };
 
-  /* ---------------- the BACedex ---------------- */
+  /* ---------------- the BACedex ----------------
+     One save file's BACedex, or the all-time one (o.all): every BACemon from every save file, M.ever() in game.js.
+     The title screen opens the all-time one; in a game, SELECT switches between this save file and all time. */
   let dexI = 0;
-  M.dexMenu = async function () {
+  M.dexMenu = async function (o) {
+    o = o || {};
+    let all = !!o.all || !M.G;
+    const flip = !!M.G && !o.all, src = () => (all ? M.ever() : M.G.dex);
     for (;;) {
       const r = await M.push({
         i: dexI, top: Math.max(0, dexI - 4),
         update(I) {
-          const n = D.DEX.length;
+          const n = D.DEX.length, X = src();
           if (I.hitR("up")) this.i = (this.i + n - 1) % n;
           if (I.hitR("down")) this.i = (this.i + 1) % n;
           if (I.hitR("left")) this.i = Math.max(0, this.i - 8);
           if (I.hitR("right")) this.i = Math.min(n - 1, this.i + 8);
           if (this.i < this.top) this.top = this.i; if (this.i >= this.top + 9) this.top = this.i - 8;
-          if (I.hit("a")) { const id = D.DEX[this.i]; if (M.G.dex.seen[id]) { M.sfx && M.sfx("select"); M.finish(this, this.i); } else M.sfx && M.sfx("bump"); }
+          if (I.hit("a")) { const id = D.DEX[this.i]; if (X.seen[id]) { M.sfx && M.sfx("select"); M.finish(this, this.i); } else M.sfx && M.sfx("bump"); }
+          if (I.hit("select") && flip) { all = !all; M.sfx && M.sfx("move"); }
           if (I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this, -1); }
           dexI = this.i;
         },
         draw() {
-          M.rect(0, 0, 240, 160, "#c83838"); M.rect(0, 0, 240, 16, "#a02828");
-          M.text("BACEDEX", 6, 4, "#ffffff", "#701818"); M.rtext("SEEN " + M.seenCount() + "   OWN " + M.dexCount(), 234, 4, "#ffffff", "#701818");
+          const X = src();
+          M.rect(0, 0, 240, 160, all ? "#b83070" : "#c83838"); M.rect(0, 0, 240, 16, all ? "#901f55" : "#a02828");
+          const sh = all ? "#5e1238" : "#701818";
+          M.text(all ? "ALL-TIME DEX" : "BACEDEX", 6, 4, "#ffffff", sh); M.rtext("SEEN " + Object.keys(X.seen).length + "   OWN " + Object.keys(X.caught).length, 234, 4, "#ffffff", sh);
           M.box(4, 20, 112, 136, { fill: "#f8f8f8" });
-          const id = D.DEX[this.i], seen = M.G.dex.seen[id];
-          if (seen) M.ctx().drawImage(M.monC(id, { gold: !!(M.G.dex.gold[id] && Math.floor(M.frame / 120) % 2) }), 28, 34);
+          const id = D.DEX[this.i], seen = X.seen[id];
+          if (seen) M.ctx().drawImage(M.monC(id, { gold: !!(X.gold[id] && Math.floor(M.frame / 120) % 2) }), 28, 34);
           else { M.ctx().drawImage(M.monC(id, { sil: true }), 28, 34); M.ctx().globalAlpha = 0.85; M.rect(28, 34, 64, 64, "#f8f8f8"); M.ctx().globalAlpha = 1; M.ctext("?", 60, 60, "#a0a0b0"); }
           M.ctext(seen ? D.SPECIES[id].name : "???", 60, 104);
           if (seen) D.SPECIES[id].types.forEach((t, j) => M.typeBadge(t, 26 + j * 36 + (D.SPECIES[id].types.length === 1 ? 18 : 0), 118));
-          if (M.G.dex.gold[id]) M.ctext("★ GOLDEN CAUGHT", 60, 136, "#d09020");
+          if (X.gold[id]) M.ctext("★ GOLDEN CAUGHT", 60, flip ? 131 : 136, "#d09020");
+          if (flip) M.ctext(all ? "SELECT: THIS FILE" : "SELECT: ALL TIME", 60, 142, "#9098a8");
           M.box(120, 20, 116, 136);
           for (let j = 0; j < 9; j++) {
             const k = this.top + j; if (k >= D.DEX.length) break;
-            const sid = D.DEX[k], y = 28 + j * 14, sn = M.G.dex.seen[sid], cg = M.G.dex.caught[sid];
+            const sid = D.DEX[k], y = 28 + j * 14, sn = X.seen[sid], cg = X.caught[sid];
             if (cg) M.ctx().drawImage(M.getc("caughtIcon", () => ART.fromRows(["..kkk..", ".kRWRk.", "kkkkkkk", ".kWWWk.", "..kkk.."], { k: "#28303c", R: "#e04848", W: "#f8f8f8" })), 132, y + 1);
             M.text(String(k + 1).padStart(3, "0"), 142, y, sn ? M.TEXT : "#a0a8b0"); M.text(sn ? D.SPECIES[sid].name : "-----", 166, y, sn ? M.TEXT : "#a0a8b0");
             if (k === this.i) M.cursor(124, y);
@@ -287,7 +296,7 @@
         },
       });
       if (r < 0) return;
-      await M.dexPage(D.DEX[r]);
+      await M.dexPage(D.DEX[r], { src: src(), all });
     }
   };
   // where a BACemon lives in the wild, straight from the maps
@@ -301,39 +310,63 @@
     }
     return Object.entries(out).sort((a, b) => a[1][0] - b[1][0]);
   };
+  // the BACemon you can't meet in the wild: a gift, a prize, or one special meeting somewhere. [place, how, level]
+  const SPECIAL = {
+    bacorn: ["Mortimer's House", "first pick", 5], sizzlet: ["Mortimer's House", "first pick", 5], ravepup: ["Mortimer's House", "first pick", 5],
+    vanillape: ["Vanilla Gorilla", "gift", 15], vikitten: ["Harpy Hollow", "gift", 25], plagiarizard: ["BAC Arcade", "prize", 25],
+    dicelet: ["Hersheypark", "gift", 30], ironmaybe: ["Hersheypark", "gift", 30], flurrball: ["Harpy Express Baggage Car", "special", 30],
+    suspectre: ["Harpy Express Baggage Car", "special", 32], blizzaball: ["Harpy Hollow", "special", 35], peekitten: ["Peter's Beach House", "gift", 40],
+    keepalive: ["The Call Server", "special", 50], capeling: ["StumSMP", "gift", 50], zebread: ["Your House", "special", 50], hahyena: ["Lobby Town", "gift", 50],
+    windowolf: ["The Old Server", "special", 66], midnova: ["Countdown Stage", "special", 68], admiron: ["Stumberr's Castle", "special", 70],
+    revivyre: ["Top 7 Revival", "special", 70], kickaroo: ["Down Under", "special", 70], fadeout: ["Fadeout Shrine", "special", 70],
+    recordrake: ["Record Peak", "special", 72], myriatort: ["Fine Print Point", "special", 72], everwatch: ["The Old Server", "special", 75],
+  };
+  // what it evolves from, and how (the how only once you've caught this one: no spoilers)
+  const evoFrom = id => { for (const [pid, p] of Object.entries(D.SPECIES)) for (const e of p.evo || []) if (e.to === id) return [pid, e]; return null; };
+  // every way to get one, as lines of [where, level]: special first, then evolving, then the wild
+  const lv = (a, b) => "Lv " + (a === b ? a : a + "-" + b);
+  function waysOf(id, X) {
+    const out = [], sp = SPECIAL[id], f = evoFrom(id);
+    if (sp) out.push([sp[0] + ", " + sp[1], lv(sp[2], sp[2])]);
+    if (f) out.push(["Evolve " + D.SPECIES[f[0]].name, X.caught[id] ? (f[1].lv ? "Lv " + f[1].lv : D.ITEMS[f[1].item].name) : ""]);
+    for (const [k, l] of areasOf(id)) out.push([k, lv(l[0], l[1])]);
+    return out;
+  }
+  // a line that has to fit beside its right-hand part
+  const fit = (s, w) => { if (M.textW(s) <= w) return s; while (s.length > 3 && M.textW(s + "..") > w) s = s.slice(0, -1); return s.trim() + ".."; };
   // no spoilers: an evolution only shows once you've caught what it evolves into
-  const evoText = (s, full) => {
-    const ev = (s.evo || []).filter(e => M.G.dex.caught[e.to]);
+  const evoText = (s, full, X) => {
+    const ev = (s.evo || []).filter(e => X.caught[e.to]);
     if (!ev.length) return "";
     const how = e => e.lv ? "Lv " + e.lv : D.ITEMS[e.item].name;
     if (ev.length > 1) return full ? "Evolves: " + ev.map(e => how(e) + " into " + D.SPECIES[e.to].name).join(", ") + "." : "Evolves with items";
     return (ev[0].lv ? "Evolves at Lv " + ev[0].lv : "Evolves with " + D.ITEMS[ev[0].item].name) + (full ? " into " + D.SPECIES[ev[0].to].name : "");
   };
   M.dexPage = function (id, o) {
-    o = o || {}; const s = D.SPECIES[id], caught = !!M.G.dex.caught[id];
+    o = o || {}; const X = o.src || M.G.dex, s = D.SPECIES[id], caught = !!X.caught[id];
     let gold = false, page = 0; M.cry && M.cry(id);
-    const areas = areasOf(id);
+    const ways = waysOf(id, X);
     return M.push({
       update(I) {
         if (I.hit("a") || I.hit("b")) { M.sfx && M.sfx("back"); M.finish(this); }
-        if (I.hit("select") && M.G.dex.gold[id]) { gold = !gold; M.sfx && M.sfx("shiny"); }
+        if (I.hit("select") && X.gold[id]) { gold = !gold; M.sfx && M.sfx("shiny"); }
         if (I.hit("left") || I.hit("right")) { page ^= 1; M.sfx && M.sfx("move"); }
       },
       draw() {
-        if (page === 1) {   // AREA: where to find it
-          M.rect(0, 0, 240, 160, "#c83838");
+        if (page === 1) {   // AREA: every way to get it
+          M.rect(0, 0, 240, 160, o.all ? "#b83070" : "#c83838");
           M.box(4, 4, 232, 152, { fill: "#fbf6ea" });
           M.ctx().drawImage(M.monC(id, { gold }), 14, 14);
           M.text("No." + String(s.no).padStart(3, "0") + "  " + s.name, 90, 16);
           M.text("AREA", 90, 30, "#8a6a4a"); M.rtext("← INFO", 226, 30, "#8a6a4a");
-          M.wrap(evoText(s, true), 136).slice(0, 3).forEach((ln, j) => M.text(ln, 90, 46 + j * 12));
+          M.wrap(evoText(s, true, X), 136).slice(0, 3).forEach((ln, j) => M.text(ln, 90, 46 + j * 12));
           M.rect(12, 84, 216, 1, "#d8c8a8");
-          if (!areas.length) M.wrap("Not found in the wild. It comes from evolving, a gift or somewhere special.", 210).forEach((ln, j) => M.text(ln, 14, 92 + j * 14));
-          else areas.slice(0, 5).forEach(([k, lv], j) => { M.text(k, 14, 90 + j * 12); M.rtext("Lv " + (lv[0] === lv[1] ? lv[0] : lv[0] + "-" + lv[1]), 226, 90 + j * 12); });
-          if (areas.length > 5) M.rtext("and " + (areas.length - 5) + " more", 226, 142, "#8a6a4a");
+          if (!ways.length) M.wrap("Nobody knows where this one lives yet.", 210).forEach((ln, j) => M.text(ln, 14, 92 + j * 14));
+          else ways.slice(0, 5).forEach(([k, r], j) => { M.text(fit(k, 210 - (r ? M.textW(r) + 8 : 0)), 14, 90 + j * 12); if (r) M.rtext(r, 226, 90 + j * 12); });
+          if (ways.length > 5) M.rtext("and " + (ways.length - 5) + " more", 226, 142, "#8a6a4a");
           return;
         }
-        M.rect(0, 0, 240, 160, "#c83838");
+        M.rect(0, 0, 240, 160, o.all ? "#b83070" : "#c83838");
         M.box(4, 4, 232, 152, { fill: "#fbf6ea" });
         M.ctx().drawImage(M.monC(id, { gold }), 14, 14);
         M.text("No." + String(s.no).padStart(3, "0") + "  " + s.name, 90, 16);
@@ -343,9 +376,9 @@
         M.text("WT", 160, 62); M.text(caught ? s.wt.toFixed(1) + " kg" : "?.? kg", 182, 62);
         M.rect(12, 84, 216, 1, "#d8c8a8");
         M.wrap(caught ? s.dex : "This BACemon hasn't been caught yet, so there's no data.", 210).slice(0, 4).forEach((ln, j) => M.text(ln, 14, 92 + j * 14));
-        M.text(caught ? evoText(s) : "", 90, 72, "#6a5a4a");
+        M.text(caught ? evoText(s, false, X) : "", 90, 72, "#6a5a4a");
         if (o.fresh) M.rtext("NEW!", 226, 140, "#e04848");
-        else if (M.G.dex.gold[id]) M.rtext("SELECT: Golden", 226, 140, "#d09020");
+        else if (X.gold[id]) M.rtext("SELECT: Golden", 226, 140, "#d09020");
         M.text("→ AREA", 14, 146, "#8a6a4a");
       },
     });

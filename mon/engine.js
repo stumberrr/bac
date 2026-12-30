@@ -170,9 +170,22 @@
   M.cursor = (x, y) => M.text("▶", x, y, "#404858", "#d0d8e0");
   M.hpColor = r => r > 0.5 ? "#58d080" : r > 0.2 ? "#f8c830" : "#f05050";
   M.bar = function (x, y, w, r, col, bg) { M.rect(x, y, w, 3, bg || "#506068"); M.rect(x, y, Math.max(0, Math.round(w * Math.max(0, Math.min(1, r)))), 3, col || M.hpColor(r)); };
+  // a type name too long for its badge (NORMAL, ELECTRIC, FIGHTING...) is written in a smaller 3x5 font, so it isn't cut off
+  const TINY = {
+    A: ".#./#.#/###/#.#/#.#", B: "##./#.#/##./#.#/##.", C: ".##/#../#../#../.##", D: "##./#.#/#.#/#.#/##.", E: "###/#../##./#../###", F: "###/#../##./#../#..",
+    G: ".##/#../#.#/#.#/.##", H: "#.#/#.#/###/#.#/#.#", I: "###/.#./.#./.#./###", J: "..#/..#/..#/#.#/.#.", K: "#.#/#.#/##./#.#/#.#", L: "#../#../#../#../###",
+    M: "#.#/###/###/#.#/#.#", N: "##./#.#/#.#/#.#/#.#", O: ".#./#.#/#.#/#.#/.#.", P: "##./#.#/##./#../#..", Q: ".#./#.#/#.#/###/.##", R: "##./#.#/##./#.#/#.#",
+    S: ".##/#../.#./..#/##.", T: "###/.#./.#./.#./.#.", U: "#.#/#.#/#.#/#.#/###", V: "#.#/#.#/#.#/.#./.#.", W: "#.#/#.#/###/###/#.#", X: "#.#/#.#/.#./#.#/#.#",
+    Y: "#.#/#.#/.#./.#./.#.", Z: "###/..#/.#./#../###",
+  };
+  function tinyText(s, cx, y, col) {
+    let x = cx - Math.floor((s.length * 4 - 1) / 2);
+    for (const ch of s) { const g = TINY[ch]; if (g) g.split("/").forEach((r, j) => { for (let i = 0; i < 3; i++) if (r[i] === "#") M.rect(x + i, y + j, 1, 1, col); }); x += 4; }
+  }
   M.typeBadge = function (t, x, y) {
     const c = DATA.TYPE_COLOR[t] || "#888", nm = t.toUpperCase();
-    M.rect(x, y, 34, 11, "#283040"); M.rect(x + 1, y + 1, 32, 9, c); M.rect(x + 1, y + 1, 32, 1, "#ffffff40"); M.ctext(nm, x + 17, y + 1, "#ffffff", null);
+    M.rect(x, y, 34, 11, "#283040"); M.rect(x + 1, y + 1, 32, 9, c); M.rect(x + 1, y + 1, 32, 1, "#ffffff40");
+    if (M.textW(nm) <= 32) M.ctext(nm, x + 17, y + 1, "#ffffff", null); else tinyText(nm, x + 17, y + 3, "#ffffff");
   };
 
   /* ---------------- input ---------------- */

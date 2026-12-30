@@ -1,5 +1,12 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:9, v:"1.2.2", date:"Dec 30, 2026", title:"The all-time BACedex", items:[
+  "📖 New on the title screen: BACEDEX, with every BACemon you've seen or caught in any of your save files. From now on it keeps them even if you delete a save file, and when you're logged in it follows you to every device.",
+  "🌟 It remembers your golden BACemon too, and once you've caught what something evolves into, it shows when it evolves.",
+  "🗺️ The AREA page lists every way to get a BACemon now: gifts, prizes, special encounters and what it evolves from, as well as the wild.",
+  "🔀 In a game, press SELECT in the BACedex to switch between that save file and all time.",
+  "🏷️ Long type names like FIGHTING and ELECTRIC aren't cut off on their badges anymore."
+ ]},
  {n:8, v:"1.2.1", date:"Dec 30, 2026", title:"Phones and the Home Screen app", items:[
   "📱 Every button above the game fits on a phone now (a few were cut off the edge).",
   "✖️ Every window has a ✕ at the top that stays put while you scroll.",

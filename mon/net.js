@@ -72,9 +72,11 @@
     if (!Net.token()) { home = null; updateBar(); return null; }
     const r = await Net.api("/mon/home?v=" + newsTop());
     if (!r.ok) { if (r.status === 401) home = null; updateBar(); return null; }
-    home = r.j; adminOn = !!home.admin; updateBar(); if (adminOn) pending();
+    home = r.j; adminOn = !!home.admin; updateBar(); if (adminOn) pending(); everIn(home.ever);
     return home;
   }
+  // the all-time BACedex on your account (every save file, on any device, even deleted ones) joins the one on this device
+  function everIn(e) { if (e && M.everAdd) M.everAdd({ seen: e.s, caught: e.c, gold: e.g }); }
   async function account() {
     if (!Net.token()) return loginBox();
     modal('<h2>☁️ Account</h2><p><span class="spin"></span></p>', { kind: "acct" });
@@ -136,11 +138,11 @@
   };
   async function upload(manual, force) {
     if (uploading || !M.G || M.noSave) return null; uploading = true; lastUp = Date.now();
-    const slot = M.slot, r = await Net.api("/mon/save", { slot, data: JSON.stringify(M.G), v: newsTop(), base: cloudUp[slot], force: !!force });
+    const slot = M.slot, r = await Net.api("/mon/save", { slot, data: JSON.stringify(M.G), v: newsTop(), base: cloudUp[slot], force: !!force, ever: M.everList ? M.everList() : null });
     uploading = false;
     if (r.ok) {
       if (r.j.later) { if (!upTimer) upTimer = setTimeout(() => { upTimer = null; upload(manual, force); }, 16000); return r; }
-      cloudUp[slot] = r.j.updated; blocked = false; if (home) home.stats = r.j.stats;
+      cloudUp[slot] = r.j.updated; blocked = false; if (home) home.stats = r.j.stats; everIn(r.j.ever);
       if (window.BACStamps) BACStamps.check();   // a save can earn stamps (📮 Stamp Book)
       if (manual) toast("☁️ Saved to the cloud too.");
       return r;

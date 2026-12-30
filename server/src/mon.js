@@ -80,6 +80,30 @@ async function restat(env, uid, now) {
       top ? top.tname : p.tname || "", now, pct, !prev || pct > (p.pct || 0) ? now : p.pct_at, !prev || ranked > (p.ranked || 0) ? now : p.rank_at, !prev || golden > (p.golden || 0) ? now : p.gold_at).run();
   await stampMonStats(env, uid, prev, { badges: better(p.badges, s.badges), champ: faster(p.champ_ms, s.champ), dex, pct, golden });
 }
+/* ---------- the all-time BACedex: every species a player has ever seen, caught and caught golden, in any save file (even ones they've
+   deleted since). Kept in mon_stats.ever as {"s": [...], "c": [...], "g": [...]} and only ever grows. It grows from every save that comes
+   in, and from the list the game keeps on the player's device (sent with each save). The game shows it on BACemon's title screen. ---------- */
+function everOf(t) {
+  const e = J(t, null) || {}, out = { s: [], c: [], g: [] };
+  for (const k of ["s", "c", "g"]) if (Array.isArray(e[k])) out[k] = [...new Set(e[k].filter(id => typeof id === "string" && D.SPECIES[id]))];
+  return out;
+}
+function everUnion(a, b) {   // b: lists { s, c, g } or a save's dex { seen, caught, gold } (objects keyed by species)
+  const out = { s: new Set(a.s), c: new Set(a.c), g: new Set(a.g) };
+  const add = (k, v) => { if (!v || typeof v !== "object") return; for (const id of (Array.isArray(v) ? v : Object.keys(v)).slice(0, 2000)) if (typeof id === "string" && D.SPECIES[id]) out[k].add(id); };
+  if (b && typeof b === "object") { add("s", b.s || b.seen); add("c", b.c || b.caught); add("g", b.g || b.gold); }
+  out.g.forEach(id => out.c.add(id)); out.c.forEach(id => out.s.add(id));   // caught golden = caught = seen
+  return { s: [...out.s], c: [...out.c], g: [...out.g] };
+}
+async function everAdd(env, uid, ...srcs) {
+  const r = await env.DB.prepare("SELECT ever FROM mon_stats WHERE user_id = ?").bind(uid).first();
+  if (!r) return null;
+  const was = everOf(r.ever); let e = was;
+  for (const x of srcs) e = everUnion(e, x);
+  if (!r.ever || e.s.length !== was.s.length || e.c.length !== was.c.length || e.g.length !== was.g.length) await env.DB.prepare("UPDATE mon_stats SET ever = ? WHERE user_id = ?").bind(JSON.stringify(e), uid).run();
+  return e;
+}
+
 // columns added after the first version of these tables
 export async function monUpgrade(env) {
   const add = async (table, cols) => {
@@ -87,7 +111,8 @@ export async function monUpgrade(env) {
     for (const [c, def] of cols) if (!have.includes(c)) { try { await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} ${def}`).run(); } catch { /* another request added it first */ } }
   };
   await add("mon_slots", [["pct", "INTEGER NOT NULL DEFAULT 0"]]);
-  await add("mon_stats", [["pct", "INTEGER NOT NULL DEFAULT 0"], ["pct_at", "INTEGER NOT NULL DEFAULT 0"], ["rank_at", "INTEGER NOT NULL DEFAULT 0"], ["gold_at", "INTEGER NOT NULL DEFAULT 0"]]);
+  await add("mon_stats", [["pct", "INTEGER NOT NULL DEFAULT 0"], ["pct_at", "INTEGER NOT NULL DEFAULT 0"], ["rank_at", "INTEGER NOT NULL DEFAULT 0"], ["gold_at", "INTEGER NOT NULL DEFAULT 0"],
+    ["ever", "TEXT NOT NULL DEFAULT ''"]]);   // the all-time BACedex (everOf below)
 }
 
 /* ---------- for a player's page (index.js /people/:id) ---------- */
@@ -112,6 +137,7 @@ export async function monMerge(env, keep, drop) {
     st.push(env.DB.prepare(`INSERT INTO mon_stats (user_id, dex, dex_at, badges, champ_ms, ranked, golden, hof, play_ms, tname, updated, pct, pct_at, rank_at, gold_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET dex = excluded.dex, dex_at = excluded.dex_at, badges = excluded.badges, champ_ms = excluded.champ_ms, ranked = excluded.ranked, golden = excluded.golden, hof = excluded.hof, play_ms = excluded.play_ms, tname = excluded.tname, updated = excluded.updated, pct = excluded.pct, pct_at = excluded.pct_at, rank_at = excluded.rank_at, gold_at = excluded.gold_at`)
       .bind(keep, dex, dexAt, better(k.badges, sd.badges), faster(k.champ_ms, sd.champ_ms), ranked, golden, better(k.hof, sd.hof), better(k.play_ms, sd.play_ms), k.tname || sd.tname || "", Date.now(), pct, pctAt, rankAt, goldAt));
+    st.push(env.DB.prepare("UPDATE mon_stats SET ever = ? WHERE user_id = ?").bind(JSON.stringify(everUnion(everOf(k.ever), everOf(sd.ever))), keep));   // the all-time BACedex: both
   }
   st.push(env.DB.prepare("DELETE FROM mon_slots WHERE user_id = ?").bind(drop), env.DB.prepare("DELETE FROM mon_stats WHERE user_id = ?").bind(drop));
   const a = await pvpRow(env, keep), b = await pvpRow(env, drop);
@@ -279,7 +305,16 @@ export async function monRoute(req, env, ctx, url, path, m, user, H) {
     const slots = (await env.DB.prepare("SELECT slot, ms, created, updated, tname, dex, badges FROM mon_slots WHERE user_id = ? ORDER BY slot").bind(user.id).all()).results;
     const freq = (await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE b = ? AND status = 'pending'").bind(user.id).first()).n;
     const inv = (await env.DB.prepare("SELECT COUNT(*) AS n FROM mon_battles WHERE b = ? AND status = 'invite' AND created > ?").bind(user.id, now - OPEN_MS).first()).n;
-    return json(req, env, { me: { id: user.id, name: user.name, avatar: H.avUrl(url.origin, user.id, user.avatar) }, slots, stats: statsOut(await statsRow(env, user.id)), pvp: pvpOut(await pvpRow(env, user.id)), invites: inv, freq, admin: !!(H.isAdmin && H.isAdmin(user.id)) });
+    let ever = null;
+    try {
+      const er = await env.DB.prepare("SELECT ever FROM mon_stats WHERE user_id = ?").bind(user.id).first();
+      if (er && er.ever) ever = everOf(er.ever);
+      else if (er) {   // the first time since the all-time BACedex came out: start it from the save files kept here
+        const all = (await env.DB.prepare("SELECT data FROM mon_slots WHERE user_id = ?").bind(user.id).all()).results;
+        ever = await everAdd(env, user.id, ...all.map(x => (J(x.data, null) || {}).dex));
+      }
+    } catch (e) { ever = null; }
+    return json(req, env, { me: { id: user.id, name: user.name, avatar: H.avUrl(url.origin, user.id, user.avatar) }, slots, ever, stats: statsOut(await statsRow(env, user.id)), pvp: pvpOut(await pvpRow(env, user.id)), invites: inv, freq, admin: !!(H.isAdmin && H.isAdmin(user.id)) });
   }
 
   if (path === "/mon/slot" && m === "GET") {
@@ -307,7 +342,8 @@ export async function monRoute(req, env, ctx, url, path, m, user, H) {
       ON CONFLICT(user_id, slot) DO UPDATE SET data = excluded.data, ms = excluded.ms, created = excluded.created, v = excluded.v, updated = excluded.updated, tname = excluded.tname, dex = excluded.dex, badges = excluded.badges, champ_ms = excluded.champ_ms, ranked = excluded.ranked, golden = excluded.golden, hof = excluded.hof, pct = excluded.pct`)
       .bind(user.id, slot, data, st.play, created, Math.max(0, int(b.v) || 0), now, st.tname, st.dex, st.badges, st.champ, st.ranked, st.golden, st.hof, st.pct).run();
     await restat(env, user.id, now);
-    return json(req, env, { ok: true, updated: now, stats: statsOut(await statsRow(env, user.id)) });
+    let ever = null; try { ever = await everAdd(env, user.id, G.dex, b.ever); } catch (e) {}
+    return json(req, env, { ok: true, updated: now, stats: statsOut(await statsRow(env, user.id)), ever });
   }
 
   if (path === "/mon/delete" && m === "POST") {   // a save file deleted on the title screen goes from the cloud too
