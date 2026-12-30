@@ -1,5 +1,9 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:16, v:"1.3.6", date:"Dec 30, 2026", title:"Game over", items:[
+  "🪦 Losing a Nuzlocke or Soul Link run brings up a proper GAME OVER screen with your fallen BACemon on it. It comes up right away, even in the middle of a battle, and in a Soul Link also when it's your partner's team that's wiped out.",
+  "🔁 From there: TRY AGAIN (same rules, and in a Soul Link with the same partner), NEW RULES, a look at the GRAVEYARD, KEEP PLAYING the file as a normal game, or back to the TITLE SCREEN."
+ ]},
  {n:15, v:"1.3.5", date:"Dec 30, 2026", title:"Bagel means business", items:[
   "🥊 After your first battle with Bagel, losing to him counts: you black out like in any trainer battle, and he waits where you met him for a rematch. What he has for you comes once you beat him.",
   "🛡️ In a Nuzlocke or Soul Link, Bagel doesn't heal your team after your battles with him anymore, so the damage carries over."

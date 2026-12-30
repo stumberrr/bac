@@ -224,6 +224,8 @@
     const lost = M.nuzAfter ? M.nuzAfter(o, result) : [];
     if (lost.length && !G.party.length) result = "lose";   // knocked out together with the last foe: still a wipe
     const over = result === "lose" && M.nuzWipe ? M.nuzWipe(o) : false;   // the whole team is gone: the run is over
+    if (M.nuzOverDone) M.nuzOverDone();
+    if (over && M.nuzGameOver && (await M.nuzGameOver("wipe", { after: true })) !== "keep") return "lose";   // GAME OVER first (a new run starts on a fresh page)
     // back to the world
     for (const m of G.party) { delete m._fainted; }
     await M.fade(true, 14);
@@ -292,6 +294,7 @@
     await sendOut(0, st.sides[0].act, o);
     // turns
     for (;;) {
+      if (M.nuzOverNow && M.nuzOverNow()) { st.over = "run"; break; }   // the run ended (GAME OVER, mon/nuzlocke.js) and you kept playing: this battle's over
       // a Soul Link run: a linked BACemon that just fell in your partner's game falls here too (mon/soullink.js)
       if (M.nuzSoulMidBattle) { const ev = M.nuzSoulMidBattle(st); if (ev) { await playEvents(ev, o); if (st.over) break; } }
       if (st.need) { const k = await M.partyMenu({ battle: true, forced: true, st }); await playEvents(B.switchIn(st, k), o); continue; }
@@ -377,7 +380,7 @@
     return M.push({
       i: M._lastAct || 0,
       update(I) {
-        if (M.nuzSoulFallNow && M.nuzSoulFallNow()) { M.finish(this, -1); return; }   // (a Soul Link run, mon/soullink.js)
+        if ((M.nuzSoulFallNow && M.nuzSoulFallNow()) || (M.nuzOverNow && M.nuzOverNow())) { M.finish(this, -1); return; }   // (a Soul Link fall, or the run just ended: mon/soullink.js, mon/nuzlocke.js)
         if (I.hit("up") || I.hit("down")) { this.i ^= 2; M.sfx && M.sfx("move"); }
         if (I.hit("left") || I.hit("right")) { this.i ^= 1; M.sfx && M.sfx("move"); }
         if (I.hit("a")) { M.sfx && M.sfx("select"); M._lastAct = this.i; M.finish(this, this.i); }
@@ -451,7 +454,7 @@
     return M.push({
       i: Math.min(M._lastMove || 0, me.moves.length - 1),
       update(I) {
-        if (M.nuzSoulFallNow && M.nuzSoulFallNow()) { M.finish(this, -1); return; }   // (back to the action menu, which steps aside for a Soul Link fall)
+        if ((M.nuzSoulFallNow && M.nuzSoulFallNow()) || (M.nuzOverNow && M.nuzOverNow())) { M.finish(this, -1); return; }   // (back to the action menu, which steps aside for a Soul Link fall)
         const n = me.moves.length;
         if (I.hit("up") || I.hit("down")) { const j = this.i ^ 2; if (j < n) { this.i = j; M.sfx && M.sfx("move"); } }
         if (I.hit("left") || I.hit("right")) { const j = this.i ^ 1; if (j < n) { this.i = j; M.sfx && M.sfx("move"); } }

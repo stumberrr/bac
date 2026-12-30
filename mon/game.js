@@ -140,8 +140,23 @@
       if (!this.menu && !matchMedia("(pointer: coarse)").matches) M.rtext("Z = A  X = B  ENTER = START", 237, 151, "#d8f0d0", null);
     },
   };
+  // the GAME OVER screen's choices (mon/nuzlocke.js): saved, then the page starts fresh and does it (a new run in this file, with the
+  // rules screen first for NEW RULES, or just the title screen), so nothing that was going on when the run ended can get in its way
+  M.nextRun = o => {
+    try { localStorage.setItem("bacemon-next", JSON.stringify(Object.assign({ at: Date.now(), slot: M.slot }, o))); } catch (e) { /* */ }
+    M.save(true); M.busy++;
+    Promise.resolve(M.fade ? M.fade(true, 20) : 0).then(() => setTimeout(() => location.reload(), 150));
+  };
+  const takeNext = () => { try { const v = JSON.parse(localStorage.getItem("bacemon-next") || "null"); localStorage.removeItem("bacemon-next"); return v && Date.now() - v.at < 10 * 60e3 ? v : null; } catch (e) { return null; } };
   async function title() {
     M.scene = M.titleScene; M.music && M.music("title");
+    const next = takeNext();
+    if (next && (next.act === "retry" || next.act === "rules") && next.slot) {
+      if (M.cloudReady) await Promise.race([M.cloudReady, new Promise(r => setTimeout(r, 3000))]);
+      let nuz = next.act === "retry" ? next.nuz : null;
+      if (next.act === "rules") { M.titleScene.menu = false; nuz = next.mode === "soul" ? (M.nuzSoulRetryRules ? await M.nuzSoulRetryRules(next) : null) : await M.nuzSetup(); }
+      if (nuz) { M.setSlot(next.slot); M.deleteSlot(next.slot); await newGame(nuz); return; }
+    }
     await new Promise(res => { const L = { invisible: true, update(I) { if (I.hit("start") || I.hit("a")) { M.sfx && M.sfx("select"); M.finish(this); } }, draw() {} }; M.push(L).then(res); });
     // a logged-in player's cloud save might be further along than this device's (net.js): wait a moment for it
     if (M.cloudReady) await Promise.race([M.cloudReady, new Promise(r => setTimeout(r, 3000))]);

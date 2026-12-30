@@ -196,13 +196,75 @@
     if (M.nuzSoulOver) M.nuzSoulOver("wipe");
     return true;
   };
-  M.nuzOverSay = async function () {
-    const n = nz(); if (!n || !n.over || n.overSaid) return;
-    n.overSaid = 1;
-    await M.say("Your " + kindName(n) + " run is over at " + n.over.pct + "%. " + n.deaths + " BACemon fell along the way.");
-    await M.say("Your fallen BACemon are back, and the rules are off. You can keep playing this file as a normal game. Your Trainer Card keeps how far the run got.");
-    M.save(true);
-    await M.nuzTryAgain();
+  M.nuzOverSay = async function () { await M.nuzGameOver(); };
+
+  /* ---------- GAME OVER: a run that's lost (your team was wiped out; in a Soul Link, your partner's was, or they ended it, or no
+     pair is left to battle with). It comes up right away, over whatever's going on: a battle steps aside for it (battlescene.js asks
+     M.nuzOverNow) and ends once you're back. TRY AGAIN and NEW RULES start a new run in this file, KEEP PLAYING carries on with this
+     game as a normal one (the rules are off and the fallen are back), TITLE SCREEN goes back to the title. A new run starts on a fresh
+     page (game.js: M.nextRun), so nothing that was going on can get in its way. ---------- */
+  let overOpen = false, overBattle = false;
+  M.nuzOverNow = () => overBattle;
+  M.nuzGameOverOpen = () => overOpen;
+  M.nuzOverDone = () => { overBattle = false; };
+  M.nuzGameOver = async function (why, o) {
+    const n = nz(); o = o || {};
+    if (!n || !n.over || n.overSaid || overOpen) return null;
+    overOpen = true; n.overSaid = 1; M.save(true);
+    if (!o.after && M.scene === M.battleScene) overBattle = true;
+    const G = M.G, soul = n.mode === "soul" && !!(n.link || n.linkGone), L = n.link || n.linkGone || {};
+    const t = soul ? (M.nuzSoulTheirs && M.nuzSoulTheirs(G)) || L.theirs || {} : {};
+    const pn = String(t.name || L.name || "Your partner").replace(/[^\x20-\x7E]/g, "").slice(0, 16) || "Your partner";
+    const pw = n.over.partner, head = n.over.why === "partner" ? (pw === "quit" ? pn + " ended your Soul Link run." : pn + "'s team was wiped out, so your Soul Link run is over too.")
+      : n.over.none ? "None of your BACemon has a partner left to battle with." : "Your whole team fainted.";
+    const fallen = n.grave.map(graveRow).concat(soul ? (t.grave || []).filter(a => Array.isArray(a) && D.SPECIES[a[0]]).map(graveIn) : []).sort((x, y) => y.at - x.at);
+    const facts = (soul ? "SOUL LINK" : "NUZLOCKE") + "   " + (n.over.pct | 0) + "%   " + (n.over.badges | 0) + " badge" + ((n.over.badges | 0) === 1 ? "" : "s") + "   " + M.playTime(n.over.ms) + "   " + (soul ? fallen.length : n.deaths) + " fell";
+    // the newest fallen, yours and in a Soul Link your partner's too (the GRAVEYARD has every one, in pairs)
+    const shown = fallen.slice(0, 6);
+    let f = 0;
+    const under = () => {
+      f++;
+      const c = M.ctx();
+      M.rect(0, 0, 240, 160, "#160f24");
+      for (let i = 0; i < 18; i++) { const sx = (i * 53 + 17) % 236, sy = (i * 29 + 5) % 52; if ((f >> 4) % 7 !== i % 7) M.rect(sx, sy, 1, 1, "#7a6aa0"); }
+      c.save(); c.scale(2, 2); M.ctext("GAME OVER", 60, 3, "#f0e4ff", "#5a2a7a"); c.restore();
+      M.wrap(head, 228).slice(0, 2).forEach((ln, j) => M.ctext(ln, 120, 25 + j * 11, "#e8dcf8", "#140c20"));
+      M.ctext(facts, 120, 48, "#b8a8d8", "#140c20");
+      M.rect(4, 60, 118, 96, "#1e1530"); M.rect(4, 60, 118, 1, "#3a2c56");
+      if (!shown.length) M.ctext("Nobody fell.", 63, 100, "#8a80a0", "#140c20");
+      shown.forEach((r, k) => {
+        const x = 8 + (k % 3) * 38, y = 64 + Math.floor(k / 3) * 46, im = M.monC(r.id, { gold: r.gold, size: 24 }), bob = Math.round(Math.sin(f / 20 + k) * 1.5);
+        c.globalAlpha = 0.8; c.drawImage(im, x + 1, y - 2 + bob); c.globalAlpha = 1;
+        graveStone(x, y + 18);
+        M.ctext(fit(r.nick || (D.SPECIES[r.id] ? D.SPECIES[r.id].name : "?"), 36), x + 13, y + 37, "#ece4f8", "#140c20");
+      });
+      if (fallen.length > shown.length) M.rtext("+" + (fallen.length - shown.length) + " more", 120, 148, "#8a80a0", "#140c20");
+    };
+    const items = ["TRY AGAIN", "NEW RULES", "GRAVEYARD", "KEEP PLAYING", "TITLE SCREEN"];
+    let out = "keep";
+    try {
+      for (;;) {
+        const k = await M.menu(items, { x: 128, y: 64, w: 108, i: 0, cancel: false, under });
+        const pick = items[k];
+        if (pick === "GRAVEYARD") { await M.nuzGraveyard(); continue; }
+        if (pick === "TRY AGAIN") {
+          if (!(await M.yesno("Start a new " + kindName(n) + " run in this file with the same rules" + (soul ? ", with " + pn : "") + "? This game is replaced by it."))) continue;
+          let fresh = { v: 2, mode: "solo", rules: Object.assign({}, n.rules), start: Date.now(), areas: {}, grave: [], deaths: 0, marks: {}, over: null, won: null };
+          if (soul) { fresh = M.nuzSoulRetry ? await M.nuzSoulRetry(n) : null; if (!fresh) continue; }
+          out = "retry"; M.nextRun({ act: "retry", nuz: fresh }); return out;
+        }
+        if (pick === "NEW RULES") {
+          if (!(await M.yesno("Pick new rules for a new " + kindName(n) + " run in this file" + (soul ? " (" + pn + " gets the invite)" : "") + "? This game is replaced once it starts."))) continue;
+          out = "rules"; M.nextRun({ act: "rules", mode: soul ? "soul" : "solo", with: L.with, name: L.name }); return out;
+        }
+        if (pick === "TITLE SCREEN") { out = "title"; M.nextRun({ act: "title" }); return out; }
+        await M.say("The rules are off, and your fallen BACemon are back. This file carries on as a normal game, and your Trainer Card keeps how far the run got.");
+        return out;
+      }
+    } finally {
+      overOpen = false; if (out !== "keep" || M.scene !== M.battleScene) overBattle = false;
+      M.save(true);
+    }
   };
   // TRY AGAIN: a brand new run with the same rules, in this save file (a Soul Link invites the same friend again, or joins their new invite).
   // Offered when a run ends, and on RUN. The new game starts as soon as you're free (game.js)
@@ -345,6 +407,11 @@
       },
     });
   }
+  function graveStone(x, y) {   // an arched headstone, 26 wide (the GRAVEYARD and GAME OVER)
+    M.rect(x + 4, y, 18, 2, "#4c4a5c"); M.rect(x + 1, y + 2, 24, 16, "#4c4a5c");
+    M.rect(x + 5, y + 1, 16, 2, "#b4b2c6"); M.rect(x + 2, y + 3, 22, 14, "#b4b2c6");
+    M.rect(x + 2, y + 13, 22, 4, "#8f8da4"); M.rect(x + 7, y + 6, 12, 1, "#8f8da4"); M.rect(x + 9, y + 9, 8, 1, "#8f8da4");   // (engraved lines, no symbols)
+  }
   const fit = (s, w) => { if (M.textW(s) <= w) return s; while (s.length > 3 && M.textW(s + "..") > w) s = s.slice(0, -1); return s.trim() + ".."; };
   function areaList() {
     const n = nz(), list = Object.entries(n.areas).sort((a, b) => a[1].at - b[1].at)
@@ -384,11 +451,7 @@
     };
     const how = r => (r.by === "Soul Link" ? "fell with its partner" : r.by ? "fell to " + r.by : "fell") + (r.where && r.by !== "Soul Link" ? " in " + r.where : "");
     const label = r => (r.nick && r.nick !== spn(r) ? r.nick + " (" + spn(r) + ")" : spn(r)) + " Lv " + r.lv;
-    const stone = (x, y) => {   // an arched headstone, 26 wide
-      M.rect(x + 4, y, 18, 2, "#4c4a5c"); M.rect(x + 1, y + 2, 24, 16, "#4c4a5c");
-      M.rect(x + 5, y + 1, 16, 2, "#b4b2c6"); M.rect(x + 2, y + 3, 22, 14, "#b4b2c6");
-      M.rect(x + 2, y + 13, 22, 4, "#8f8da4"); M.rect(x + 7, y + 6, 12, 1, "#8f8da4"); M.rect(x + 9, y + 9, 8, 1, "#8f8da4");   // (engraved lines, no symbols)
-    };
+    const stone = graveStone;
     const plot = (x, y, r, txt, f) => {   // a fallen BACemon: its ghost over its headstone, its name below. Or an empty plot.
       const cx = x + 13;
       if (r) {

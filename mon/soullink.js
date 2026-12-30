@@ -143,9 +143,18 @@
   function reconcile() {
     const n = nz(); if (!n || !link) return;
     if (link.status === "cancelled") { gone(pname() + " said no to the Soul Link, so this run carries on as a regular Nuzlocke."); return; }
-    if (link.status === "over" && !n.over) {
+    if (link.status === "over" && !n.over && M.nuzOn()) {
+      // the falls that came along with it land first, on the GRAVEYARD (the run's ending, so the fallen are back right away: the
+      // BACemon itself stays where it is)
+      for (const area of link.dead || []) {
+        const f = findMon(area); if (!f) continue;
+        const m = f.m; n.grave.push({ id: m.id, nick: m.nick || "", lv: m.lv, gold: !!m.gold, at: Date.now(), ms: M.G.ms || 0, where: area, by: "Soul Link", area });
+        n.deaths++;
+      }
       const why = link.theirs.over ? link.theirs.over.why : "";
-      if (!queue.some(q => q.k === "over")) queue.push({ k: "over", why });
+      M.nuzEnd("partner"); if (n.over) n.over.partner = why || "wipe";
+      graveSend(); M.save(true);
+      M.nuzGameOver();   // (right away, over whatever's going on: a battle steps aside for it)
     }
     for (const area of link.dead || []) {
       if (queue.some(q => q.k === "dead" && q.area === area)) continue;
@@ -289,13 +298,8 @@
         const q = queue.shift(), n = nz(); if (!n || !M.nuzOn()) { queue.length = 0; break; }
         if (q.k === "dead") { queue.unshift(q); fallsNow(); while (toSay.length) { M.sfx && M.sfx("faint"); await M.say(toSay.shift()); } if (M.nuzOn() && !M.G.party.length) await refill(); }
         else if (q.k === "over") {
-          const why = q.why === "quit" ? pname() + " ended your Soul Link run." : pname() + "'s team was wiped out.";
-          M.nuzEnd("partner"); graveSend();
-          await M.say(why + " Your Soul Link run is over too, at " + n.over.pct + "%.");
-          await M.say("Your fallen BACemon are back, and the rules are off. You can keep playing this file as a normal game.");
-          n.overSaid = 1;
-          M.save(true);
-          if (M.nuzTryAgain) await M.nuzTryAgain();
+          M.nuzEnd("partner"); if (n.over) n.over.partner = q.why || "wipe"; graveSend(); M.save(true);
+          await M.nuzGameOver();
           return;
         }
       }
@@ -577,9 +581,8 @@
     if (ending || !M.nuzOn()) return;
     ending = true; M.busy++;
     try {
-      M.nuzEnd("wipe"); if (M.nuzSoulOver) M.nuzSoulOver("wipe");
-      await M.say("None of your BACemon has a partner left to battle with, so your Soul Link run is over.");
-      await M.nuzOverSay();
+      M.nuzEnd("wipe"); if (nz().over) nz().over.none = 1; if (M.nuzSoulOver) M.nuzSoulOver("wipe");
+      await M.nuzGameOver();
     } finally { M.busy--; ending = false; }
   }
   setInterval(() => { if (!ending && !applying && !queue.length && soul() && free() && teamFix() === "none") noneLeft(); }, 700);
@@ -711,6 +714,12 @@
     if (side === "b") await M.say(who + " already started a new Soul Link, so you're joining theirs. Their rules: " + (M.NUZ_RULES.filter(x => rules[x[0]]).map(x => x[1].toLowerCase()).join(", ") || "just the three main ones") + ".");
     else await M.say("Invite sent! " + who + " can join with TRY AGAIN on their run, or from NEW GAME → SOUL LINK.");
     return Object.assign(base, { rules, link: { id: link.id, with: L0.with, name: L0.name, side } });
+  };
+  // GAME OVER → NEW RULES (game.js, on a fresh page): the rules screen, then the same as TRY AGAIN with those rules
+  M.nuzSoulRetryRules = async function (next) {
+    if (!next || !next.with) return null;
+    const r = await M.nuzSetup({ title: "SOUL LINK RULES" }); if (!r) return null;
+    return M.nuzSoulRetry({ link: { with: next.with, name: next.name }, rules: r.rules });
   };
   // END LINK: "ok" (ended for you both), "solo" (it couldn't be found: this file carries on as a regular Nuzlocke), or false
   M.nuzSoulQuit = async function () {
