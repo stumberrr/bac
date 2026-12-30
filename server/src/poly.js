@@ -11,7 +11,10 @@
 import POLY from "./polyengine.js";
 import { stampCross, stampPolyWin, stampPolyLevel } from "./stamps.js";   // stamps from other BAC games can unlock cosmetics here (BACemon dice), and online wins go in BAC News
 
-const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 864e5, LIVE_IDLE = 7 * 864e5, DONE_KEEP = 2 * 864e5;
+const MAX_SEATS = 6, MAX_ACTIVE = 6, LOBBY_IDLE = 2 * 3600e3, LIVE_IDLE = 7 * 864e5, DONE_KEEP = 2 * 864e5, INVITE_KEEP = 864e5;
+// inactive games time out (2.1): a live game ends with no winner once no PERSON has made a move for an hour (bots and autopilot don't count),
+// and a lobby goes once nothing has happened in it for 2 hours (a page that's sitting in the lobby keeps it alive: LOBBY_BUMP)
+const LIVE_END = 3600e3, LOBBY_BUMP = 20 * 60e3;
 const TIMERS = [45, 90, 150, 300];             // seconds a player gets for each decision before the game plays it for them
 const BID_MS = 25000;                          // sealed-bid auctions: time to bid
 const OPEN_BID_MS = 20000;                     // open auctions: time for each turn to raise or drop out
@@ -190,8 +193,20 @@ function schedule(s, meta, now, newEvents) {
 }
 
 /* The game plays for bots that are due, and for humans whose time ran out. Returns the updated row or null. */
+// nobody (no person) has made a move in an hour: the game ends with no winner, and nothing counts from it
+const idleOut = (g, now) => !!(g && g.status === "live" && now - (J(g.meta, {}).hu || g.updated || now) > LIVE_END);
+async function endIdle(env, g) {
+  for (let k = 0; k < 3 && g; k++) {
+    const s = J(g.state, null); if (!s || g.status !== "live") return g;
+    const ng = await save(env, g, POLY.abandon(POLY.clone(s), "idle"), J(g.meta, {}), J(g.seats, []));
+    if (ng) return ng;
+    g = await loadGame(env, g.id);   // it changed under us: try again on the fresh copy
+  }
+  return g;
+}
 async function tick(env, g) {
   if (!g || g.status !== "live") return null;
+  if (idleOut(g, Date.now())) return endIdle(env, g);
   const now = Date.now(), meta = J(g.meta, {}), seats = J(g.seats, []);
   let s = J(g.state, null); if (!s) return null;
   const n0 = s.evn; let steps = 0, changed = false;
@@ -314,14 +329,20 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   if (path === "/poly/home" && m === "GET") {
     const now = Date.now(), ver = Math.max(0, Math.min(9999, int(url.searchParams.get("v")) || 0));
     if (ver) { try { await env.DB.prepare("INSERT INTO poly_seen (user_id, at, v) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET at = excluded.at, v = MAX(v, excluded.v)").bind(user.id, now, ver).run(); } catch (e) {} }
-    if (Math.random() < 0.1) await env.DB.batch([   // tidy up: idle lobbies and abandoned games
-      env.DB.prepare("UPDATE poly_games SET status = 'gone' WHERE status = 'lobby' AND updated < ?").bind(now - LOBBY_IDLE),
-      env.DB.prepare("UPDATE poly_games SET status = 'done' WHERE status = 'live' AND updated < ?").bind(now - LIVE_IDLE),
-      env.DB.prepare("DELETE FROM poly_invites WHERE created < ?").bind(now - LOBBY_IDLE),
-      env.DB.prepare("DELETE FROM poly_games WHERE status IN ('done', 'gone') AND updated < ?").bind(now - 14 * 864e5),
-      env.DB.prepare("DELETE FROM poly_seats WHERE game_id NOT IN (SELECT id FROM poly_games)"),
-    ]);
-    const gs = (await env.DB.prepare("SELECT g.* FROM poly_games g JOIN poly_seats p ON p.game_id = g.id WHERE p.user_id = ? AND (g.status IN ('lobby', 'live') OR (g.status = 'done' AND g.updated > ?)) ORDER BY g.updated DESC LIMIT 12").bind(user.id, now - DONE_KEEP).all()).results;
+    if (Math.random() < 0.1) {   // tidy up: idle lobbies and abandoned games
+      await env.DB.batch([
+        env.DB.prepare("UPDATE poly_games SET status = 'gone' WHERE status = 'lobby' AND updated < ?").bind(now - LOBBY_IDLE),
+        env.DB.prepare("UPDATE poly_games SET status = 'done' WHERE status = 'live' AND updated < ?").bind(now - LIVE_IDLE),
+        env.DB.prepare("DELETE FROM poly_invites WHERE created < ?").bind(now - INVITE_KEEP),
+        env.DB.prepare("DELETE FROM poly_games WHERE status IN ('done', 'gone') AND updated < ?").bind(now - 14 * 864e5),
+        env.DB.prepare("DELETE FROM poly_seats WHERE game_id NOT IN (SELECT id FROM poly_games)"),
+      ]);
+      const idle = (await env.DB.prepare("SELECT * FROM poly_games WHERE status = 'live' AND COALESCE(json_extract(meta, '$.hu'), updated) < ? LIMIT 10").bind(now - LIVE_END).all()).results || [];
+      for (const g of idle) { try { await endIdle(env, g); } catch (e) { /* next time */ } }
+    }
+    const mine = await env.DB.prepare("SELECT g.* FROM poly_games g JOIN poly_seats p ON p.game_id = g.id WHERE p.user_id = ? AND g.status = 'live'").bind(user.id).all();
+    for (const g of mine.results || []) if (idleOut(g, now)) { try { await endIdle(env, g); } catch (e) { /* next time */ } }   // (yours, right away)
+    const gs = (await env.DB.prepare("SELECT g.* FROM poly_games g JOIN poly_seats p ON p.game_id = g.id WHERE p.user_id = ? AND (g.status IN ('lobby', 'live') OR (g.status = 'done' AND g.updated > ? AND json_extract(g.state, '$.idle') IS NULL)) ORDER BY g.updated DESC LIMIT 12").bind(user.id, now - DONE_KEEP).all()).results;
     const games = gs.map(g => {
       const seats = J(g.seats, []), s = J(g.state, null), you = seats.findIndex(x => x.u === user.id);
       return { id: g.id, code: g.code, status: g.status, host: g.host === user.id, updated: g.updated, seats: seats.map(x => ({ n: x.n, tok: x.tok, b: x.b || 0 })), you,
@@ -444,7 +465,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       else if (op === "leave") { if (host) { status = "gone"; } else { removed = seats.splice(mine, 1)[0]; } }
       else if (op === "start") {
         e = hostOnly() || (seats.length < 2 ? "You need at least 2 players. Add a bot or wait for a friend." : null);
-        if (!e) { status = "live"; state = POLY.init(seats.map(x => ({ n: x.n, tok: x.tok, bot: x.b || 0 })), set, rng); meta = { crev: meta.crev || 0, chat: meta.chat || [], afk: seats.map(() => 0), auto: seats.map(() => 0), set }; schedule(state, meta, Date.now(), 4); }
+        if (!e) { status = "live"; state = POLY.init(seats.map(x => ({ n: x.n, tok: x.tok, bot: x.b || 0 })), set, rng); meta = { crev: meta.crev || 0, chat: meta.chat || [], afk: seats.map(() => 0), auto: seats.map(() => 0), set, hu: Date.now() }; schedule(state, meta, Date.now(), 4); }
       }
       else e = "Bad request.";
       if (e) return fail(req, env, 400, e, { game: gameOut(g, user.id) });
@@ -471,9 +492,11 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       if (!inv && !(pg && isPub(pg))) return fail(req, env, 403, "You’re not in that game.");
     }
     for (let k = 0; k < 16; k++) {
-      const row = await env.DB.prepare("SELECT id, status, rev, meta FROM poly_games WHERE id = ?").bind(id).first();
+      const row = await env.DB.prepare("SELECT id, status, rev, meta, updated FROM poly_games WHERE id = ?").bind(id).first();
       if (!row) return fail(req, env, 404, "That game is gone.");
       const meta = J(row.meta, {}), now = Date.now();
+      if (idleOut(row, now)) { const ng = await endIdle(env, await loadGame(env, id)); return json(req, env, { game: gameOut(ng, user.id) }); }
+      if (row.status === "lobby" && seat >= 0 && now - row.updated > LOBBY_BUMP) { await env.DB.prepare("UPDATE poly_games SET updated = ? WHERE id = ? AND status = 'lobby'").bind(now, id).run(); row.updated = now; }
       if (row.status === "live" && ((meta.dl && now >= meta.dl) || (meta.bot && now >= meta.bot))) {
         const g = await loadGame(env, id), ng = await tick(env, g);
         if (ng) return json(req, env, { game: gameOut(ng, user.id) });
@@ -503,6 +526,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       if (r.error) return fail(req, env, 400, r.error, { game: gameOut(g, user.id) });
       meta.afk = meta.afk || seats.map(() => 0); meta.auto = meta.auto || seats.map(() => 0); meta.set = meta.set || J(g.settings, {});
       const wasAuto = meta.auto[seat]; meta.afk[seat] = 0; meta.auto[seat] = 0; if (wasAuto) { pushChat(meta, seat, -2); if (meta.open && meta.open.away && meta.open.seat === seat) meta.open = null; }
+      meta.hu = Date.now();   // someone's playing (see LIVE_END)
       schedule(r.state, meta, Date.now(), r.state.evn - n0);
       const ng = await save(env, g, r.state, meta, seats);
       if (ng) return json(req, env, { ok: true, game: gameOut(ng, user.id) });
@@ -524,7 +548,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       meta.set = meta.set || J(g.settings, {}); meta.auto = meta.auto || seats.map(() => 0); meta.afk = meta.afk || seats.map(() => 0);
       if (isPub(g) && !ns.pl[seat].out && ns.ph !== "over") { meta.open = { seat, until: Date.now() + OPEN_MS, n: seats[seat].n, tok: seats[seat].tok }; meta.crev = (meta.crev || 0) + 1; }
       schedule(ns, meta, Date.now(), ns.evn - n0);
-      if (seats.every(x => !x.u || x.left)) { ns = POLY.clone(ns); ns.ph = "over"; ns.win = -1; }   // everybody left: the game just ends, no stats
+      if (seats.every(x => !x.u || x.left)) ns = POLY.abandon(POLY.clone(ns), "left");   // everybody left: the game just ends, no stats
       const ng = await save(env, g, ns, meta, seats);
       if (ng) { await env.DB.prepare("DELETE FROM poly_seats WHERE game_id = ? AND user_id = ?").bind(id, user.id).run(); return json(req, env, { ok: true }); }
     }
@@ -565,6 +589,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       if (meta.open && meta.open.seat === want) meta.open = null;
       meta.auto = meta.auto || seats.map(() => 0); meta.afk = meta.afk || seats.map(() => 0); meta.auto[want] = 0; meta.afk[want] = 0;
       if (meta.grace) delete meta.grace[want];
+      meta.hu = Date.now();   // someone's playing
       pushChat(meta, want, -3);
       schedule(s, meta, Date.now(), 0);
       const ng = await save(env, g, s, meta, seats);
@@ -585,7 +610,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
       if (seat < 0) return fail(req, env, 403, "You’re not in that game any more. Someone took over your seat while you were away.");
       const meta = J(g.meta, {}), s = J(g.state, null);
       if (g.status !== "live" || !meta.auto || !meta.auto[seat]) return json(req, env, { ok: true, game: gameOut(g, user.id) });   // already back
-      meta.auto[seat] = 0; meta.afk[seat] = 0; if (meta.open && meta.open.away && meta.open.seat === seat) meta.open = null;
+      meta.auto[seat] = 0; meta.afk[seat] = 0; meta.hu = Date.now(); if (meta.open && meta.open.away && meta.open.seat === seat) meta.open = null;
       pushChat(meta, seat, -2);
       schedule(s, meta, Date.now(), 0);   // if it's your turn, your timer starts again
       const ng = await save(env, g, s, meta, seats);
@@ -602,7 +627,7 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const g = await loadGame(env, id); if (!g || g.status === "gone") return fail(req, env, 404, "That game is gone.");
       const seat = J(g.seats, []).findIndex(x => x.u === user.id); if (seat < 0) return fail(req, env, 403, "You’re not in that game.");
-      const meta = J(g.meta, {}); pushChat(meta, seat, e);
+      const meta = J(g.meta, {}); pushChat(meta, seat, e); if (g.status === "live") meta.hu = Date.now();
       const r = await env.DB.prepare("UPDATE poly_games SET meta = ? WHERE id = ? AND rev = ?").bind(JSON.stringify(meta), id, g.rev).run();
       if (r.meta && r.meta.changes) return json(req, env, { ok: true, game: gameOut({ ...g, meta: JSON.stringify(meta) }, user.id) });
     }
@@ -610,7 +635,8 @@ export async function polyRoute(req, env, ctx, url, path, m, user, H) {
   }
 
   if (path === "/poly/game" && m === "GET") {   // one game, right now (no waiting)
-    const id = int(url.searchParams.get("id")), g = await loadGame(env, id); if (!g) return fail(req, env, 404, "That game is gone.");
+    const id = int(url.searchParams.get("id")); let g = await loadGame(env, id); if (!g) return fail(req, env, 404, "That game is gone.");
+    if (idleOut(g, Date.now())) g = await endIdle(env, g);
     const seat = await mySeat(env, id, user.id);
     if (seat < 0 && !isPub(g) && !(g.status === "lobby" && await env.DB.prepare("SELECT 1 FROM poly_invites WHERE game_id = ? AND user_id = ?").bind(id, user.id).first())) return fail(req, env, 403, "You’re not in that game.");
     return json(req, env, { game: gameOut(g, user.id) });

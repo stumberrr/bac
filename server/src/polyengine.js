@@ -296,7 +296,7 @@
     timrek: { n: "Timrek’s Takeover", e: "🦹", d: "Timrek takes the host chair on the priciest property anyone owns, and stays a while.", w: 2, tim: 1 },
     party: { n: "Party Time", e: "🎉", d: "Surprise minigame!", w: 2, mini: 1 },
     swap: { n: "Property Swap", e: "🔁", d: "Two players swap a random property.", w: 1 },
-    jar: { n: "Jar Overflow", e: "🏺", d: "The bank drops ₵300 into the BAC jar.", w: 1, jar: 1 },
+    jar: { n: "Jar Overflow", e: "🪙", d: "The bank drops ₵300 into the BAC jar.", w: 1, jar: 1 },
     home: { n: "Everyone Back in the Call!", e: "📞", d: "Everyone goes to Welcome In! and collects their pay.", w: 1 },
   };
   const CHAOS_IDS = Object.keys(CHAOS);
@@ -333,10 +333,11 @@
   const LENGTHS = { quick: 20, std: 40, long: 80, classic: 0 };   // rounds; 0 = until one player is left (with a hard stop, see HARD_STOP)
   const HARD_STOP = 150;
   const DEFAULTS = { len: "classic", cash: 1500, auction: 1, bidMode: "open", jackpot: 0, bagels: 1, go: "bac", deal: 0, timrek: 1, jailRent: 1, firstLap: 0, evenBuild: 1, doubles3: 1, toBank: 0, aucMort: 1,
-    bets: 1, mini: 0, chaos: 0, items: 0, speed: 0, ot: 0, shortage: 0, aucAll: 0, underdog: 0, homeBonus: 0, snake: 0, runin: 0, jarSeed: 0, tax: "flat", bail: 50, timLvl: 1, bagelRate: 1 };
+    bets: 1, mini: 0, chaos: 0, chaosEvery: 0, items: 0, speed: 0, ot: 0, shortage: 0, aucAll: 0, underdog: 0, homeBonus: 0, snake: 0, runin: 0, jarSeed: 0, tax: "flat", bail: 50, timLvl: 1, bagelRate: 1 };
   /* BACopoly 2.0 rules (a game started before 2.0 has none of these keys, so it plays exactly as before):
      bets      ⚔️ bet properties, cash or BAC Invites on a coin flip, high roll, rock paper scissors or a quick duel (on by default)
-     mini      🎮 a minigame for everyone every N rounds (0 = off)          chaos   🌀 chaos events at the start of rounds (1 = sometimes, 2 = every round)
+     mini      🎮 a minigame for everyone every N rounds (0 = off)          chaos   🌀 chaos events at the start of rounds (1 = on, 2 = every round)
+     chaosEvery  2.1: with chaos 1, a chaos event every N rounds (2, 3, 5 or 10). A game from 2.0 has none, and chaos 1 is "sometimes" (about 2 rounds in 5)
      items     🎁 mystery boxes on the board, and items to use              speed   the BAC die: a third die (1, 2, 3, 📞 Mortimer, 🚂 Harpy Express)
      ot        overtime: from this round rent goes up (×1.5, then +0.5 every 10 rounds, up to ×4)
      shortage  only 32 upgrades and 12 crowns in the bank                   aucAll  every property goes to auction (nothing sells at list price)
@@ -353,7 +354,7 @@
   //   It also covers landing on something you can't afford: raise the money the same way and buy it, so it never goes to auction.
   //   A game started before this rule existed has no aucMort, so it keeps the old way (bid only with the cash you have).
   const RULE_FLAGS = ["auction", "jackpot", "bagels", "timrek", "jailRent", "firstLap", "evenBuild", "doubles3", "toBank", "aucMort", "bets", "items", "speed", "shortage", "aucAll", "underdog", "homeBonus", "snake", "runin"];
-  const PICKS = { mini: [0, 3, 5, 8], chaos: [0, 1, 2], ot: [0, 30, 50, 80], jarSeed: [0, 250, 500], bail: [50, 25, 100], timLvl: [1, 0, 2], bagelRate: [1, 0, 2] };   // the first value is the usual one
+  const PICKS = { mini: [0, 3, 5, 8, 10, 15], chaos: [0, 1, 2], chaosEvery: [0, 2, 3, 5, 10], ot: [0, 30, 50, 80], jarSeed: [0, 250, 500], bail: [50, 25, 100], timLvl: [1, 0, 2], bagelRate: [1, 0, 2] };   // the first value is the usual one
   // Welcome In! pays [when you pass it, when you land right on it]. bac = the BACopoly rule, classic = the board game, double = the house rule
   const GO_PAY = { bac: [100, 200], classic: [200, 200], double: [200, 400] };
   const COLORS = ["#ff5d73", "#4aa3ff", "#3ddc97", "#ffc857", "#b07cff", "#ff8a3c"];
@@ -645,6 +646,13 @@
   }
   // after facing Timrek: no rent this time (he had the chair); an unowned property can still be bought
   function afterTim(s, sq) { if (s.own[sq] < 0 && canBuy(s, s.cur)) { s.ph = "buy"; return; } finish(s); }
+  // a game that ends with no winner: everybody left, or (online) nobody made a move for a long time. Nothing counts from it.
+  function abandon(s, why) {
+    if (s.ph === "over") return s;
+    s.win = -1; s.ph = "over"; s.auc = null; s.debt = null; s.trades = []; if (why === "idle") s.idle = 1;
+    ev(s, { k: "win", p: -1, why: why || "left" });
+    return s;
+  }
   function endByWorth(s, why) {
     const al = alive(s).sort((a, b) => worth(s, b) - worth(s, a) || s.pl[b].cash - s.pl[a].cash || a - b);
     al.forEach((i, k) => { s.pl[i].place = k + 1; });
@@ -694,7 +702,10 @@
   // 🌀 chaos events
   function chaosTick(s, rng) {
     if (s.cx && s.cx.r < s.round) s.cx = null;
-    if (s.round < 2 || (s.set.chaos !== 2 && rng() >= 0.4)) return;
+    if (s.round < 2) return;
+    const every = s.set.chaos === 1 ? s.set.chaosEvery | 0 : 0;
+    if (every > 1) { if ((s.round - 1) % every) return; }   // every N rounds: round N+1, 2N+1... (never the first)
+    else if (s.set.chaos !== 2 && rng() >= 0.4) return;     // "sometimes" (games from 2.0)
     const last = s.cxl || [], ok = CHAOS_IDS.filter(k => { const c = CHAOS[k]; return !last.includes(k) && !(c.tim && !s.set.timrek) && !(c.items && !s.set.items) && !(c.jar && !s.set.jackpot) && !(c.mini && !s.set.mini); });
     if (!ok.length) return;
     const tot = ok.reduce((a, k) => a + CHAOS[k].w, 0); let r = rng() * tot, k = ok[0];
@@ -1709,7 +1720,7 @@
       ev(s, { k: "start", p: s.cur }); ev(s, { k: "turn", p: s.cur });
       return s;
     },
-    act, needs, pending, view, legal, bot, worth, rentOf, unmortCost, mortFee, buildErr, sellErr, mortErr, unmortErr, tradeErr, cleanSide, groupFull, cleanSet, clone, alive, raisable,
+    act, abandon, needs, pending, view, legal, bot, worth, rentOf, unmortCost, mortFee, buildErr, sellErr, mortErr, unmortErr, tradeErr, cleanSide, groupFull, cleanSet, clone, alive, raisable,
     tradeValue: (s, i, t) => tradeValue(s, i, { ...t, give: cleanSide(t.give), get: cleanSide(t.get) }, 0.8, 0.9),
   };
 });

@@ -56,12 +56,20 @@ const PolyProg = (() => {
     if (slot === "board") return `<span class="bprev bt-${id}"><i></i><i></i><i></i><i></i></span>`;
     return `<span class="ttl">${id === "none" ? "—" : esc(titleName(id))}</span>`;
   }
+  // how a cosmetic is earned: shown on every one, the ones you have too
+  function howTo(c, has) {
+    if (c.x) return crossHow(c.x);
+    if (c.lvl) return "🎖️ Reach level " + c.lvl;
+    if (c.ach) { const a = G.ACH.find(x => x.id === c.ach); return "🏅 " + (a ? a.n + ": " + a.d.replace(/\.$/, "") : "An achievement"); }
+    if (c.price) return (has ? "Bought for " : "🛍️ Buy it for ") + coins(c.price);
+    return "Everyone has this one";
+  }
   function itemHTML(slot, c) {
     const on = prof.eq[slot] === c.id, has = unlocked(slot, c);
     const btn = on ? '<span class="small ok-t">✔ Wearing</span>' : has ? `<button class="sm" data-pg="equip" data-slot="${slot}" data-id="${c.id}">Wear</button>`
       : c.price ? `<button class="sm ${prof.coins >= c.price ? "ok" : ""}" data-pg="buy" data-slot="${slot}" data-id="${c.id}" ${prof.coins >= c.price ? "" : "disabled"}>${coins(c.price)}</button>`
-      : `<span class="small muted">🔒 ${c.x ? esc(crossHow(c.x)) : c.lvl ? "Level " + c.lvl : "Achievement: " + esc((G.ACH.find(a => a.id === c.ach) || {}).n || "?")}</span>`;
-    return `<div class="shopi${on ? " on" : ""}${has ? "" : " locked"}">${preview(slot, c.id)}<b>${esc(c.n)}</b>${btn}</div>`;
+      : '<span class="small muted">🔒 Locked</span>';
+    return `<div class="shopi${on ? " on" : ""}${has ? "" : " locked"}">${preview(slot, c.id)}<b>${esc(c.n)}</b><small class="how">${has ? "✔ " : ""}${esc(howTo(c, has))}</small>${btn}</div>`;
   }
   async function shop(op, slot, id, b) {
     if (b) b.disabled = true;

@@ -69,7 +69,7 @@ function rulesList(s, online) {
     money(s.cash) + " each", online && s.timer ? s.timer + " s per move" : "", online && s.pub !== undefined ? (s.pub ? "public" : "private") : "", s.deal ? s.deal + " dealt properties each" : "",
     s.auction ? (s.bidMode === "open" ? "open auctions" : "sealed-bid auctions") + "" : "no auctions", s.aucMort ? "mortgage to buy or bid" : "", s.timrek ? "Timrek" : "no Timrek", s.bagels ? "bagels" : "no bagels", s.jackpot ? "BAC jar" : "", s.go === "classic" ? "₵200 for passing Welcome In!" : s.go === "double" ? "₵400 for landing on Welcome In!" : s.goDouble ? "double Welcome In!" : "",
     s.jailRent === 0 ? "no rent while in WAC" : "", s.firstLap ? "first lap: no buying" : "", s.evenBuild === 0 ? "upgrade in any order" : "", s.doubles3 === 0 ? "3 doubles are safe" : "", s.toBank ? "bankruptcy goes to the bank" : "",
-    s.bets ? "⚔️ bets" : "", s.mini ? "🎮 minigames every " + s.mini + " rounds" : "", s.chaos ? (s.chaos === 2 ? "🌀 chaos every round" : "🌀 chaos events") : "", s.items ? "🎁 items" : "", s.speed ? "the BAC die" : "",
+    s.bets ? "⚔️ bets" : "", s.mini ? "🎮 minigames every " + s.mini + " rounds" : "", s.chaos ? (s.chaos === 2 ? "🌀 chaos every round" : s.chaosEvery ? "🌀 chaos every " + s.chaosEvery + " rounds" : "🌀 chaos events") : "", s.items ? "🎁 items" : "", s.speed ? "the BAC die" : "",
     s.ot ? "overtime from round " + s.ot : "", s.shortage ? "housing shortage" : "", s.aucAll ? "everything goes to auction" : "", s.underdog ? "comeback bonus" : "", s.homeBonus ? "welcome-home bonus" : "", s.snake ? "snake eyes pay" : "",
     s.runin ? "PVPHQ run-ins" : "", s.jackpot && s.jarSeed ? money(s.jarSeed) + " in the jar" : "", s.tax === "pct" ? "taxes by worth" : "", s.bail && s.bail !== 50 ? money(s.bail) + " bail" : "", s.timrek && s.timLvl === 0 ? "chill Timrek" : s.timrek && s.timLvl === 2 ? "terrible Timrek" : "",
     s.bagels && s.bagelRate === 0 ? "few bagels" : s.bagels && s.bagelRate === 2 ? "lots of bagels" : ""].filter(Boolean);
@@ -137,7 +137,7 @@ const Board = (() => {
       el.classList.toggle("staked", !!(st.stk && st.stk[i]));
       if (i === 20) {   // the BAC jar: how much is in it, right on the square
         let jar = el.querySelector(".jar");
-        if (st.set.jackpot) { if (!jar) { jar = document.createElement("span"); jar.className = "jar"; el.appendChild(jar); } const t = "🏺 " + money(st.pot || 0); if (jar.textContent !== t) { jar.textContent = t; jar.classList.remove("bump"); void jar.offsetWidth; jar.classList.add("bump"); } jar.title = "The BAC jar: land on Back And Committed to take it all"; }
+        if (st.set.jackpot) { if (!jar) { jar = document.createElement("span"); jar.className = "jar"; el.appendChild(jar); } const t = money(st.pot || 0); if (jar.textContent !== t) { jar.textContent = t; jar.classList.remove("bump"); void jar.offsetWidth; jar.classList.add("bump"); } jar.title = "The BAC jar: land on Back And Committed to take it all"; }
         else if (jar) jar.remove();
       }
       const tm = !!(st.tim && st.tim.sq === i); let tk = el.querySelector(".timk");
@@ -307,7 +307,7 @@ function evText(e, st) {
     case "chaos": { const c = POLY.CHAOS[e.c] || {}; return `🌀 <b>CHAOS: ${c.e || ""} ${esc(c.n || e.c)}</b>. ${esc(c.d || "")}${e.c === "ironman" && e.p >= 0 ? ` It’s ${p2(e.p)}!` : ""}`; }
     case "hop": return `🔀 Server hop! ${e.moves.length} piece${e.moves.length === 1 ? "" : "s"} got shuffled around`;
     case "pswap": return `🔁 Property swap: ${P(e.a[0])} got ${S(e.b[1])}, ${p2(e.b[0])} got ${S(e.a[1])}`;
-    case "jarup": return `🏺 The bank dropped <span class="ok-t">${money(e.amt)}</span> in the BAC jar`;
+    case "jarup": return `🪙 The bank dropped <span class="ok-t">${money(e.amt)}</span> in the BAC jar`;
     case "chaosnone": return `🌀 …nothing to swap. Lucky.`;
     case "ot": return `⏰ <b>Overtime!</b> All rent is now ×${e.m}`;
     case "minigo": { const m = POLY.MINIS[e.g] || {}; return `🎮 <b>Minigame: ${m.e || ""} ${esc(m.n || "")}</b>! Everyone plays`; }

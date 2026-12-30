@@ -21,6 +21,29 @@ const Game = (() => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const L = () => POLY.legal(st, me);
   const myTurnish = () => !over && st.pl[me] && !st.pl[me].out && POLY.needs(st).includes(me);
+  const KEYS = !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);   // a computer: show the keyboard shortcuts
+
+  /* ---------- ⌨️ Space or Enter: roll the dice, walk your piece, or end your turn ----------
+     Only when nothing else has your attention: no window open, no minigame, nothing being typed. A focused button in the
+     action bar keeps doing its own thing (Enter on Buy buys); anywhere else, the key rolls or ends your turn. */
+  addEventListener("keydown", e => {
+    if ((e.key !== " " && e.key !== "Enter") || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const scr = $("scr-game"); if (!st || !scr || !scr.classList.contains("on") || modalOpen() || (window.Mini && Mini.isOpen())) return;
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (walking && walking.one) { e.preventDefault(); walking.one(); return; }   // walking your piece: each press is a step (hold the key to keep going)
+    if (e.repeat) return;
+    if (ae && ae !== document.body && ae.closest && ae.closest("#cacts")) return;
+    const b = document.querySelector('#cacts [data-g="roll"]:not([disabled])') || document.querySelector('#cacts [data-g="end"]:not([disabled])');
+    if (!b) return;
+    e.preventDefault(); if (ae && ae.blur && ae !== document.body) ae.blur();
+    b.click();
+  });
+  // the first item you ever get: how items work (once on this device)
+  function itemTip() {
+    try { if (localStorage.getItem("bacopoly-itemtip")) return; localStorage.setItem("bacopoly-itemtip", "1"); } catch (e) { return; }
+    toast("🎁 How items work: you can hold 3. On your turn, before you roll, tap one in the 🎁 bar above 🎲 Roll to see what it does and use it (one a turn). Some work by themselves.", 9000);
+  }
 
   /* ---------- starting, saving ---------- */
   function start(o) {
@@ -91,7 +114,7 @@ const Game = (() => {
     return new Promise(res => {
       let left = steps, holdT = 0, idleT = 0, ended = false;
       const w = $("bwrap"), hint = document.createElement("div"); hint.className = "walkhint";
-      hint.innerHTML = `<span>👆 <b>Tap the board</b> to move · hold to keep going</span><button data-walk="skip">⏩ Skip</button>`;
+      hint.innerHTML = `<span>👆 <b>Tap the board</b>${KEYS ? " or press Space" : ""} to move · hold to keep going</span><button data-walk="skip">⏩ Skip</button>`;
       w.appendChild(hint); Board.mark([to], "dest"); Board.steps(p, left);
       const one = () => {
         if (ended || left <= 0) return; left--; stepTo(p, (pos[p] + 1) % 40, cam); Board.steps(p, left); kick();
@@ -109,7 +132,7 @@ const Game = (() => {
         hint.remove(); Board.mark([], "dest"); Board.steps(p, 0); walking = null; res();
       }
       w.addEventListener("pointerdown", down); addEventListener("pointerup", up); addEventListener("pointercancel", up); hint.addEventListener("click", skip, true);
-      walking = { done }; kick();
+      walking = { done, one }; kick();
     });
   }
   async function moveTok(e) {
@@ -281,7 +304,7 @@ const Game = (() => {
         FX.chip(`⚔️ Run-in! ${nm(e.p)} 🎲${e.d[0]} vs ${nm(e.o)} 🎲${e.d[1]}${e.w < 0 ? ": a tie" : ""}`, 2400); renderPlayers(); await wait(800, e); break;
       }
       case "ironblock": case "ironround": Sfx.play("build"); Board.flash(e.sq, "#ffd84a88"); if (mine || e.p === me) await FX.pop("🦸 <b>" + (e.k === "ironround" ? "IRONMAN ROUND" : "IRONMAN SUIT") + "</b><small>" + money(e.amt) + " rent blocked</small>", "own", 1300); else FX.chip(`🦸 ${nm(e.p)} dodged ${money(e.amt)} rent`, 2200); await wait(300, e); break;
-      case "itemget": { const I = ITEMS2(e.it); Sfx.play("bagel"); renderPlayers(); if (mine) await FX.pop(`<span class="itbig">${I.e}</span><b>${esc(I.n)}</b><small>${esc(I.d)}</small>`, "own item", 1900); else FX.chip(`${I.e} ${nm(e.p)} got ${I.a} <b>${esc(I.n)}</b>`, 2200); await wait(200, e); break; }
+      case "itemget": { const I = ITEMS2(e.it); Sfx.play("bagel"); renderPlayers(); if (mine) { await FX.pop(`<span class="itbig">${I.e}</span><b>${esc(I.n)}</b><small>${esc(I.d)}</small><small class="ithow">${POLY.ITEMS[e.it] && POLY.ITEMS[e.it].pass ? "Works by itself: nothing to tap." : "Use it on your turn, before you roll: tap it above 🎲 Roll."}</small>`, "own item", 2600); itemTip(); } else FX.chip(`${I.e} ${nm(e.p)} got ${I.a} <b>${esc(I.n)}</b>`, 2200); await wait(200, e); break; }
       case "itemfull": Board.floatText(pos[e.p], "+" + money(e.amt), true); Sfx.play("cash"); renderPlayers(); await wait(400, e); break;
       case "item": { const I = ITEMS2(e.it); Sfx.play("card"); renderPlayers(); banner(`${I.e} ${nm(e.p)} used <b>${esc(I.n)}</b>${POLY.ITEMS[e.it] && POLY.ITEMS[e.it].t === "pl" && st.pl[e.t] ? " on " + nm(e.t) : ""}`, 2000); await wait(650, e); break; }
       case "mirror": Sfx.play("flip"); FX.pop("🪞 <b>BOUNCED BACK!</b><small>takes ones to knows ones</small>", "dbl", 1300); await wait(500, e); break;
@@ -337,8 +360,12 @@ const Game = (() => {
     if (free) {
       if (pick) a += `<button class="sm" data-g="pickcancel">✕ Cancel</button>`;
       else {
-      if (l.roll && l.items.length) a += `<div class="itbar">${l.items.map(k => { const I = ITEMS2(k); return `<button class="itb" data-g="item" data-k="${k}" title="${esc(I.d)}"><span>${I.e}</span>${esc(I.n)}</button>`; }).join("")}</div>`;
-      if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? `<button data-g="bail">💵 Pay ${money(l.bailAmt)}</button>` : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>hold to shake, let go to throw</small></button>`;
+      const held = (st.pl[me].it || []).filter(k => POLY.ITEMS[k]);
+      if (l.roll && held.length) {   // your items: tap one to see what it does and use it (one a turn, before you roll). Some work by themselves.
+        const can = new Set(l.items), usedNow = st.pl[me].usedIt === st.turns;
+        a += `<div class="itbar"><span class="ithint">🎁 ${can.size ? "Tap an item to see what it does and use it, before you roll (one a turn)" : usedNow ? "You’ve used an item this turn" : "Your items"}</span>${held.map(k => { const I = ITEMS2(k), pass = POLY.ITEMS[k].pass; return `<button class="itb${can.has(k) ? "" : " off"}" data-g="iteminfo" data-k="${k}"><span>${I.e}</span>${esc(I.n)}${pass ? "<small>works by itself</small>" : ""}</button>`; }).join("")}</div>`;
+      }
+      if (l.roll) a += (l.jail ? `${l.card ? '<button data-g="card">🎟️ Use a BAC Invite</button>' : ""}${l.bail ? `<button data-g="bail">💵 Pay ${money(l.bailAmt)}</button>` : ""}` : "") + `<button class="pri big rollb" data-g="roll"><span>🎲 ${l.jail ? "Roll for doubles" : "Roll"}</span><small>${KEYS ? "hold to shake, or press Space" : "hold to shake, let go to throw"}</small></button>`;
       if (l.bus && st.bus) { const b = st.bus, n = v => (v === 2 ? b.d[0] + b.d[1] : b.d[v]) + (b.plus || 0), dir = b.rev ? "back " : ""; a += `<button class="pri" data-g="bus" data-v="0">🚂 ${dir}${n(0)}</button><button class="pri" data-g="bus" data-v="1">🚂 ${dir}${n(1)}</button><button class="pri big" data-g="bus" data-v="2">🚂 ${dir}${n(2)} (both)</button>`; }
       if (l.warp) a += '<span class="small warn-t">🎯 Tap any square on the board</span>';
       if (l.mini && !Mini.isOpen()) a += '<button class="pri big" data-g="miniplay">🎮 Play the minigame</button>';
@@ -350,7 +377,7 @@ const Game = (() => {
       if (l.owe) a += l.bankrupt ? '<button class="bad big" data-g="bankruptask">Go bankrupt</button>'
         : (l.pay ? `<button class="ok big" data-g="pay">Pay ${money(st.debt.amt)}</button><button class="sm" data-g="raiseopen">💸 Sell more</button>` : `<button class="pri big" data-g="raiseopen">💸 Raise ${money(st.debt.amt - st.pl[me].cash)}</button>${PSet.pace === "quick" ? '<button data-g="autoraise">🏦 Raise it for me</button>' : ""}`)
           + '<button class="sm ghost" data-g="giveupask">🏳️ Give up</button>';
-      if (l.end) a += '<button class="pri big" data-g="end">End turn ➜</button>';
+      if (l.end) a += `<button class="pri big endb" data-g="end" title="${KEYS ? "Or press Space or Enter" : ""}">End turn ➜${KEYS ? "<small>or press Space</small>" : ""}</button>`;
       if (l.manage && l.build.length) a += `<button class="upg${setHint[st.turns] ? " glow" : ""}" data-g="build">🏗️ Upgrade</button>`;
       if (l.manage) a += '<button class="sm" data-g="tradeopen">🤝 Trade</button>';
     }
@@ -813,6 +840,23 @@ const Game = (() => {
   });
 
   /* ---------- 2.0: items ---------- */
+  // what an item does and how you use it (your own: with Use it if you can right now; someone else's: just what it does)
+  function itemHow(k, mine) {
+    const I = POLY.ITEMS[k]; if (!I) return "";
+    if (I.pass) return "It works by itself: hold on to it and it kicks in when it’s needed. Nothing to tap.";
+    const how = { pl: "Tap Use it, then pick who it’s for.", sq: "Tap Use it, then tap someone else’s property on the board.", rr: "Tap Use it, then tap a BAC video on the board.", num: "Tap Use it, then pick a number." }[I.t] || "Tap Use it and it happens right away.";
+    if (!mine) return "Items are used on your own turn, before you roll.";
+    const l = L(), p = st.pl[me];
+    if (l.items.includes(k)) return how + " You can use one item a turn, before you roll.";
+    if (p.jail && I.move) return "It’s a move, so it can’t be used while you’re stuck in WAC. " + how.replace("Tap Use it", "Once you’re out, tap Use it");
+    if (p.usedIt === st.turns) return "You’ve used an item this turn. Use it on another turn, before you roll.";
+    return "Use it on your turn, before you roll: it’ll be in the 🎁 bar above the 🎲 Roll button. One item a turn.";
+  }
+  function itemInfo(k, who) {
+    const I = ITEMS2(k), mine = who === undefined || who === me, can = mine && L().items.includes(k);
+    modal(`<h2><span class="itbig">${I.e}</span> ${esc(I.n)}</h2><p>${esc(I.d)}</p><p class="small muted">${esc(itemHow(k, mine))}</p>
+      <div class="row end" style="margin-top:10px">${can ? `<button data-x="1">Not now</button><button class="pri" data-g="itemuse" data-k="${k}">${I.e} Use it</button>` : '<button class="pri" data-x="1">OK</button>'}</div>`, { kind: "iteminfo" });
+  }
   function useItem(k) {
     const I = POLY.ITEMS[k]; if (!I || !L().items.includes(k)) return;
     const others = st.pl.map((p, i) => i).filter(i => i !== me && !st.pl[i].out && !((k === "swap" || k === "ufo") && st.pl[i].jail));
@@ -894,9 +938,10 @@ const Game = (() => {
     if (iWon) { Vox.play("wedidit", true); setTimeout(() => Stamp("guarantee"), 1500); }
     if (mode === "solo" && !statsSaved) { statsSaved = true; rewarded = false; try { const k = "bacopoly-local", s = JSON.parse(localStorage.getItem(k) || "{}"); s.games = (s.games || 0) + 1; if (iWon) s.wins = (s.wins || 0) + 1; s.best = Math.max(s.best || 0, nw[me] || 0); localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem("bacopoly-solo"); } catch (e) {} }
     await sleep(iWon ? 1600 : 600);
-    const why = w && w.why === "rounds" ? "Time’s up: the richest player wins." : "Everyone else went bankrupt.";
+    const why = st.win < 0 ? (st.idle || (w && w.why === "idle") ? "This game timed out: nobody made a move for an hour, so it ended. Nothing from it counts." : "Everybody left, so the game ended.")
+      : w && w.why === "rounds" ? "Time’s up: the richest player wins." : "Everyone else went bankrupt.";
     const aw = awards(), chart = worthChart();
-    modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : st.win === me ? "🤖 The bot playing your seat won!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
+    modal(`<h2>${st.win < 0 ? "Game over" : iWon ? "🏆 You win!" : st.win === me ? "🤖 The bot playing your seat won!" : "🏆 " + esc(st.pl[st.win].n) + " wins!"}</h2><p class="muted small">${why}${mode === "online" && st.win >= 0 && G && G.seats.filter(x => x.id).length >= 2 ? (st.round >= 8 ? " This game counts for the leaderboards." : " Too short to count for the leaderboards (8 rounds).") : ""}</p>
       <div class="rank">${order.map(i => `<div class="li ${i === st.win ? "w" : ""}"><b style="width:22px">${st.pl[i].place || "–"}</b>${av(st.pl[i].tok, "md")}<div class="grow"><b>${esc(st.pl[i].n)}${i === me && st.pl[i].n !== "You" ? " (you)" : ""}</b><small>${st.pl[i].out ? "bankrupt" : "worth " + money(nw[i] ?? POLY.worth(st, i))} · biggest rent collected ${money(st.pl[i].st.big)}</small></div></div>`).join("")}</div>
       ${aw.length ? `<div class="ghead">🏅 Awards</div><div class="awg">${aw.map(a => `<div class="aw">${av(st.pl[a.i].tok, "sm")}<div><b>${a.e} ${esc(a.n)}</b><small>${esc(st.pl[a.i].n)} · ${esc(a.txt)}</small></div></div>`).join("")}</div>` : ""}
       ${chart ? `<div class="ghead">📈 Net worth, round by round</div>${chart}` : ""}
@@ -1058,6 +1103,8 @@ const Game = (() => {
     const k = g.dataset.g;
     if (k === "roll") { if (!rollPtr) { shakeStart(); setTimeout(shakeEnd, 400); } return; }   // keyboard: a short shake
     if (["buy", "decline", "end", "bail", "card", "pay", "fight", "terms"].includes(k)) { if (k === "card" && !L().card) return; Spot.close(); if (k === "pay" && modalOpen("raise")) closeModal(); await act({ a: k }); return; }
+    if (k === "iteminfo") { itemInfo(g.dataset.k, g.dataset.p === undefined ? undefined : +g.dataset.p); return; }
+    if (k === "itemuse") { closeModal(); useItem(g.dataset.k); return; }
     if (k === "raiseopen") { openRaise(); return; }
     if (k === "giveupask") { modal(`<h2>🏳️ Give up?</h2><p>A bot takes over your seat and plays ${mode === "online" ? "on without you" : "out the rest of the game (you can watch, or skip to the end)"}. It counts as a loss${mode === "online" ? " on the leaderboards" : ""}.</p><div class="row end"><button data-x="1">Keep playing</button><button class="bad" data-g="${mode === "online" ? "leave" : "giveup"}">Give up</button></div>`); return; }
     if (k === "giveup") { closeModal(); Spot.close(); await act({ a: "leave" }); return; }
@@ -1137,10 +1184,11 @@ const Game = (() => {
     const p = st.pl[i], list = POLY.OWN.filter(x => st.own[x] === i), seat = G && G.seats[i];
     modal(`<div class="row">${av(p.tok, "lg")}<div><h2 style="margin:0">${esc(p.n)}${i === me && p.n !== "You" ? " (you)" : ""}</h2><div class="small muted">${p.bot ? (seat && seat.left ? "Left · a bot plays this seat" : "Bot · " + BOTLV[p.bot]) : seat && seat.auto ? "On autopilot (timed out)" : "Player"} · playing as ${esc(CAL[p.tok][0])}</div></div></div>
       <div class="row small" style="margin:10px 0">Cash <b>${money(p.cash)}</b> · worth <b>${money(POLY.worth(st, i))}</b>${p.goo[0] + p.goo[1] ? " · 🎟️ " + (p.goo[0] + p.goo[1]) : ""}${p.jail ? " · ⛓️ stuck in WAC" : ""}</div>
+      ${(p.it || []).length ? `<div class="pitems">${p.it.filter(k => POLY.ITEMS[k]).map(k => `<button class="itb" data-g="iteminfo" data-k="${k}" data-p="${i}"><span>${ITEMS2(k).e}</span>${esc(ITEMS2(k).n)}</button>`).join("")}<small class="muted">${i === me ? "Your items: tap one to see what it does." : "Their items: tap one to see what it does."}</small></div>` : ""}
       <div class="list">${list.length ? list.map(x => `<div class="prop${st.mort[x] ? " m" : ""}" style="--gc:${SQ[x].t === "p" ? GROUPS[SQ[x].g].col : "#d9ffff"}" data-g="card-info" data-sq="${x}">${artOf(x, "sm")}<div class="grow"><b>${esc(SQ[x].n)}</b><small>${st.mort[x] ? "mortgaged" : st.lvl[x] ? `<span class="hs">${Board.houses(st.lvl[x])}</span> ${esc(SQ[x].u[st.lvl[x] - 1])}` : ""}</small></div></div>`).join("") : '<span class="muted small">No properties yet.</span>'}</div>
       <div class="row end" style="margin-top:10px">${takeable().includes(i) ? `<p class="small muted" style="flex-basis:100%;margin:0 0 6px">You’d take over everything this seat has and play the rest of the game. Games you join part-way don’t count for the leaderboards.</p><button class="pri" data-g="take" data-seat="${i}">🪑 Take over this seat</button>` : ""}${seat && seat.id && !seat.me && !seat.left && window.BACSocial ? `<button data-g="prof" data-id="${esc(seat.id)}">👤 Profile and rivalry</button>` : ""}${i !== me && !p.out && st.pl[me] && !st.pl[me].out && !over ? `<button class="pri" data-g="tradeopen" data-to="${i}">🤝 Trade with ${esc(p.n)}</button>` : ""}</div>`, { kind: "player" });
   }
   // 🎨 you changed something in the locker: show it right away (online, the server tells everyone else)
   function cosChanged(eq) { if (!st) return; if (mode === "online" && G && G.seats[me]) G.seats[me].cos = Object.assign({}, G.seats[me].cos || {}, eq || {}); applyRings(); renderPlayers(); }
-  return { start, stop, got, cosChanged, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; }, set sid(v) { soloSid = v || 0; saveSolo(); } };
+  return { start, stop, got, cosChanged, refresh: () => { if (st && $("pls")) render(); }, get mode() { return mode; }, get state() { return st; }, set rng(f) { RNG = typeof f === "function" ? f : Math.random; }, set sid(v) { soloSid = v || 0; saveSolo(); } };
 })();

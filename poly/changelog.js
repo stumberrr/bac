@@ -6,6 +6,15 @@
    in the BACopoly menu and on the hub (index.html reads just the newest number from this file).
    ========================================================================== */
 const POLY_CHANGELOG = [
+ {n:16, v:"2.1", date:"Dec 30, 2026", title:"Your pace, your keys", items:[
+  "🌀 Pick how often chaos events happen: every round, or every 2, 3, 5 or 10 rounds. Minigames can be rarer too: every 10 or 15 rounds.",
+  "🎈 A new way to play, Chill party: a minigame every 10 rounds, a chaos event every 5, items and bets.",
+  "🎁 Items are easier to use: tap one in the bar above Roll to see what it does and use it. Items that work by themselves show there too, and a player's window lists their items.",
+  "⌨️ On a computer, press Space or Enter to roll, walk your piece and end your turn.",
+  "🎨 The Locker shows how you get every cosmetic, even the ones you already have.",
+  "⏱️ Inactive games time out: an online game ends once nobody has made a move for an hour (nothing counts from it), and an empty lobby closes after 2 hours. No more piles of old games.",
+  "The BAC jar shows just its amount on its square now."
+ ]},
  {n:15, v:"2.0.2", date:"Dec 30, 2026", title:"New titles from BACemon", items:[
   "🏷️ Five new titles in the 🎨 Locker, unlocked by BACemon's new Nuzlocke and Soul Link stamps: Nuzlocker, Hardcore, Soul Bound, Nuzlocke Legend and Unbreakable."
  ]},
