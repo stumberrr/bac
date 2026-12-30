@@ -1,5 +1,12 @@
 /* BACemon: What's new. Newest first. Never change an entry once it's out (n is how the game knows what you've read). */
 const MON_CHANGELOG = [
+ {n:14, v:"1.3.4", date:"Dec 30, 2026", title:"Soul Links in sync", items:[
+  "🔗 Soul Links sync in about a second now: catches, names and falls get across right away. If the connection drops, it says so, and everything catches up once it's back.",
+  "💔 When your partner's BACemon falls, yours falls right away, even in the middle of a battle (it doesn't get another turn), and no battle starts until a fall that's on its way has happened.",
+  "🏷️ The two BACemon in a pair share one name. If your partner named theirs first, yours gets that name with no naming screen. If you both name yours at the same moment, the first name to reach the server is the one for both.",
+  "⚖️ Anything you both do at the same moment goes to whoever did it first: meeting the same BACemon, naming a pair, catching from the same evolution line.",
+  "💬 The messages that slide in at the top of the screen show in full now (long ones were cut off), and the ? marks in them are gone."
+ ]},
  {n:13, v:"1.3.3", date:"Dec 30, 2026", title:"Fair finds", items:[
   "🔁 Nuzlocke and Soul Link: a BACemon you already have doesn't count as an area's first encounter. A whole evolution line counts, and in a Soul Link so does anything in your partner's BACedex. Keep looking, and if nothing you can find there is new, that area just has no catch for you, so you never get stuck.",
   "🐛 Fixed: in a Soul Link, a wild BACemon you met right after a \"waiting for your partner\" message could turn into a battle where you couldn't catch it, with no reason given."

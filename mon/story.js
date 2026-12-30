@@ -381,9 +381,15 @@
     M.sfx && M.sfx("keyitem");
     await say("{p} got " + DATA.SPECIES[sp].name + "!");
     // a Nuzlocke run with the nicknames rule: your first pick gets a name too (and in a Soul Link, your partner sees it: mon/soullink.js)
-    const mustName = M.nuzRule && M.nuzRule("nick");
+    const pair = m.nuzArea && M.nuzSoulPairName ? M.nuzSoulPairName(m.nuzArea) : null;   // a Soul Link: your partner's first pick has a name already, so yours shares it
+    const mustName = !pair && M.nuzRule && M.nuzRule("nick");
+    if (pair) { m.nick = pair.nick; await say(pair.text); }
     if (mustName) await say("Give " + DATA.SPECIES[sp].name + " a name. It's part of the team now.");
-    if (mustName || await M.yesno("Give " + DATA.SPECIES[sp].name + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [DATA.SPECIES[sp].name]); if (nn && nn !== DATA.SPECIES[sp].name) m.nick = nn; }
+    if (!pair && (mustName || await M.yesno("Give " + DATA.SPECIES[sp].name + " a nickname?", { no: true }))) {
+      const nn = await M.nameEntry("Nickname?", 10, [DATA.SPECIES[sp].name]);
+      const late = m.nuzArea && M.nuzSoulPairName ? M.nuzSoulPairName(m.nuzArea) : null;   // they named theirs while you typed: theirs came first
+      if (late) { m.nick = late.nick; await say(late.text); } else if (nn && nn !== DATA.SPECIES[sp].name) m.nick = nn;
+    }
     if (m.nick && M.nuzSoulName) M.nuzSoulName("Mortimer's House", m.nick);
     // Bagel takes the one that beats yours
     const rv = COUNTER[sp], bg = S.npc("bagel"), rb = S.npc("ball_" + rv);

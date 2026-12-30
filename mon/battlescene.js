@@ -641,9 +641,15 @@
     const fresh = !G.dex.caught[m.id];
     if (fresh) { await msg(B.name(m) + "'s data was added to the BACedex.", { wait: true }); M.caught(m); await M.dexPage(m.id, { fresh: true }); }
     V.ball = null; V.msg = null;
-    const mustName = M.nuzRule && M.nuzRule("nick");   // a Nuzlocke run with the nicknames rule: every catch gets a name
+    const pair = m.nuzArea && M.nuzSoulPairName ? M.nuzSoulPairName(m.nuzArea) : null;   // a Soul Link pair that already has a name: it's this one's too
+    const mustName = !pair && M.nuzRule && M.nuzRule("nick");   // a Nuzlocke run with the nicknames rule: every catch gets a name
+    if (pair) { m.nick = pair.nick; await msg(pair.text, { wait: true }); }
     if (mustName) await msg("Give " + B.name(m) + " a name. It's part of the team now.", { wait: true });
-    if (mustName || await M.yesno("Give the caught " + B.name(m) + " a nickname?", { no: true })) { const nn = await M.nameEntry("Nickname?", 10, [B.name(m)]); if (nn && nn !== D.SPECIES[m.id].name) m.nick = nn; }
+    if (!pair && (mustName || await M.yesno("Give the caught " + B.name(m) + " a nickname?", { no: true }))) {
+      const nn = await M.nameEntry("Nickname?", 10, [B.name(m)]);
+      const late = m.nuzArea && M.nuzSoulPairName ? M.nuzSoulPairName(m.nuzArea) : null;   // your partner named theirs while you typed: theirs came first
+      if (late) { m.nick = late.nick; await msg(late.text, { wait: true }); } else if (nn && nn !== D.SPECIES[m.id].name) m.nick = nn;
+    }
     m.hp = Math.max(1, m.hp); m.st = m.st || null; m.named = 1;
     const r = M.addMon(m);
     if (r.where === "box") await M.say(B.name(m) + " was sent to Box " + (r.box + 1) + " on the PC.");

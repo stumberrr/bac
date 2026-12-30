@@ -210,6 +210,7 @@ export async function monAdminPlayers(env) {
 /* ---------- Soul Link: two friends play their own Nuzlocke runs at the same time, linked (mon/soullink.js) ----------
    The same area's catches are a pair: when one falls, so does the other. Partners can't own the same species. Each player's
    game holds itself back until the other catches up (it reads both sides here). A wipe on either side ends both runs. */
+const LINK_WAIT = 15000, LINK_STEP = 900;   // the long wait (/mon/link/wait): held this long at most, checking this often (well under 50 queries a request)
 const MEET_MS = 5 * 60e3;   // how long meeting a BACemon holds it for you (the battle), if your game never says how it went
 const LINK_ACTIVE = 3, AREA_RE = /^[\w .'&!,()-]{1,40}$/;
 const sideOf = (L, uid) => (L.a === uid ? "a" : L.b === uid ? "b" : null);
@@ -219,7 +220,28 @@ function linkState(L) { const st = J(L.state, {}) || {}; st.a = Object.assign(bl
 async function linkOut(env, L, uid) {
   const me = sideOf(L, uid), them = me === "a" ? "b" : "a", st = linkState(L);
   const p = await env.DB.prepare("SELECT id, name FROM users WHERE id = ?").bind(L[them]).first();
-  return { id: L.id, status: L.status, goal: L.goal, rules: J(L.rules, {}), me, mine: st[me], theirs: st[them], dead: st.dead, rel: st.rel || [], team: Array.isArray(st.team) ? st.team : null, partner: { id: L[them], name: p ? p.name : "?" }, save: L[me + "_save"] || 0, created: L.created, updated: L.updated };
+  const pn = pairNames(st);
+  for (const side of [st.a, st.b]) for (const [a, x] of Object.entries(pn)) if (caughtSp(side.areas[a])) side.names[a] = x.n;
+  return { id: L.id, rev: L.rev | 0, status: L.status, goal: L.goal, rules: J(L.rules, {}), me, mine: st[me], theirs: st[them], dead: st.dead, rel: st.rel || [], team: Array.isArray(st.team) ? st.team : null, pn, partner: { id: L[them], name: p ? p.name : "?" }, save: L[me + "_save"] || 0, created: L.created, updated: L.updated };
+}
+// the two BACemon in a pair share one name: the first name either player gives it (st.pn: area -> {n, by, at}). Runs from before shared
+// names: a pair where only one of the two was named shares that name; a pair where both were named already keeps both.
+const caughtSp = v => !!(v && v !== "-" && v !== "=" && D.SPECIES[v]);
+function pairNames(st) {
+  const pn = Object.assign({}, st.pn && typeof st.pn === "object" ? st.pn : {});
+  for (const a of new Set(Object.keys(st.a.names || {}).concat(Object.keys(st.b.names || {})))) {
+    if (pn[a]) continue;
+    const na = caughtSp(st.a.areas[a]) && st.a.names[a], nb = caughtSp(st.b.areas[a]) && st.b.names[a];
+    if (na && !nb) pn[a] = { n: na, by: "a", at: 0 }; else if (nb && !na) pn[a] = { n: nb, by: "b", at: 0 };
+  }
+  return pn;
+}
+// a name given to the catch from an area: the first one becomes the pair's name (a later one, from either side, takes the pair's name instead)
+function nameIt(st, me, area, nick, now) {
+  const pn = st.pn = pairNames(st);
+  if (nick && !pn[area]) pn[area] = { n: nick, by: me, at: now };
+  const n = pn[area] ? pn[area].n : nick;
+  if (n) for (const side of [st.a, st.b]) if (caughtSp(side.areas[area])) side.names[area] = n;
 }
 async function linkRoute(req, env, url, path, m, user, H, body) {
   const { json, fail } = H, now = Date.now();
@@ -250,6 +272,20 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
   const L = id ? await get(id) : null, me = L ? sideOf(L, user.id) : null;
   if (!L || !me) return fail(req, env, 404, "That Soul Link run isn't there any more.");
   if (path === "/mon/link/get" && m === "GET") return json(req, env, { link: await linkOut(env, L, user.id) });
+  if (path === "/mon/link/wait" && m === "GET") {
+    // held open until the run changes (a catch, a name, a fall, either player), checked about once a second, or t seconds pass:
+    // the two games hear about each other within a second or two, with one request every ~15 seconds while nothing happens
+    const rev = int(url.searchParams.get("rev")), until = now + Math.max(0, Math.min(LINK_WAIT, (int(url.searchParams.get("t")) || 0) * 1000));
+    let row = L;
+    for (let k = 0; k < 20; k++) {
+      if (!row) return fail(req, env, 404, "That Soul Link run isn't there any more.");
+      if ((row.rev | 0) !== rev) return json(req, env, { link: await linkOut(env, k ? await get(id) : L, user.id) });
+      const left = until - Date.now(); if (left <= 0) break;
+      await new Promise(r => setTimeout(r, Math.min(LINK_STEP, left)));
+      row = await env.DB.prepare("SELECT rev FROM mon_links WHERE id = ?").bind(id).first();
+    }
+    return json(req, env, { same: 1, rev });
+  }
   if (path === "/mon/link/accept" && m === "POST") {
     if (me !== "b" || L.status !== "invite") return fail(req, env, 409, "That invite isn't open any more.");
     await env.DB.prepare("UPDATE mon_links SET status = 'live', b_save = ?, updated = ?, rev = rev + 1 WHERE id = ? AND status = 'invite'").bind(int(b.save) || 0, now, id).run();
@@ -284,7 +320,7 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
         if (has(sp) || metFirst(sp)) return fail(req, env, 409, "Your partner already has that BACemon.", { taken: true, met: metFirst(sp), link: await linkOut(env, cur, user.id) });
         mine.areas[area] = sp; if (k === "starter") mine.starter = sp;
         if (mine.meet && mine.meet.area === area) mine.meet = null;
-        if (caught(sp) && b.nick !== undefined) mine.names[area] = nickOf(b.nick);
+        if (caught(sp)) nameIt(st, me, area, b.nick !== undefined ? nickOf(b.nick) : "", now);   // (the pair's name, if the partner named theirs first)
         if (sp === "-" && !st.dead.includes(area)) st.dead.push(area);   // a missed catch: the partner's catch from that area is gone too
         if (sp === "-" && Array.isArray(st.team)) st.team = st.team.filter(a => a !== area);
       } else if (k === "meet") {   // a wild BACemon you could catch, the moment you meet it: if you both meet one at once, it's whoever met theirs first
@@ -294,7 +330,7 @@ async function linkRoute(req, env, url, path, m, user, H, body) {
         mine.meet = { sp, area, at: now };
       } else if (k === "name") {   // a name given after the catch (your first pick)
         const area = String(b.area || "").slice(0, 40);
-        if (AREA_RE.test(area) && caught(mine.areas[area])) mine.names[area] = nickOf(b.nick);
+        if (AREA_RE.test(area) && caught(mine.areas[area])) nameIt(st, me, area, nickOf(b.nick), now);
       } else if (k === "dead") {   // a BACemon from that area fainted, or was let go from the PC (why: "release"): its partner goes too
         const area = String(b.area || "").slice(0, 40);
         if (AREA_RE.test(area) && !st.dead.includes(area)) { st.dead.push(area); if (b.why === "release") (st.rel = st.rel || []).push(area); }

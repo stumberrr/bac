@@ -369,10 +369,15 @@
   // toasts: small banners that slide in at the top and go away by themselves. They never stop the game,
   // and wait while a battle, an evolution or the title screen is up
   const toasts = [];
+  // what the pixel font can draw: emoji (and the marks that join them) are left out rather than showing up as "?"
+  const drawable = s => { let o = ""; for (const ch of String(s)) { if (/\s/.test(ch)) o += " "; else if (ch === "?" || ART.glyph(ch) !== ART.FONT["?"]) o += ch; } return o.replace(/\s+/g, " ").trim(); };
+  M.drawable = drawable;
   M.toast = function (text, o) {
     o = o || {}; if (!text) return;
     if (toasts.some(t => t.text === text)) return;
-    toasts.push({ text: String(text), col: o.col || "#2a6a46", t: 0, life: o.life || 170, sfx: o.sfx === undefined ? "item" : o.sfx });
+    const show = drawable(text); if (!show) return;
+    // up to four lines, and a longer one stays up longer so there's time to read it
+    toasts.push({ text: String(text), show, col: o.col || "#2a6a46", t: 0, life: Math.max(o.life || 170, Math.min(660, 90 + show.length * 3)), sfx: o.sfx === undefined ? "item" : o.sfx });
     if (toasts.length > 8) toasts.splice(1, toasts.length - 8);
   };
   // shown once you're back in control: in the overworld, with no text box or menu open
@@ -385,7 +390,7 @@
   }
   function toastDraw() {
     const t = toasts[0]; if (!t || !toastOK() || !t.t) return;
-    const lines = M.wrap(t.text, 196).slice(0, 2), h = 10 + lines.length * 12;
+    const lines = M.wrap(t.show, 196).slice(0, 4), h = 10 + lines.length * 12;
     const k = t.t < 10 ? t.t / 10 : t.t > t.life - 10 ? (t.life - t.t) / 10 : 1, y = Math.round(-h + (h + 4) * k);
     ctx.fillStyle = "#101820"; ctx.fillRect(18, y, 204, h + 2);
     ctx.fillStyle = t.col; ctx.fillRect(19, y + 1, 202, h);

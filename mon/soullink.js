@@ -31,23 +31,69 @@
   const badges = G => new Set((G.badges || []).filter(b => Number.isInteger(b) && b >= 0 && b < 8)).size;
   const fresh = () => (link && Date.now() - linkAt < 60000 ? link : null);
 
-  /* ---------- talking to the server ---------- */
+  /* ---------- talking to the server ----------
+     The two games stay in sync through a long wait (/mon/link/wait): the server answers the moment anything changes in the run
+     (either player's catch, name, fall...), so news gets across in a second or two. Every request gives up after a while, so a
+     dropped connection never stops the syncing, and it says so if the server can't be reached for a bit. */
+  const api = (path, body, ms) => {   // Net.api with a time limit
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 10000);
+    return Net.api(path, body, { signal: ctl.signal }).finally(() => clearTimeout(t));
+  };
+  // a fresh copy of the run from the server: what your partner did gets done here too
+  function got(L) {
+    if (!L || !nz() || !nz().link || L.id !== nz().link.id) return;
+    link = L; linkAt = Date.now(); missing = false; online(); keep(); reconcile();
+  }
   async function poll() {
     if (busyPoll || !soul() || !Net.token()) return link;
     busyPoll = true;
     try {
-      const r = await Net.api("/mon/link/get?id=" + nz().link.id);
-      if (r.ok) { link = r.j.link; linkAt = Date.now(); missing = false; keep(); reconcile(); }
+      const r = await api("/mon/link/get?id=" + nz().link.id);
+      if (r.ok) got(r.j.link);
       else if (r.status === 404) missing = true;   // another account logged in, or the run is gone: wait (END LINK on RUN goes solo)
-      else lastErr = Date.now();
+      else { lastErr = Date.now(); offline(); }
     } finally { busyPoll = false; }
     return link;
   }
   async function act(kind, data) {
     if (!nz() || !nz().link || !Net.token()) return { ok: false, status: 0, j: {} };
-    const r = await Net.api("/mon/link/act", Object.assign({ id: nz().link.id, kind }, data || {}));
-    if (r.j && r.j.link) { link = r.j.link; linkAt = Date.now(); }
+    const r = await api("/mon/link/act", Object.assign({ id: nz().link.id, kind }, data || {}));
+    if (r.j && r.j.link && nz() && nz().link && r.j.link.id === nz().link.id) { link = r.j.link; linkAt = Date.now(); online(); }
+    else if (!r.status) offline();
     return r;
+  }
+  // the long wait, over and over while a Soul Link run is going (an old server without it: a quick check every few seconds)
+  let waiting = false, waitCtl = null, oldServer = 0;
+  const nap = ms => new Promise(r => setTimeout(r, ms));
+  async function waitLoop() {
+    if (waiting) return; waiting = true;
+    try {
+      while (soul() && Net.token()) {
+        const n = nz(), id = n.link.id;
+        if (!link || link.id !== id || link.rev === undefined || Date.now() < oldServer) { await poll(); await nap(link && link.rev !== undefined && Date.now() >= oldServer ? 300 : 4000); continue; }
+        waitCtl = new AbortController(); const ctl = waitCtl, t = setTimeout(() => ctl.abort(), 25000);
+        const r = await Net.api("/mon/link/wait?id=" + id + "&rev=" + link.rev + "&t=14", undefined, { signal: ctl.signal });
+        clearTimeout(t); waitCtl = null;
+        if (nz() !== n || !soul()) break;
+        if (r.ok && r.j.link) got(r.j.link);
+        else if (r.ok && r.j.same) { linkAt = Date.now(); online(); }
+        else if (r.status === 404) { oldServer = Date.now() + 120000; await poll(); }   // (no long wait on this server yet, or the run's gone: poll says which)
+        else if (r.j && r.j.error === "aborted" && ctl.why === "look") continue;   // (back on this tab: ask again right away)
+        else { offline(); await nap(2500); }
+      }
+    } finally { waiting = false; waitCtl = null; }
+  }
+  setInterval(() => { if (!waiting && soul()) waitLoop(); }, 1500);
+  M.nuzSoulSync = () => ({ waiting, oldServer, busyPoll, linkAt, queue: queue.length, rev: link && link.rev, down: downAt });   // (what the syncing is up to, for checking)
+  // can't reach the server for a while: say so once, and again when it's back (so a late fall or name makes sense)
+  let downAt = 0, downTold = false, okAt = 0;
+  function offline() {
+    if (!downAt) downAt = okAt || Date.now();   // (counted from the last time it heard from the server)
+    if (!downTold && Date.now() - downAt > 20000 && soul()) { downTold = true; M.toast("🔗 Your Soul Link can't reach the BAC server. Falls, catches and names sync as soon as it's back.", { life: 420, col: "#6a3a9a" }); }
+  }
+  function online() {
+    if (downTold && soul()) M.toast("🔗 Your Soul Link is back in sync.", { life: 240, col: "#6a3a9a" });
+    downAt = 0; downTold = false; okAt = Date.now();
   }
   // what the partner has to hear about (an area's catch, a name, a death, the end): kept in the save and sent until the server has it,
   // so a dropped connection never loses one
@@ -107,7 +153,7 @@
     }
     flush();
     if (!M.nuzOn()) return;
-    news();
+    news(syncNames());
     // an area your partner missed in, or whose catch of theirs is gone already: there's no catch there for you either
     // (so nobody has to go there to keep in step, and you never catch one that's linked to a fallen BACemon)
     for (const [a, v] of Object.entries(link.theirs.areas || {})) {
@@ -135,23 +181,53 @@
     if (free() && M.nuzSoulReady() && M.nuzCheck) M.nuzCheck();   // both cards full: you've both won
   }
   // heads-ups: what your partner just caught (and named), named or missed. The first time, what came before is just noted.
+  // renamed: your BACemon that just took their pair's name (syncNames), told along with the news (or on their own)
   let waited = 0;
-  function news() {
-    const n = nz(), t = link.theirs, names = t.names || {}, now = {};
+  function news(renamed) {
+    const n = nz(), t = link.theirs, names = t.names || {}, now = {}, pn = link.pn || {}, ren = {};
+    for (const r of renamed || []) ren[r.area] = r;
     for (const [a, v] of Object.entries(t.areas || {})) now[a] = v + "|" + (names[a] || "");
-    const was = n.link.seen; n.link.seen = now; if (!was) return;
-    for (const a of Object.keys(now)) {
+    const was = n.link.seen; n.link.seen = now;
+    if (was) for (const a of Object.keys(now)) {
       if (was[a] === now[a]) continue;
-      const v = t.areas[a], nick = names[a], before = was[a];
+      const v = t.areas[a], nick = names[a], before = was[a], r = ren[a], byMe = pn[a] && pn[a].by === link.me;
+      const too = r ? (r.was ? " Theirs got its name first, so your " + spn(r.m.id) + " is called " + nick + " too: a pair shares one name." : " Your " + spn(r.m.id) + " from there is called " + nick + " too.")
+        : nick && !byMe && n.areas[a] === undefined ? " Your catch there will be called " + nick + " too." : "";
       if (caught(v)) {
-        if (before && before.split("|")[0] === v) M.toast("🔗 " + pname() + " named their " + spn(v) + " " + nick + ".", { life: 300, col: "#6a3a9a" });
-        else M.toast("🔗 " + pname() + " caught a " + spn(v) + (a === START_AREA ? " as their first BACemon" : " in " + a) + (nick ? " and named it " + nick : "") + "!", { life: 340, col: "#6a3a9a" });
+        if (before && before.split("|")[0] === v) { if (!byMe) M.toast("🔗 " + pname() + " named their " + spn(v) + " " + nick + "." + too, { life: 340, col: "#6a3a9a" }); }
+        else M.toast("🔗 " + pname() + " caught a " + spn(v) + (a === START_AREA ? " as their first BACemon" : " in " + a) + (!nick ? "!" : byMe ? ". It's called " + nick + " too, like yours!" : " and named it " + nick + "!") + too, { life: 380, col: "#6a3a9a" });
+        delete ren[a];
       } else if (v === "-") {
         const mine = n.areas[a];
         M.toast("🔗 " + pname() + " lost their encounter in " + a + (mine && mine.got ? "." : ", so there's no catch for you there either."), { life: 340, col: "#6a3a9a" });
       }
     }
+    // a rename with no news to go with it (you both named yours at about the same time and theirs got there first, or a run from
+    // before pairs shared names)
+    for (const r of Object.values(ren)) {
+      const v = t.areas[r.area];
+      M.toast("🔗 Your " + spn(r.m.id) + " is called " + r.m.nick + " now, like " + pname() + "'s " + (caught(v) ? spn(v) : "BACemon") + ": a pair shares one name" + (r.was ? ", and theirs was named first." : "."), { life: 380, col: "#6a3a9a" });
+    }
   }
+  // the two BACemon in a pair share one name (link.pn: the first name either of you gave it). Yours takes it if it's different.
+  function syncNames() {
+    const out = [], pn = link && link.pn, G = M.G; if (!pn || !G) return out;
+    for (const m of G.party.concat(...(G.boxes || []))) {
+      if (!m || !m.nuzArea) continue;
+      const x = pn[m.nuzArea]; if (!x || !x.n || m.nick === x.n) continue;
+      out.push({ area: m.nuzArea, m, was: m.nick || "" });
+      m.nick = x.n; m.named = 1;
+    }
+    if (out.length) M.save(true);
+    return out;
+  }
+  // a catch (or first pick) whose pair already has a name: it gets that name, no naming screen (battlescene.js, story.js)
+  M.nuzSoulPairName = function (area) {
+    const L = fresh() || link; if (!soul() || !L || !area || !L.pn) return null;
+    const x = L.pn[area]; if (!x || !x.n) return null;
+    const v = L.theirs.areas[area];
+    return { nick: x.n, text: "It's paired with " + pname() + "'s " + (caught(v) ? spn(v) : "BACemon") + ", so it's called " + x.n + " too. A pair shares one name." };
+  };
   const caught = v => !!(v && v !== "-" && v !== "=" && D.SPECIES[v]);
   const theirName = a => { const t = link && link.theirs, v = t && t.areas[a]; return (t && t.names && t.names[a]) || (caught(v) ? spn(v) : "BACemon"); };
   const pairGone = (L, a) => caught(L.theirs.areas[a]) && (L.dead || []).includes(a);
@@ -172,8 +248,8 @@
   // the BACemon caught in that area, if it's still with you (party first, then the PC)
   function findMon(area) {
     const G = M.G; if (!G) return null;
-    for (const m of G.party) if (m.nuzArea === area) return { m, where: "party" };
-    for (const box of G.boxes) for (const m of box) if (m.nuzArea === area) return { m, where: "box", box };
+    for (const m of G.party) if (m && m.nuzArea === area) return { m, where: "party" };
+    for (const box of G.boxes) for (const m of box) if (m && m.nuzArea === area) return { m, where: "box", box };
     return null;
   }
   // only when you're free: just walking around, no text box, menu or battle
@@ -186,22 +262,33 @@
     if ((link.rel || []).includes(area)) return pname() + " let their " + theirs + " go, so your " + nick + " is gone too. They were linked.";
     return pname() + "'s " + theirs + " fell... and so did your " + nick + ". They were linked.";
   }
+  // the falls happen the moment you're free (or before a battle), all at once: what's to be said about them comes after, so a fall
+  // never waits on a message still being read
+  const toSay = [];
+  function fallsNow() {
+    const n = nz(); if (!n || !M.nuzOn()) return;
+    for (let i = 0; i < queue.length; i++) {
+      const q = queue[i]; if (q.k !== "dead") continue;
+      queue.splice(i--, 1);
+      const f = findMon(q.area); if (!f) continue;
+      const m = f.m; toSay.push(fallText(q.area, m));
+      if (f.where === "party") M.G.party.splice(M.G.party.indexOf(m), 1); else f.box.splice(f.box.indexOf(m), 1);
+      n.grave.push({ m, at: Date.now(), ms: M.G.ms || 0, where: q.area, by: "Soul Link" });
+      n.deaths++;
+    }
+  }
   async function applyQueue(force) {
-    if (applying || !queue.length || (!force && !free())) return;
+    if ((!queue.length && !toSay.length) || (!force && !free())) return;
+    const had = toSay.length; fallsNow(); if (toSay.length > had) M.save(true);
+    if (applying) return;
     applying = true; M.busy++;
     try {
+      while (toSay.length) { M.sfx && M.sfx("faint"); await M.say(toSay.shift()); }
+      if (M.nuzOn() && !M.G.party.length) await refill();
       while (queue.length) {
         const q = queue.shift(), n = nz(); if (!n || !M.nuzOn()) { queue.length = 0; break; }
-        if (q.k === "dead") {
-          const f = findMon(q.area); if (!f) continue;
-          const m = f.m, text = fallText(q.area, m);
-          if (f.where === "party") M.G.party.splice(M.G.party.indexOf(m), 1); else f.box.splice(f.box.indexOf(m), 1);
-          n.grave.push({ m, at: Date.now(), ms: M.G.ms || 0, where: q.area, by: "Soul Link" });
-          n.deaths++;
-          M.sfx && M.sfx("faint");
-          await M.say(text);
-          if (!M.G.party.length) await refill();
-        } else if (q.k === "over") {
+        if (q.k === "dead") { queue.unshift(q); fallsNow(); while (toSay.length) { M.sfx && M.sfx("faint"); await M.say(toSay.shift()); } if (M.nuzOn() && !M.G.party.length) await refill(); }
+        else if (q.k === "over") {
           const why = q.why === "quit" ? pname() + " ended your Soul Link run." : pname() + "'s team was wiped out.";
           M.nuzEnd("partner"); graveSend();
           await M.say(why + " Your Soul Link run is over too, at " + n.over.pct + "%.");
@@ -222,8 +309,7 @@
     if (G.party.length) return;
     if (M.nuzWipe && M.nuzWipe()) await M.nuzOverSay();
   }
-  setInterval(poll, 6000);
-  setInterval(() => applyQueue(), 500);
+  setInterval(() => applyQueue(), 250);
   // the run is over and your partner pressed TRY AGAIN first: say their new invite is waiting (once, for a couple of days after the run ended)
   M.nuzSoulRetryCheck = async function () {
     const n = nz();
@@ -260,7 +346,11 @@
     else if (P.party[P.act].hp <= 0) st.need = "switch";
     return ev;
   };
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  document.addEventListener("visibilitychange", () => {   // back on this tab: catch up right away (a phone may have paused the wait)
+    if (document.hidden || !soul()) return;
+    if (waitCtl) { waitCtl.why = "look"; try { waitCtl.abort(); } catch (e) { /* */ } }
+    poll();
+  });
 
   /* ---------- the rules on top of the Nuzlocke ones (mon/nuzlocke.js calls these) ---------- */
   // ahead = you've taken a step your partner hasn't: an area's catch, or a row on the run's Trainer Card page
@@ -274,7 +364,7 @@
     o = o || {};
     if (missing) { poll(); return { wait: once("missing", "Your Soul Link run isn't on the BAC account you're logged in with. Log in with the one you started it on, or end the link from RUN on the START menu."), can: false }; }
     const L = fresh(); if (!L) { poll(); return { wait: once("net", "Your Soul Link can't move on right now: it can't reach the BAC server. Try again in a moment."), can: false }; }
-    if (Date.now() - linkAt > 4000) poll();
+    if (Date.now() - linkAt > (waiting && Date.now() >= oldServer ? 20000 : 4000)) poll();   // (the long wait keeps it fresh; a quick check if it's been quiet)
     if (L.status === "invite" && !L.theirs.starter) return { wait: once("join", "Your Soul Link is waiting for " + pname() + " to join and pick a first BACemon."), can: false };
     if (L.theirs.areas[area] === "-") return { can: false, skip: true, area, why: lostMsg(area), note: lostMsg(area) };
     if (pairGone(L, area)) return { can: false, skip: true, area, why: goneMsg(area), note: goneMsg(area) };
@@ -377,6 +467,7 @@
   // before any battle: anything that fell in your partner's game falls here first, so a fallen BACemon never battles
   const before = async () => {
     if (!soul()) return;
+    if (Date.now() - linkAt > 3000) await poll();
     if (queue.length) await applyQueue(true);
     if (teamFix() === "none") await noneLeft();
   };
