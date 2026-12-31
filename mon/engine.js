@@ -198,12 +198,12 @@
   addEventListener("keydown", e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     const b = KEYMAP[e.code]; if (!b) return;
-    if (M.inputLocked) return;
+    if (M.inputLocked || M.viewOnly) return;
     e.preventDefault(); src.key[b] = true; M.keyOn = true; M.unlockAudio && M.unlockAudio();
   });
   addEventListener("keyup", e => { const b = KEYMAP[e.code]; if (b) { src.key[b] = false; } });
   addEventListener("blur", () => { for (const k in src.key) src.key[k] = false; for (const k in src.touch) src.touch[k] = false; });
-  M.touch = (b, on) => { src.touch[b] = on; if (on) M.unlockAudio && M.unlockAudio(); };
+  M.touch = (b, on) => { if (M.viewOnly && on) return; src.touch[b] = on; if (on) M.unlockAudio && M.unlockAudio(); };
   function pollPad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : []; const p = pads && [...pads].find(x => x && x.connected);
     for (const b of BTN) src.pad[b] = false; if (!p) return;

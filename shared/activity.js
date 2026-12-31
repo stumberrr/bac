@@ -1,7 +1,7 @@
 /* ==========================================================================
    shared/activity.js  |  🛠 PLAYER ACTIVITY (admins only, opened from the hub)
    Everyone's play sessions: when they played, how long that sitting lasted, and how much of it went to each game.
-   Tabs: Overall and one per game. Tap a player to see their recent sessions.
+   Tabs: Overall and one per game. Tap a player to see their recent sessions (and a link to their BACemon saves: mon/adminview.js).
    The server only answers admins (ADMIN_IDS in server/wrangler.toml); everyone else never sees the button.
      BACActivity.open()
    ========================================================================== */
@@ -36,6 +36,7 @@ const BACActivity = (() => {
 .ba-sum .ba-now,.ba-now{color:#3ddc97!important}.ba-ban{opacity:.5}
 .ba-mini{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}.ba-mini span{background:#14151d;border-radius:999px;padding:1px 7px;font-size:11px;color:#c8ccdf;white-space:nowrap}.ba-mini span.hi{box-shadow:inset 0 0 0 1px #3ddc9799;color:#f2f3f7}
 .ba-ss{padding:0 10px 10px 54px;display:flex;flex-direction:column;gap:5px}
+.ba-open{align-self:flex-start;background:#3533CD;color:#fff;border-radius:10px;padding:6px 12px;font-weight:800;font-size:12.5px;text-decoration:none}
 .ba-s{background:#14151d;border-radius:10px;padding:6px 9px;font-size:12px}.ba-s .top{display:flex;gap:8px;justify-content:space-between;color:#c8ccdf}.ba-s .top b{color:#f2f3f7;white-space:nowrap}
 .ba-s .ba-mini{margin-top:4px}.ba-s .ba-mini span{background:#262938}.ba-s.live{box-shadow:inset 0 0 0 1px #3ddc9799}
 .ba-none{color:#9aa0ba;font-size:12px;padding:2px 2px 4px}
@@ -86,7 +87,7 @@ const BACActivity = (() => {
     let more = "";
     if (opened) {
       const list = st.list.slice(0, 15);
-      more = `<div class="ba-ss">${list.length ? list.map(s => {
+      more = `<div class="ba-ss"><a class="ba-open" href="bacemon.html?view=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">🐾 Open their BACemon saves</a>${list.length ? list.map(s => {
         const g = k === "all" ? "" : ` <span class="e">${ICON[k]} ${dur(s[GI[k]])} of it</span>`;
         return `<div class="ba-s${live(s) ? " live" : ""}"><div class="top"><span>${esc(span(s))}${live(s) ? " · <b class=ba-now>now</b>" : ""}</span><b>${dur(s[2])}${g}</b></div><div class="ba-mini">${chips(s, k === "all" ? "" : k)}</div></div>`;
       }).join("") : `<div class="ba-none">No sessions${k === "all" ? "" : " with " + esc(NAME[k])} since tracking started.</div>`}</div>`;

@@ -585,7 +585,7 @@ const BACStamps = (() => {
   function playTime() {
     if (!opts.game || opts.game === "hub") return;
     const ping = fresh => {   // keepalive: the last one still gets there when the tab is closing
-      const t = token(); if (!t) return;
+      const t = token(); if (!t || window.BAC_VIEW_ONLY) return;   // (BACemon's save viewer for admins isn't playing)
       try { fetch(API + "/presence", { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ game: opts.game, fresh: fresh ? 1 : 0 }) }).catch(() => {}); } catch (e) {}
     };
     // away from the keyboard with the game still open: after 10 minutes with no tap, key or scroll it stops counting (like Keep the Call Alive's own play time)

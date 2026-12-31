@@ -145,6 +145,7 @@
       M.ambientSong(rd.songs, { chance: rd.chance, map: here.id, fallback: here.def.music }).then(n => { if (n && cur === here) M.nowPlaying((rd.label || "Now playing") + ": " + n); });
     }
     if (!o.instant) { await M.fade(false, 10); M.busy--; }
+    if (M.viewOnly) return;   // (the admins' save viewer: just look)
     if (cur.def.onEnter) await runScript(cur.def.onEnter);
     M.autosave && M.autosave();
   };

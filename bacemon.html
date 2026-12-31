@@ -45,6 +45,7 @@
 <script src="shared/stamps.js"></script>
 <script src="mon/net.js"></script>
 <script src="mon/cross.js"></script>
+<script src="mon/adminview.js"></script>
 <script>
 (function () {
   // touch buttons: slide your thumb between d-pad directions
@@ -66,8 +67,9 @@
   document.body.appendChild(probe);
   const safe = () => { const c = getComputedStyle(probe); return [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].map(v => parseFloat(v) || 0); };
   function fit() {
-    const sc = document.getElementById("screen"), bar = 30, side = on && innerWidth > innerHeight * 1.2, padH = on ? (side ? 0 : 210) : 0, [st, sr, sb, sl] = safe();
-    const aw = innerWidth - (side ? 340 + sl + sr : sl + sr), ah = innerHeight - bar - padH - 8 - st - sb;
+    const vp = window.M && M.viewPanel, pon = on && !vp;   // (the admins' save viewer: a panel beside or under the screen, and no buttons)
+    const sc = document.getElementById("screen"), bar = vp ? 0 : 30, side = pon && innerWidth > innerHeight * 1.2, padH = pon ? (side ? 0 : 210) : 0, [st, sr, sb, sl] = safe();
+    const aw = innerWidth - (vp ? vp.w : 0) - (side ? 340 + sl + sr : sl + sr), ah = innerHeight - (vp ? vp.h : 0) - bar - padH - 8 - st - sb;
     let s = Math.min(aw / 240, ah / 160); if (s >= 2) s = Math.floor(s);
     sc.style.width = Math.floor(240 * s) + "px"; sc.style.height = Math.floor(160 * s) + "px";
   }

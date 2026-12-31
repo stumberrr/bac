@@ -10,7 +10,7 @@ import BACMigrate from "./migrate.js";
 import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
-import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monMerge, monAfterMerge, monForget } from "./mon.js";
+import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monAdminSaves, monMerge, monAfterMerge, monForget } from "./mon.js";
 import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave, stampCard } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
@@ -1631,6 +1631,12 @@ export default {
       if (path === "/admin/suggestions" && m === "GET") return adminSuggestions(req, env, user, url);
       if (path === "/admin/notice" && m === "POST") return adminNotice(req, env, user);
       if (path === "/admin/players" && m === "GET") return adminPlayers(req, env, user, url);
+      if (path === "/admin/mon/saves" && m === "GET") {   // 🛠 the BACemon save viewer (admins only): a player's save files
+        if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+        const uid = String(url.searchParams.get("u") || "").slice(0, 64), slot = Number(url.searchParams.get("slot")) || 0, since = Number(url.searchParams.get("since")) || 0;
+        const r = uid ? await monAdminSaves(env, uid, slot >= 1 && slot <= 3 ? slot : 0, since) : null;
+        return r ? json(req, env, r) : fail(req, env, 404, "No such player.");
+      }
       if (path === "/admin/activity" && m === "GET") return adminActivity(req, env, user, url);
       if (path === "/presence" && m === "POST") return presence(req, env, user);
       if (path === "/admin/hide" && m === "POST") return adminHide(req, env, user);

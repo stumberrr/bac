@@ -149,6 +149,7 @@
   };
   const takeNext = () => { try { const v = JSON.parse(localStorage.getItem("bacemon-next") || "null"); localStorage.removeItem("bacemon-next"); return v && Date.now() - v.at < 10 * 60e3 ? v : null; } catch (e) { return null; } };
   async function title() {
+    if (M.viewMode && M.viewMode()) return;   // 🛠 the admins' save viewer (bacemon.html?view=ID, mon/adminview.js)
     M.scene = M.titleScene; M.music && M.music("title");
     const next = takeNext();
     if (next && (next.act === "retry" || next.act === "rules") && next.slot) {

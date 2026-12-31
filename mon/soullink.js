@@ -22,7 +22,7 @@
   const told = {};   // "waiting" messages, once in a while per place
 
   const nz = () => M.G && M.G.nuz;
-  const soul = () => { const n = nz(); return !!(n && n.mode === "soul" && n.link && M.nuzOn()); };
+  const soul = () => { const n = nz(); return !!(n && n.mode === "soul" && n.link && M.nuzOn() && !M.viewOnly); };
   // names on the game screen: the pixel font has letters, numbers and the usual marks, not emoji
   const clean = s => String(s || "").replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim().slice(0, 16);
   const pname = () => clean((link && link.partner.name) || (nz() && nz().link && nz().link.name)) || "your partner";

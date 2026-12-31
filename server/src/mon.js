@@ -202,6 +202,21 @@ export const monForget = (env, uid) => ["mon_slots", "mon_stats", "mon_seen", "m
   .concat([env.DB.prepare("DELETE FROM mon_battles WHERE a = ? OR b = ?").bind(uid, uid), env.DB.prepare("DELETE FROM mon_links WHERE a = ? OR b = ?").bind(uid, uid)]);
 
 /* ---------- the admin's player list (index.js /admin/players?game=mon) ---------- */
+// admins only (the save viewer, bacemon.html?view=ID): a player's cloud save files, whole. With a slot and since (an updated
+// time), just {same} until that file has a newer save, so following someone's game stays light.
+export async function monAdminSaves(env, uid, slot, since) {
+  const u = await env.DB.prepare("SELECT id, name, discord_name, banned FROM users WHERE id = ?").bind(uid).first();
+  if (!u) return null;
+  const user = { id: u.id, name: u.name, discord: u.discord_name || null, banned: !!u.banned };
+  if (slot) {
+    const r = await env.DB.prepare("SELECT slot, data, ms, created, v, updated FROM mon_slots WHERE user_id = ? AND slot = ?").bind(uid, slot).first();
+    if (!r) return { user, slot, gone: 1 };
+    if (since && r.updated <= since) return { user, slot, same: 1, updated: r.updated };
+    return { user, slots: [{ slot: r.slot, ms: r.ms, created: r.created, v: r.v, updated: r.updated, data: r.data }] };
+  }
+  const { results } = await env.DB.prepare("SELECT slot, data, ms, created, v, updated FROM mon_slots WHERE user_id = ? ORDER BY slot").bind(uid).all();
+  return { user, slots: results.map(r => ({ slot: r.slot, ms: r.ms, created: r.created, v: r.v, updated: r.updated, data: r.data })) };
+}
 export async function monAdminPlayers(env) {
   const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.banned, ms.at, ms.v, s.dex, s.badges, s.champ_ms, s.play_ms, s.updated, p.wins, p.losses FROM users u LEFT JOIN mon_seen ms ON ms.user_id = u.id LEFT JOIN mon_stats s ON s.user_id = u.id LEFT JOIN mon_pvp p ON p.user_id = u.id WHERE ms.user_id IS NOT NULL OR s.user_id IS NOT NULL ORDER BY COALESCE(ms.at, s.updated, 0) DESC LIMIT 400").all();
   return { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, last: r.at || r.updated || 0, cv: r.v || 0, dex: r.dex || 0, badges: r.badges || 0, champ: !!r.champ_ms, play: r.play_ms || 0, pvp: (r.wins || 0) + (r.losses || 0), banned: !!r.banned })) };
