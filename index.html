@@ -71,12 +71,12 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 /* 📰 What's new in every game */
 .wnm{position:fixed;inset:0;z-index:70;background:#000b;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
 .wnbox{background:var(--card);border-radius:20px;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;box-shadow:0 20px 60px #000c;overflow:hidden}
-.wnh{display:flex;align-items:center;gap:8px;padding:14px 14px 6px}.wnh h2{font-family:var(--cs);margin:0;font-size:22px;flex:1}
+.wnh{flex:none;display:flex;align-items:center;gap:8px;padding:14px 14px 6px}.wnh h2{font-family:var(--cs);margin:0;font-size:22px;flex:1}
 .wnx{font:inherit;font-weight:800;border:0;border-radius:12px;background:var(--card2);color:var(--ink);min-width:40px;height:40px;font-size:18px;cursor:pointer}
-.wnt{display:flex;gap:6px;overflow-x:auto;padding:4px 14px 10px;scrollbar-width:none}.wnt::-webkit-scrollbar{display:none}
+.wnt{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 10px}
 .wnt button{flex:none;position:relative;font:inherit;font-weight:800;font-size:13px;border:0;border-radius:999px;background:var(--card2);color:var(--ink);padding:7px 12px;cursor:pointer}.wnt button.on{background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt)}
 .wnt button i{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:#3ddc97}
-.wnl{overflow:auto;padding:0 14px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.wnl{flex:1;min-height:0;overflow:auto;padding:0 14px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .wne{background:var(--card2);border-radius:14px;padding:11px 13px;margin-top:8px}.wne h3{margin:0;font-size:15px;line-height:1.35}.wne .meta{font-size:12px;color:var(--muted);margin:3px 0 6px}
 .wne ul{margin:0;padding-left:18px;line-height:1.45;font-size:14px}.wne li{margin:3px 0}
 .wne .gm{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;margin-right:6px;color:#fff;vertical-align:1px}.wne .nw{background:#3ddc97;color:#06281a;font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
