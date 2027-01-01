@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.9
+ * @version 0.7.0
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -69,6 +69,7 @@ const FEATURES = [
   ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down, and \u201chey look\u201d when two others in a top 10 switch places."],
   ["top3Alerts", "Top 10 changes", "A card when two people in the top 10 of any leaderboard switch places."],
   ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d)."],
+  ["pollAlerts", "New polls", "A card when someone in the GC posts a poll."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
@@ -304,7 +305,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.9", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.7.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -353,7 +354,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -725,6 +726,15 @@ const TempMute = {
     });
   },
   stop() { if (this.un) { this.un(); this.un = null; } for (const el of document.querySelectorAll(".bbac-tm")) el.remove(); },
+};
+
+const PollAlerts = {   // a card when someone in the GC posts a poll (from the report answer: the newest poll)
+  tick() {
+    const p = Reporter.sug && Reporter.sug.poll; if (!p || !settings.pollAlerts) return;
+    const seen = P.load("pollSeen", null); if (seen === p[0]) return; P.save("pollSeen", p[0]);
+    if (seen == null || p[1] === Discord.me()) return;   // (the first time: only remember; your own: no card)
+    P.json(CONFIG.API + "/bb/polls?key=" + Reporter.key).then(r => { const x = r.ok && (r.j.list || []).find(y => y.id === p[0]); if (x) Notes.show({ pic: picOf(x.uid), title: `New poll from ${nameOf(x.uid)}`, text: x.q, buttons: [["Vote", () => Tab.openSide("polls")]], key: "poll" + x.id, ms: 20000 }); }).catch(() => {});
+  },
 };
 
 const SugAlerts = {
@@ -1440,7 +1450,7 @@ const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
     root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
-    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
+    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["polls", "Polls"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
     root.innerHTML = `
       <div class="bbs-shell">
       <nav class="bbs-menu" aria-label="Back And Committed"><div class="bbs-mh">The call</div>${PAGES.map(([k, l]) => `${k === "suggest" ? '<div class="bbs-mh" data-mh="bb">BetterBAC</div>' : ""}<button data-go="${k}">${l}</button>`).join("")}</nav>
@@ -1474,6 +1484,8 @@ const StatsUI = {
       <section class="bbs-card bbs-mssec"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       </div>
       <div class="bbs-pg" data-pg="profile"><section class="bbs-card"><div class="bbs-ppick"></div><div class="bbs-ppage"></div></section></div>
+      <div class="bbs-pg" data-pg="polls"><section class="bbs-card"><h2>Polls</h2><div class="bbs-polls"><div class="bbs-muted">Loading…</div></div></section>
+        <section class="bbs-card bbs-pollnew"><h2>Ask the GC something</h2><input class="bbs-in" data-pq maxlength="140" placeholder="Your question"><div class="bbs-pollopts">${[1, 2, 3, 4].map(i => `<input class="bbs-in" data-po maxlength="60" placeholder="Choice ${i}${i > 2 ? " (if you want)" : ""}">`).join("")}</div><div class="bbs-btns left"><select class="bbs-sel" data-ph><option value="1">Open for 1 hour</option><option value="6">6 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option></select><button class="bbs-btn go" data-pnew>Post the poll</button><span class="bbs-muted bbs-pnote"></span></div></section></div>
       <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
       <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
@@ -1512,6 +1524,7 @@ const StatsUI = {
       if (p === "settings" && env.settings) { if (!ui.setDone) { ui.setDone = true; env.settings($(".bbs-setbox")); } else if (env.settingsAgain) env.settingsAgain(); }   // (again: your account, freshly)
       if (p === "suggest") { ui.sugAt = Date.now(); drawSug(); }
       if (p === "buddies") drawBuddies();
+      if (p === "polls") drawPolls();
       if (p === "tz") drawTz(!ui.tzAt || Date.now() - ui.tzAt > 30e3);
       if (p === "history") drawBusy();
       if (!keepScroll) { const sh = $(".bbs-shell"), sc = root.closest(".bbac-sidebody,.bbac-page"), top = sc ? sc.getBoundingClientRect().top : 0; if (sh && sh.getBoundingClientRect().top < top - 1) sh.scrollIntoView({ block: "start" }); }
@@ -1705,6 +1718,29 @@ const StatsUI = {
       st.played++; if (ok) { st.right++; st.streak = st.last === addDay(q.day, -1) || st.last === q.day ? st.streak + 1 : 1; } else st.streak = 0; st.last = q.day; P.save("triviaStats", st);
       if (ok && env.clip) env.clip("audio/stumberr-approved.mp3");   // (the trivia voice line from Keep the Call Alive)
       drawTrivia();
+    }
+    async function drawPolls() {
+      const box = $(".bbs-polls"); if (!box) return;
+      if (!env.key || !env.key()) { box.innerHTML = '<div class="bbs-muted">Polls are in BetterBAC, in Discord.</div>'; $(".bbs-pollnew").hidden = true; return; }
+      const r = await api("/bb/polls?key=" + env.key()).catch(() => ({ ok: false }));
+      if (!r.ok) { box.innerHTML = `<div class="bbs-muted">${esc((r.j && r.j.error) || "Couldn't load the polls. Trying again soon.")}</div>`; return; }
+      const now = Date.now(), me = env.me ? env.me() : null, list = r.j.list || [];
+      box.innerHTML = list.length ? list.map(p => {
+        const open = now < p.ends, tot = p.counts.reduce((a, n) => a + n, 0), show = !open || p.mine != null;
+        return `<div class="bbs-poll${open ? "" : " done"}"><div class="bbs-pollq">${esc(p.q)}</div><div class="bbs-muted bbs-pollby">${avatar(p.uid, "sm")} <span data-p="${esc(p.uid)}">${esc(who(p.uid).name)}</span> · ${open ? "open for " + esc(dhms(p.ends - now).replace(/^0:/, "")) + " more" : "ended " + esc(when(p.ends, true))} · ${nf(tot)} ${tot === 1 ? "vote" : "votes"}${p.uid === me || r.j.admin ? ` · <a data-prm="${p.id}">remove</a>` : ""}</div>
+          <div class="bbs-pollo">${p.opts.map((o, i) => { const pc = tot ? Math.round(p.counts[i] / tot * 100) : 0; return `<button class="bbs-pollb${p.mine === i ? " mine" : ""}" data-pv="${p.id}|${i}"${open ? "" : " disabled"}>${show ? `<i style="width:${pc}%"></i>` : ""}<span>${esc(o)}${p.mine === i ? " \u2713" : ""}</span>${show ? `<b>${pc}% · ${nf(p.counts[i])}</b>` : ""}</button>`; }).join("")}</div></div>`;
+      }).join("") : '<div class="bbs-muted">No polls yet. Ask the first one below.</div>';
+    }
+    async function pollAct(t) {
+      const v = t.closest("[data-pv]"), rm = t.closest("[data-prm]"), nw = t.closest("[data-pnew]");
+      if (v && !v.disabled) { const [id, opt] = v.dataset.pv.split("|"); const r = await api("/bb/polls/vote", { key: env.key(), id: +id, opt: +opt }); if (!r.ok && env.toast) env.toast((r.j && r.j.error) || "Couldn't vote.", "error"); return drawPolls(); }
+      if (rm) { if (!confirm("Remove this poll?")) return; await api("/bb/polls/remove", { key: env.key(), id: +rm.dataset.prm }); return drawPolls(); }
+      if (nw) {
+        const q = $("[data-pq]").value, opts = $$("[data-po]").map(i => i.value), hours = +$("[data-ph]").value, note = $(".bbs-pnote");
+        const r = await api("/bb/polls/new", { key: env.key(), q, opts, hours });
+        if (!r.ok) { note.textContent = (r.j && r.j.error) || "Couldn't post it."; return; }
+        note.textContent = "Posted."; $("[data-pq]").value = ""; for (const i of $$("[data-po]")) i.value = ""; return drawPolls();
+      }
     }
     function drawBuddies() {
       const s = ui.stats; if (!s) return;
@@ -2289,6 +2325,7 @@ const StatsUI = {
       const gb = t.closest("[data-goboard]"); if (gb) { const [m, pe] = gb.dataset.goboard.split("|"); return goBoard(m, pe, pdat ? pdat.uid : ui.profile && ui.profile.uid); }
       const bp = t.closest("[data-bpick]"); if (bp) return;
       const tv = t.closest("[data-triv]"); if (tv && !tv.disabled) return answerTrivia(+tv.dataset.triv);
+      if (t.closest("[data-pv],[data-prm],[data-pnew]")) return pollAct(t);
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
@@ -2342,7 +2379,8 @@ const StatsUI = {
         const msp = $(".bbs-lbsum [data-myspeech]"); if (msp) { const ms = env.mySpeech(), tx = ms >= 1000 ? hms(ms) : "not talking"; if (msp.textContent !== tx) msp.textContent = tx; msp.classList.toggle("bbs-up", ms >= 1000); }
         const mc = $(".bbs-lbsum [data-lvm]"); if (mc) { const tx = nf(+mc.dataset.lvm + Object.values(la.msgs).reduce((a, v) => a + v, 0)); if (mc.textContent !== tx) mc.textContent = tx; }
       }
-      if (ui.page === "history" && ui.stats) { const f = fameItems(); if (f.sig !== ui.fameSig) drawFame(); }   // (Records: a new record right now shows right away)
+      if (ui.page === "history" && ui.stats) { const f = fameItems(); if (f.sig !== ui.fameSig) drawFame(); }
+      if (ui.page === "polls" && now - (ui.pollAt || 0) > 30e3) { ui.pollAt = now; drawPolls(); }   // (new votes every 30 seconds while you look)   // (Records: a new record right now shows right away)
       if (ui.page === "history" && ui.busy) { const hk = Math.floor(now / 36e5); if (hk !== ui.busyHour) { ui.busyHour = hk; if (now - ui.busyAt > 10 * MIN) drawBusy(); else renderBusy(); } }   // (the "now" square moves on each hour)
       if (ui.page === "tz") { const mk = Math.floor(now / 6e4); if (mk !== ui.tzMin) { ui.tzMin = mk; if (now - (ui.tzAt || 0) > 5 * MIN) drawTz(true); else renderTz(); } }   // (the clocks move on each minute)
     };
@@ -2631,7 +2669,7 @@ const SettingsPage = {
       for (const uid of list) { const p = Discord.person(uid) || [], n = p[1] || p[0] || ((Cheers.latest() || {}).people || {})[uid]?.n || uid, rm = h("button", "bbs-btn sm", "Remove"); rm.onclick = () => { Alerts.toggle(uid); fillStars(); }; row(starBox, n, "", rm, "sub"); }
     };
     fillStars(); this.again2 = fillStars;
-    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "passSounds", "top3Alerts", "sugAlerts", "sugSounds"]);
+    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "passSounds", "top3Alerts", "pollAlerts", "sugAlerts", "sugSounds"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
@@ -2835,7 +2873,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}

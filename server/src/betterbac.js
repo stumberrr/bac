@@ -55,7 +55,9 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_tz (uid TEXT PRIMARY KEY, self TEXT, self_at INTEGER, off INTEGER NOT NULL DEFAULT 0, admin TEXT, admin_at INTEGER)",
   // talking (Discord's speaking light): everyone's for each New York day, as {uid: ms} (all time is in bb_state 'talk')
   "CREATE TABLE IF NOT EXISTS bb_talkday (day TEXT PRIMARY KEY, data TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS bb_speech (uid TEXT PRIMARY KEY, ms INTEGER NOT NULL, at INTEGER NOT NULL)",   // each person's longest speech (one row each: two reports at once can't undo each other)
+  "CREATE TABLE IF NOT EXISTS bb_speech (uid TEXT PRIMARY KEY, ms INTEGER NOT NULL, at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS bb_polls (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, q TEXT NOT NULL, opts TEXT NOT NULL, created INTEGER NOT NULL, ends INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0)",   // polls in the BAC tab (people in the GC)
+  "CREATE TABLE IF NOT EXISTS bb_votes (poll INTEGER NOT NULL, uid TEXT NOT NULL, opt INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (poll, uid))",   // each person's longest speech (one row each: two reports at once can't undo each other)
   // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
   "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
@@ -694,6 +696,7 @@ async function sugStamp(env, H, k, me) {   // has anything changed with your sug
     const n = await env.DB.prepare("SELECT MAX(created) AS m FROM notices WHERE user_id IN (?, ?, ?)").bind(me, "discord:" + me, (k && k.account) || me).first();
     const out = { mine: (n && n.m) || 0 };
     if (await keyIsAdmin(env, H, k)) { const s = await env.DB.prepare("SELECT id FROM suggestions WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); out.new = (s && s.id) || 0; }
+    try { const pl = await env.DB.prepare("SELECT id, uid FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); if (pl) out.poll = [pl.id, pl.uid]; } catch { /* (no polls table yet) */ }   // the newest poll (BetterBAC shows a card for a new one)
     return out;
   } catch { return null; }   // (the games' tables aren't there yet: nothing to say)
 }
@@ -743,6 +746,44 @@ async function mine(req, env, H, url, m) {
   const k = await keyOf(env, m === "POST" ? b.key : url.searchParams.get("key"));
   if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
   const path = url.pathname;
+  if (path.startsWith("/bb/polls")) {   // polls: people in the GC ask, everyone in the GC votes (one vote each, changeable while it's open)
+    const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first(), admin = await keyIsAdmin(env, H, k), now = Date.now();
+    if (!(p && p.member) && !admin) return H.fail(req, env, 403, "Polls are for people in the BAC GC.");
+    if (path === "/bb/polls" && m === "GET") {
+      const polls = (await env.DB.prepare("SELECT id, uid, q, opts, created, ends FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 12").all()).results;
+      const ids = polls.map(x => x.id), counts = {}, mine = {};
+      if (ids.length) {
+        const qs = ids.map(() => "?").join(",");
+        for (const r of (await env.DB.prepare(`SELECT poll, opt, COUNT(*) AS n FROM bb_votes WHERE poll IN (${qs}) GROUP BY poll, opt`).bind(...ids).all()).results) (counts[r.poll] = counts[r.poll] || {})[r.opt] = r.n;
+        for (const r of (await env.DB.prepare(`SELECT poll, opt FROM bb_votes WHERE uid = ? AND poll IN (${qs})`).bind(k.uid, ...ids).all()).results) mine[r.poll] = r.opt;
+      }
+      return H.json(req, env, { now, admin, list: polls.map(x => { let o = []; try { o = JSON.parse(x.opts); } catch { o = []; } return { id: x.id, uid: x.uid, q: x.q, opts: o, created: x.created, ends: x.ends, counts: o.map((_, i) => (counts[x.id] || {})[i] || 0), mine: x.id in mine ? mine[x.id] : null }; }) });
+    }
+    if (path === "/bb/polls/new" && m === "POST") {
+      const q = String(b.q || "").replace(/\s+/g, " ").trim(), opts = (Array.isArray(b.opts) ? b.opts : []).map(o => String(o || "").replace(/\s+/g, " ").trim()).filter(Boolean), hours = Math.min(72, Math.max(1, Math.floor(+b.hours || 24)));
+      if (q.length < 3 || q.length > 140) return H.fail(req, env, 422, "The question needs 3 to 140 characters.");
+      if (opts.length < 2 || opts.length > 4 || opts.some(o => o.length > 60) || new Set(opts.map(o => o.toLowerCase())).size !== opts.length) return H.fail(req, env, 422, "Give 2 to 4 different choices, 60 characters or less each.");
+      const rk = "bbpoll:" + k.uid, rl = await H.rateGet(env, rk); if (rl && rl.n >= 3 && !admin) return H.fail(req, env, 429, "That's 3 polls today already. Try again tomorrow.");
+      await H.rateHit(env, rk, 864e5);
+      const r = await env.DB.prepare("INSERT INTO bb_polls (uid, q, opts, created, ends) VALUES (?, ?, ?, ?, ?)").bind(k.uid, q, JSON.stringify(opts), now, now + hours * 36e5).run();
+      return H.json(req, env, { ok: true, id: r.meta && r.meta.last_row_id });
+    }
+    if (path === "/bb/polls/vote" && m === "POST") {
+      const id = parseInt(b.id, 10) || 0, opt = parseInt(b.opt, 10), pl = await env.DB.prepare("SELECT opts, ends, hidden FROM bb_polls WHERE id = ?").bind(id).first();
+      if (!pl || pl.hidden) return H.fail(req, env, 404, "That poll is gone.");
+      if (now >= pl.ends) return H.fail(req, env, 409, "That poll has ended.");
+      let o = []; try { o = JSON.parse(pl.opts); } catch { o = []; } if (!(opt >= 0 && opt < o.length)) return H.fail(req, env, 400, "Pick one of the choices.");
+      await env.DB.prepare("INSERT INTO bb_votes (poll, uid, opt, at) VALUES (?, ?, ?, ?) ON CONFLICT(poll, uid) DO UPDATE SET opt = excluded.opt, at = excluded.at").bind(id, k.uid, opt, now).run();
+      return H.json(req, env, { ok: true });
+    }
+    if (path === "/bb/polls/remove" && m === "POST") {   // the one who asked it, or an admin
+      const id = parseInt(b.id, 10) || 0, pl = await env.DB.prepare("SELECT uid FROM bb_polls WHERE id = ?").bind(id).first();
+      if (!pl || (pl.uid !== k.uid && !admin)) return H.fail(req, env, 403, "Only whoever asked it (or an admin) can remove it.");
+      await env.DB.prepare("UPDATE bb_polls SET hidden = 1 WHERE id = ?").bind(id).run();
+      return H.json(req, env, { ok: true });
+    }
+    return H.fail(req, env, 404, "Not found.");
+  }
   if (path === "/bb/optout" && m === "POST") {   // count me / don't count me
     const out = b.out ? 1 : 0;
     await env.DB.batch([env.DB.prepare("INSERT INTO bb_people (uid, first, out) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET out = excluded.out").bind(k.uid, Date.now(), out),

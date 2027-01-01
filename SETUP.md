@@ -621,6 +621,13 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   and your score and streak (kept in BetterBAC's own saved data: `trivia`, `triviaStats`).
 - Profiles list every leaderboard placement (each period for call time, messages and talking; best duo); click one to go there.
 
+### BetterBAC 0.7.0
+- **Polls** (a Polls page in the BAC tab): anyone in the GC asks a question with 2 to 4 choices, open for 1 hour to 3 days
+  (3 polls a day each); everyone in the GC votes once (and can change it while it's open); results show after you vote or
+  when it ends. Whoever asked it, or an admin, can remove it. New tables `bb_polls` and `bb_votes` (made by the deploy);
+  routes `GET /bb/polls`, `POST /bb/polls/new`, `/bb/polls/vote`, `/bb/polls/remove` (BetterBAC key, GC members).
+- **New polls** (Settings → Alerts and reminders, on): a card when someone posts one (the report answer's `sug.poll`).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
