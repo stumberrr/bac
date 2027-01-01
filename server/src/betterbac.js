@@ -246,8 +246,10 @@ async function talkNews(env, now, b, k, S, opted, me) {
   if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD) return;   // (another BetterBAC is counting it)
   const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)
   for (const [u, v] of Object.entries(b.talk).slice(0, 40)) { const ms = Math.floor(+v); if (SNOW.test(u) && ms > 0 && !opted.has(u)) add.push([u, Math.min(ms, cap)]); }
-  if (!add.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
-  T.lead = { k: k.hash, at: now }; T.all = T.all || {};
+  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 30 * 60e3 && at <= now && !opted.has(u)) sps.push([u, ms, at]); }   // each person's longest speech since its last report
+  if (!add.length && !sps.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
+  T.lead = { k: k.hash, at: now }; T.all = T.all || {}; T.best = T.best || {};
+  for (const [u, ms, at] of sps) if (!T.best[u] || ms > T.best[u][0]) T.best[u] = [ms, at];
   const st = [], day = et(now).day;
   if (add.length) {
     const row = await env.DB.prepare("SELECT data FROM bb_talkday WHERE day = ?").bind(day).first();
@@ -446,7 +448,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -474,6 +476,7 @@ async function buildStats(env, now) {
   let TK = {}; try { TK = JSON.parse(S.talk || "{}") || {}; } catch { TK = {}; }
   const talkAll = new Map(), talkToday = new Map(), talkWeek = new Map(), talkMonth = new Map();
   for (const [u, ms] of Object.entries(TK.all || {})) add(talkAll, u, ms);
+  const speech = new Map(); for (const [u, v] of Object.entries(TK.best || {})) { const r = root(u); if (!outSet.has(r) && (!speech.has(r) || v[0] > speech.get(r)[0])) speech.set(r, v); }   // longest speech: each person's best
   for (const r of (await env.DB.prepare("SELECT day, data FROM bb_talkday WHERE day >= ?").bind(weekFrom < monthFrom ? weekFrom : monthFrom).all()).results) {
     let d = {}; try { d = JSON.parse(r.data) || {}; } catch { d = {}; }
     for (const [u, ms] of Object.entries(d)) { if (r.day === today) add(talkToday, u, ms); if (r.day >= weekFrom) add(talkWeek, u, ms); if (r.day >= monthFrom) add(talkMonth, u, ms); }
@@ -505,6 +508,9 @@ async function buildStats(env, now) {
       t: time.get(r) || 0, nt: night.get(r) || 0, ms: msgs.get(r) || 0, bs: (longest.get(r) || [0])[0], st: best.get(r) || 0, cs: streak.get(r) || 0 };
   }
   let hours = []; try { hours = JSON.parse(S.hours || "[]"); } catch { hours = []; }
+  // best duos: the pairs with the most time in the call together, both unmuted and undeafened
+  let PR = {}; try { PR = JSON.parse(S.pairs || "{}") || {}; } catch { PR = {}; }
+  const duoM = new Map(); for (const [kk, ms] of Object.entries(PR)) { const [a, c] = kk.split("|").map(root); if (a === c || outSet.has(a) || outSet.has(c)) continue; const d = a < c ? a + "|" + c : c + "|" + a; duoM.set(d, (duoM.get(d) || 0) + ms); }
   const mx = await env.DB.prepare("SELECT MAX(id) AS m FROM bb_msg").first();   // the newest message counted (BetterBAC adds the ones it saw after it, so the numbers move right away)
   return {
     at: now, day: today, proc: +(S.proc || 0) || null, msgMax: (mx && mx.m) || null,   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
@@ -512,7 +518,8 @@ async function buildStats(env, now) {
     calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
-    lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
+    duos: [...duoM].sort((x, y) => y[1] - x[1]).slice(0, 50).map(([d, ms]) => [...d.split("|"), ms]),   // [one, the other, time together]
+    lb: { speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
     talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday), at: (TK.lead && TK.lead.at) || 0 },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]

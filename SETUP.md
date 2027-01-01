@@ -544,6 +544,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Suggestion reply cards come within about a minute: every report answer has `sug` (the newest reply to your suggestions, and
   for admins the newest suggestion), and BetterBAC only asks for the list when it changes. Report answers also have `t`, the server's clock.
 
+### BetterBAC 0.5.6 and 0.5.7
+- 0.5.6 fixes 0.5.5's leaderboards not loading (and everything drawn after them: achievements, history, records).
+- 0.5.7: **Longest speech** leaderboard: each person's longest stretch of talking where every pause is under 2 seconds
+  (sent as `speech` with reports, kept as `best` in `bb_state` `talk`; only the install counting talking is taken).
+  A ring that stays on for 30 seconds straight is noise (white noise, music, a fan): past 30 seconds it isn't talking
+  either, and that speech doesn't count. Soundboard rings never count. The stats also have `lb.days` (days in the call)
+  and `duos` (the pairs with the most time together) for the next update.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

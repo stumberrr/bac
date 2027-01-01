@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.6
+ * @version 0.5.7
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -231,13 +231,13 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
-    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) body.talk = talk;
+    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(); if (sp) body.speech = sp; }
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
     if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
     try {
       const r = await P.json(CONFIG.API + "/bb/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!r.ok) Talk.back(body.talk);
+      if (!r.ok) Talk.back(body.talk, body.speech);
       if (r.ok && r.j && +r.j.t) { const back = Date.now(); if (back - now < 5000) this.skew = +r.j.t - (now + back) / 2; }   // (how far the server's clock is from this one: the live talking numbers line up with the server's)
       if (r.status === 429) this.status = "waiting";
       else if (!r.ok) this.status = "error: " + (r.j.error || r.status);
@@ -293,7 +293,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -395,31 +395,51 @@ const TopBtn = {
 // call sees), only while you're in the BAC call. Nothing about what's said: only when the ring is on. Sent with each report;
 // the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
 const Talk = {
-  on: {}, acc: {}, log: [], sb: {},
+  on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {},
+  NOISE: 30e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 30 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
     if (!e || (e.context && e.context !== "default") || !this.here()) return;
     const u = String(e.userId || ""), f = e.speakingFlags != null ? +e.speakingFlags : e.speaking ? 1 : 0, now = Date.now(); if (!u) return;
-    if ((f & 5) && !(this.sb[u] > now)) { if (!this.on[u]) this.on[u] = now; }   // (1 the voice, 4 priority speaker; 2 is a stream's sound, not talking)
-    else this.end(u, now);
+    if ((f & 5) && !(this.sb[u] > now)) {   // (1 the voice, 4 priority speaker; 2 is a stream's sound, not talking)
+      if (this.on[u]) return; this.on[u] = this.run[u] = now;
+      const c = this.sp[u]; if (!c || now - c.e > this.GAP) { this.finish(u); this.sp[u] = { s: now, e: now, noise: false }; }
+    } else this.end(u, now);
   },
-  end(u, now) { const t = this.on[u]; if (!t) return; const d = Math.min(now - t, 10 * MIN); this.acc[u] = (this.acc[u] || 0) + d; this.log.push([u, now - d, now]); delete this.on[u]; },
+  part(u, now) {   // the ring's time from the last count to now that counts (none past 30 seconds straight)
+    const t = this.on[u], r = this.run[u] || t, c = this.sp[u];
+    if (now - r > this.NOISE && c) c.noise = true;
+    const d = Math.max(0, Math.min(now, r + this.NOISE, t + 10 * MIN) - t);
+    if (d) { this.acc[u] = (this.acc[u] || 0) + d; this.log.push([u, t, t + d]); }
+    if (c) c.e = now;
+  },
+  end(u, now) { if (!this.on[u]) return; this.part(u, now); delete this.on[u]; delete this.run[u]; },
+  finish(u) {   // a speech is over: the longest one since the last report is sent (noise never counts)
+    const c = this.sp[u]; delete this.sp[u]; if (!c || c.noise) return;
+    const ms = c.e - c.s; if (ms < 3000 || ms > this.LONG) return;
+    if (!this.best[u] || ms > this.best[u][0]) this.best[u] = [ms, c.s];
+  },
   effect(e) {   // a soundboard sound: Discord lights their ring while it plays, but that's not talking (sounds are 5 seconds at most)
     if (!e || !e.soundId || !this.here()) return; const u = String(e.userId || ""); if (!u) return;
     const now = Date.now(); this.sb[u] = now + 6000; this.end(u, now);
   },
   take(now) {   // everyone's talking since the last report (whoever's talking right now: up to now), or null when you're not in the call
-    if (!this.here()) { this.on = {}; this.acc = {}; this.log = []; return null; }
-    for (const [u, t] of Object.entries(this.on)) { const d = Math.min(now - t, 10 * MIN); this.acc[u] = (this.acc[u] || 0) + d; this.log.push([u, now - d, now]); this.on[u] = now; }
+    if (!this.here()) { this.on = {}; this.run = {}; this.acc = {}; this.log = []; this.sp = {}; this.best = {}; return null; }
+    for (const u of Object.keys(this.on)) { this.part(u, now); this.on[u] = now; }
+    for (const [u, c] of Object.entries(this.sp)) if (!this.on[u] && now - c.e > this.GAP) this.finish(u);
     this.log = this.log.filter(x => x[2] > now - 20 * MIN);
     const out = this.acc; this.acc = {}; return out;
   },
-  back(t) { for (const [u, ms] of Object.entries(t || {})) this.acc[u] = (this.acc[u] || 0) + ms; },   // (the report didn't go through: next time)
+  takeBest() { const b = this.best; this.best = {}; return Object.keys(b).length ? b : null; },
+  back(t, sp) {   // (the report didn't go through: next time)
+    for (const [u, ms] of Object.entries(t || {})) this.acc[u] = (this.acc[u] || 0) + ms;
+    for (const [u, v] of Object.entries(sp || {})) if (!this.best[u] || v[0] > this.best[u][0]) this.best[u] = v;
+  },
   since(from, now) {   // talking seen here after a time (the server's clock): {uid: ms}. Only while you're in the call
     const out = {}; if (!from || !this.here()) return out;
     const T = from - (Reporter.skew || 0), add = (u, a, b) => { const s = Math.max(a, T); if (b > s) out[u] = (out[u] || 0) + b - s; };
     for (const [u, a, b] of this.log) if (b > T) add(u, a, b);
-    for (const [u, t] of Object.entries(this.on)) add(u, t, Math.min(now, t + 10 * MIN));
+    for (const [u, t] of Object.entries(this.on)) add(u, t, Math.min(now, t + 10 * MIN, (this.run[u] || t) + this.NOISE));
     return out;
   },
 };
@@ -1439,7 +1459,7 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const boardList = s => {   // the list for the metric and period picked
       const lb = s.lb || {}, t = s.today || {};
       if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
@@ -1482,8 +1502,9 @@ const StatsUI = {
         const rows = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START); return avgText(rows.reduce((a, x) => a + (x[1] || 0), 0), rows.reduce((a, x) => a + (x[4] || 0), 0));
       })();
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b data-lvm="${tot[1]}">${nf(tot[1] + Object.values(la.msgs).reduce((a, v) => a + v, 0))}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
+      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 30 seconds straight (like white noise or music in a mic).</p>';
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
-      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : "Nothing here yet."}</li>`; return; }
+      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
       const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
       const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
