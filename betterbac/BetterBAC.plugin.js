@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.9
+ * @version 0.6.0
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -297,7 +297,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.9", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -445,6 +445,7 @@ const Talk = {
     }
     return out;
   },
+  talking(now) { const out = new Set(); if (!this.here()) return out; for (const [u, t] of Object.entries(this.on)) if (now - (this.run[u] || t) <= this.NOISE) out.add(u); return out; },
   takeBest() { const b = this.best; this.best = {}; return Object.keys(b).length ? b : null; },
   back(t, sp) {   // (the report didn't go through: next time)
     for (const [u, ms] of Object.entries(t || {})) this.acc[u] = (this.acc[u] || 0) + ms;
@@ -1608,10 +1609,12 @@ const StatsUI = {
       tickTimes(Date.now());
     }
     function tickTimes(now) {   // call time keeps counting for whoever's in the call: the server's number + the time since it was counted
-      const s = ui.stats; if (!s || !call().live) return;
+      const s = ui.stats; if (!s || !call().live) { for (const el of $$("[data-base].bbs-up")) el.classList.remove("bbs-up"); return; }
       const live = liveSet(), ref = s.proc || s.at, starts = new Map((s.inNow || []).map(x => [x[0], x[1]]));
       for (const el of $$("[data-base]")) {
-        const uid = el.dataset.uid; if (uid && !live.has(uid)) continue;
+        const uid = el.dataset.uid, st = uid && starts.get(uid), up = uid ? live.has(uid) && (el.dataset.kind !== "long" || (st && now - st >= +el.dataset.base)) : false;
+        if (el.classList.contains("bbs-up") !== up) el.classList.toggle("bbs-up", up);   // (going up right now: it glows)
+        if (uid && !live.has(uid)) continue;
         let v = +el.dataset.base + Math.max(0, now - ref);
         if (el.dataset.kind === "long") { const st = starts.get(uid); v = st ? Math.max(+el.dataset.base, now - st) : +el.dataset.base; }
         if (el.dataset.live === "pms" || el.dataset.tot) continue;
@@ -2154,9 +2157,15 @@ const StatsUI = {
       if (ui.page === "boards" && ui.stats) {   // the leaderboards move while you look: a new order redraws, new messages and talking change the numbers in place
         const s = ui.stats, la = liveAdd(s), ll = liveList(boardList(s), ui.metric, s, la);
         if (lbSig(ll) !== ui.lbSig) drawBoard();
-        else if (ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech") {
-          const f = ui.metric === "msgs" ? v => nf(v) + " msgs" : v => hms(v), by = new Map(ll.map(x => [x[0], x[1]]));
-          for (const el of $$(".bbs-lb [data-lvu]")) { const v = by.get(el.dataset.lvu); if (v != null) { const tx = f(v); if (el.textContent !== tx) el.textContent = tx; } }
+        if (ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech") {
+          const f = ui.metric === "msgs" ? v => nf(v) + " msgs" : v => hms(v), by = new Map(ll.map(x => [x[0], [x[1], x[2]]])), talking = env.talkingNow ? env.talkingNow() : new Set();
+          ui.upTill = ui.upTill || {};
+          for (const el of $$(".bbs-lb [data-lvu]")) {
+            const u = el.dataset.lvu, r = by.get(u); if (!r) continue; const tx = f(r[0]);
+            if (el.textContent !== tx) { if (ui.metric === "msgs" && el.textContent) ui.upTill[u] = now + 4000; el.textContent = tx; }
+            const up = ui.metric === "msgs" ? (ui.upTill[u] || 0) > now : ui.metric === "talk" ? talking.has(u) : talking.has(u) && r[0] > r[1];
+            if (el.classList.contains("bbs-up") !== up) el.classList.toggle("bbs-up", up);
+          }
         }
         const mc = $(".bbs-lbsum [data-lvm]"); if (mc) { const tx = nf(+mc.dataset.lvm + Object.values(la.msgs).reduce((a, v) => a + v, 0)); if (mc.textContent !== tx) mc.textContent = tx; }
       }
@@ -2335,7 +2344,7 @@ const Tab = {
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       sugCheck: () => { SugAlerts.at = 0; SugAlerts.st = null; },
-      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()),   // (what's happened since the server counted: the leaderboards move right away)
+      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()),   // (what's happened since the server counted: the leaderboards move right away)
       stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
       gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
@@ -2652,7 +2661,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}

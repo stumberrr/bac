@@ -566,6 +566,10 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   and BetterBAC unmutes them when the time's up, even after a restart (`tempMutes` in its saved data). While it's on, the
   menu says Temp muted, with "Unmute now" and the time left.
 
+### BetterBAC 0.6.0
+- Numbers going up right now glow green and pulse: call times of people in the call (leaderboards, profiles), a longest
+  session that's still going, talking while someone's ring is on, a longest speech being beaten, and a new message (4 seconds).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
