@@ -637,6 +637,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Admins: a **Health** card at the top of the Admin page (`POST /bb/admin/health`), and a **BetterBAC alarm** card in
   Discord when a part isn't working on 2 or more installs, or an error happens 20 or more times in a day.
 
+### BetterBAC 0.7.2 (polls, more)
+- Poll types: **Choices** (2 to 6) or **Written answers** (everyone writes their own, up to 200 characters, changeable
+  while it's open; new table `bb_answers`, route `POST /bb/polls/answer`; a written poll's `opts` is `{"kind":"text"}`).
+- Results show **who chose what** (faces under each choice) and **who wrote what**, once you've answered or it's ended;
+  "Asked by" shows who posted it. Any length of time from 5 minutes to 7 days (`minutes` when posting).
+- A little red number on Polls in the BAC tab, and on the Back And Committed item in the DM list: open polls you haven't
+  answered (the report answer's `sug.polls`).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
