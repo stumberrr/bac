@@ -446,7 +446,7 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   profiles (badges, predictions, every day, longest sessions, Copy card, Compare) and links. Badges are the `BADGES` list at the
   top of section 8. StatsUI only talks to the server through `env.api`, so the website can show the same page.
 - New routes: `GET /bb/day?day=YYYY-MM-DD` (one day for everyone), `/bb/link/start|info|confirm|remove` (linking).
-- Linking: BetterBAC settings → Link BAC account opens `link.html#CODE` on the site; confirming there (logged in) links that install.
+- Linking: the tab's Settings → You → Link BAC account opens `link.html#CODE` on the site; confirming there (logged in) links that install.
   A BAC account that has a Discord linked can only link installs of that same Discord account.
 - Admin tools in Discord: a linked install is an admin if its BAC account is in ADMIN_IDS, or if its Discord account is in
   `BB_ADMINS` (server/src/betterbac.js, 838770130129256489) and the BAC account it's linked to has that same Discord. The tab's
@@ -513,3 +513,18 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - **BAC News:** who had the most messages each of the last 3 days (25+ messages). Not time: lots of people tie at 24 hours.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
+
+### BetterBAC 0.4.0 (January 2027)
+- **Pages with a menu:** the tab (and the tracker's stats) is split into Overview, Leaderboards, Achievements, History, Profile,
+  and in Discord also Suggestions, Settings and Admin. The menu is on the left when there's room and a bar on top when there
+  isn't (under 760px wide). The page you were on is remembered (not Settings). The popup from a timer always opens on Overview.
+- **Settings are in the tab** (Settings in its menu), grouped: Timers, When the call rings you (with the ringtones), Milestones,
+  Around Discord, You (leaderboards, BAC account), Updates, Help (Copy timer info, what BetterBAC sees). BetterDiscord's plugin
+  settings are just a button that closes Discord's settings (Escape) and opens that page (the popup if something's still in the way).
+- **Profile page:** yours by default, or pick anyone. Clicking a number goes to that leaderboard.
+- **Records** (History page): most active day, week and month (everyone's time added up, and the average number of people in the
+  call: everyone's time ÷ the time BetterBAC was watching, never rounded up). Each shows once there are two to compare, so the
+  day from January 2, the week from January 3, the month from February. Click one to see it in the calendar. Today and the
+  calendar's summaries say the average too.
+- **Achievements** say how many have each: call ones out of everyone who's been in the call, message ones out of everyone who's
+  sent a message in the GC (rounded down).
