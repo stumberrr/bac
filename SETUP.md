@@ -560,6 +560,12 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Longest speech moves live: a speech going on right now (or one that just ended) shows before the server has it.
 - Right after Discord starts, a starred person who's already in the call shows as "is in the BAC call", not "joined".
 
+### BetterBAC 0.5.9
+- **Temp mute** (Settings → Temp mute, on): right-click anyone → Temp mute → 10 minutes, 1 hour, Rest of the day (your
+  midnight) or Custom (minutes, hours or days, up to 30 days). It's Discord's own "Mute" (just for you: `toggleLocalMute`),
+  and BetterBAC unmutes them when the time's up, even after a restart (`tempMutes` in its saved data). While it's on, the
+  menu says Temp muted, with "Unmute now" and the time left.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

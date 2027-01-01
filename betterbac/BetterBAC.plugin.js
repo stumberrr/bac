@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.8
+ * @version 0.5.9
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -64,6 +64,7 @@ const FEATURES = [
   ["joinAlerts", "Join alerts", "When someone you starred joins the BAC call, or unmutes or undeafens after a minute or more, while you're not in it. Star people from their profile in the tab."],
   ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
+  ["tempMute", "Temp mute", "Right-click someone: mute them just for you for 10 minutes, an hour, the rest of the day, or as long as you pick. They're unmuted by themselves when it's up."],
   ["passAlerts", "Leaderboard passes", "A card when someone passes you on an all-time leaderboard, or you pass someone."],
   ["top3Alerts", "Top 3 changes", "A card when the top 3 of an all-time leaderboard changes."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
@@ -115,6 +116,7 @@ const Discord = {
     this.VoiceActions = find(F.byKeys("selectVoiceChannel"), { searchExports: true }) || find(F.byKeys("selectVoiceChannel"));
     this.transitionTo = find(F.byStrings("transitionTo - Transitioning to"), { searchExports: true });
     this.Jump = find(F.byKeys("jumpToMessage"), { searchExports: true }) || find(F.byKeys("jumpToMessage"));
+    this.Audio = find(F.byKeys("toggleLocalMute"), { searchExports: true }) || find(F.byKeys("toggleLocalMute")); this.Media = store("MediaEngineStore");   // (temp mute: Discord's own "Mute" for one person, just for you)
   },
   jumpTo(msg) {   // a message in the GC, the way a message link goes there (only when you click the button)
     if (!msg) return false;
@@ -295,7 +297,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.8", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.9", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -344,7 +346,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); Passes.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); Passes.tick(now); TempMute.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -611,6 +613,44 @@ const Passes = {
     for (const c of all.slice(0, 3)) Notes.show({ pic: picOf(c.u), title: c.title, text: c.text, buttons: [["See it", () => this.open(c.k, c.u)]], key: "pass:" + c.k + c.u, ms: 15000 });
     if (all.length > 3) Notes.show({ title: `And ${all.length - 3} more leaderboard changes`, text: "They're on the Leaderboards page.", buttons: [["See it", () => Tab.openSide("boards")]], key: "pass+", ms: 15000 });
   },
+};
+
+// Temp mute: Discord's own right-click "Mute" (just for you), with a timer that unmutes them again, even after a restart.
+const TempMute = {
+  l: null,
+  list() { if (!this.l) this.l = P.load("tempMutes", {}) || {}; return this.l; },
+  muted(uid) { try { return !!(Discord.Media && Discord.Media.isLocalMute(uid, "default")); } catch (e) { return false; } },
+  set(uid, on) { try { if (this.muted(uid) !== on && Discord.Audio) Discord.Audio.toggleLocalMute(uid, "default"); } catch (e) { P.log("temp mute", e); } },
+  mute(uid, ms) {
+    const until = Date.now() + ms; this.list()[uid] = until; P.save("tempMutes", this.l); this.set(uid, true);
+    const d = new Date(until), same = d.toDateString() === new Date().toDateString();
+    P.toast(`${nameOf(uid)} is muted for you until ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${same ? "" : " " + d.toLocaleDateString(undefined, { weekday: "short" })}.`, "info");
+  },
+  unmute(uid, said) { delete this.list()[uid]; P.save("tempMutes", this.l); this.set(uid, false); if (said) P.toast(`${nameOf(uid)} isn't muted for you anymore.`, "info"); },
+  tick(now) { for (const [u, t] of Object.entries(this.list())) if (now >= t) this.unmute(u, true); },
+  left(uid) { const t = this.list()[uid]; return t ? Math.max(0, t - Date.now()) : 0; },
+  custom(uid) {   // how long: a number and minutes or hours
+    const o = document.createElement("div"); o.className = "bbac-tm";
+    o.innerHTML = `<div class="bbac-tm-box"><b>Mute ${esc(nameOf(uid))} for you</b><div class="bbac-tm-row"><input type="number" min="1" max="999" value="30"><select><option value="60000">minutes</option><option value="3600000">hours</option><option value="86400000">days</option></select></div><div class="bbac-tm-row"><button class="bbac-tm-no">Cancel</button><button class="bbac-tm-go">Mute</button></div></div>`;
+    const close = () => o.remove(), [inp, sel] = [o.querySelector("input"), o.querySelector("select")];
+    o.onclick = e => { if (e.target === o) close(); };
+    o.querySelector(".bbac-tm-no").onclick = close;
+    o.querySelector(".bbac-tm-go").onclick = () => { const n = +inp.value; if (!(n > 0)) return inp.focus(); this.mute(uid, Math.min(n * +sel.value, 30 * 864e5)); close(); };
+    inp.onkeydown = e => { if (e.key === "Enter") o.querySelector(".bbac-tm-go").click(); if (e.key === "Escape") close(); };
+    document.body.appendChild(o); inp.focus(); inp.select();
+  },
+  start() {
+    const CM = BdApi.ContextMenu; if (!CM || !CM.patch) return;
+    this.un = CM.patch("user-context", (tree, props) => {
+      const u = props && props.user && props.user.id; if (!settings.tempMute || !u || u === Discord.me() || !Discord.Audio) return;
+      const kids = tree && tree.props && tree.props.children; if (!Array.isArray(kids)) return;
+      const left = this.left(u), eod = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d - Date.now(); };
+      const items = left ? [{ label: `Unmute now (${hms(left)} left)`, action: () => this.unmute(u, true) }] : [];
+      items.push({ label: "10 minutes", action: () => this.mute(u, 10 * MIN) }, { label: "1 hour", action: () => this.mute(u, HOUR) }, { label: "Rest of the day", action: () => this.mute(u, eod()) }, { label: "Custom\u2026", action: () => this.custom(u) });
+      kids.push(CM.buildItem({ type: "separator" }), CM.buildItem({ type: "submenu", label: left ? "Temp muted" : "Temp mute", items }));
+    });
+  },
+  stop() { if (this.un) { this.un(); this.un = null; } for (const el of document.querySelectorAll(".bbac-tm")) el.remove(); },
 };
 
 const SugAlerts = {
@@ -2399,6 +2439,7 @@ const SettingsPage = {
     const sc = h("div", "bbs-ringc"); sc.appendChild(h("span", "bbs-muted", "Volume")); sc.appendChild(sv); sc.appendChild(hear);
     row(snd, "Hear it", "Mortimer's hourly line, at this volume.", sc);
     toggles(card("Around Discord"), ["tab", "gcButton", "gcShortcut", "nameBadges", "profileBadge"]);
+    const tm = card("Temp mute"); toggles(tm, ["tempMute"]);
     const al = card("Alerts and reminders"); toggles(al, ["joinAlerts"]);
     const starBox = h("div", "bbs-stars"); al.appendChild(starBox);
     const fillStars = () => {   // the people you starred (names from Discord, or the leaderboards)
@@ -2505,7 +2546,7 @@ const CSS = `
 .bbac-pop.bbac-ach::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 45%,transparent 60%);transform:translateX(-120%);animation:bbacShine 1.6s .4s ease-out;pointer-events:none}
 .bbac-ach.f-h{--fc:59,165,92}.bbac-ach.f-l{--fc:26,188,156}.bbac-ach.f-s{--fc:240,136,62}.bbac-ach.f-m{--fc:88,101,242}.bbac-ach.f-c{--fc:235,69,158}.bbac-ach.f-b{--fc:35,165,90}
 .bbac-notes{position:fixed;top:44px;right:16px;z-index:10001;display:flex;flex-direction:column;gap:10px;width:min(340px,calc(100vw - 32px));pointer-events:none}
-.bbac-note{pointer-events:auto;display:flex;gap:12px;align-items:flex-start;padding:12px 10px 12px 14px;border-radius:12px;background:var(--background-floating,#111214);color:var(--text-normal,#dbdee1);box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.06);font-size:14px;line-height:1.35;animation:bbacNoteIn .25s ease-out}
+.bbac-tm{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.bbac-tm-box{background:var(--background-base-low,#2b2d31);color:var(--text-normal,#dbdee1);border-radius:10px;padding:18px;min-width:280px;display:flex;flex-direction:column;gap:12px;font-size:15px}.bbac-tm-row{display:flex;gap:8px;justify-content:flex-end}.bbac-tm-row input,.bbac-tm-row select{flex:1;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:8px;font-size:15px}.bbac-tm-row button{border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;background:#4e5058;color:#fff}.bbac-tm-go{background:#5865f2!important}.bbac-note{pointer-events:auto;display:flex;gap:12px;align-items:flex-start;padding:12px 10px 12px 14px;border-radius:12px;background:var(--background-floating,#111214);color:var(--text-normal,#dbdee1);box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.06);font-size:14px;line-height:1.35;animation:bbacNoteIn .25s ease-out}
 .bbac-note.bye{opacity:0;transform:translateX(12px);transition:.25s}@keyframes bbacNoteIn{from{opacity:0;transform:translateX(16px)}}
 .bbac-note-pic{width:36px;height:36px;border-radius:50%;flex:none;object-fit:cover}.bbac-note-b{flex:1;min-width:0}.bbac-note-b>b{display:block;color:var(--header-primary,#f2f3f5);font-size:15px}
 .bbac-note-t{color:var(--text-muted,#949ba4);font-size:13px;margin-top:2px}.bbac-note-l{margin:8px 0 0;padding-left:18px;font-size:13px}.bbac-note-l li{margin:3px 0}
@@ -2693,14 +2734,14 @@ module.exports = class BetterBAC {
       if (settings.tab && !document.querySelector(".bbac-nav")) for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('a[href="/quest-home"]') || n.querySelector('a[href="/quest-home"]'))) { try { Tab.place(); } catch (e) { P.log(e); } break; }   // (the DM list just showed up: no waiting)
       if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
-    App.place(); App.tick(); Keys.start();
+    App.place(); App.tick(); Keys.start(); TempMute.start();
     Reporter.soonish(4000);
     Updater.start();
     P.log("started", App.version);
   }
   stop() {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
-    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop(); Keys.stop(); Notes.stop();
+    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop(); Keys.stop(); Notes.stop(); TempMute.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
     for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo,.bbac-jump")) el.remove();
