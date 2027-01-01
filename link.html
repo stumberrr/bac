@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Link BetterBAC · BAC</title>
+<meta name="theme-color" content="#14151d">
+<meta name="robots" content="noindex">
+<link rel="icon" href="img/icons/favicon.ico" sizes="any">
+<style>
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/Nunito-800.woff2) format("woff2")}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:radial-gradient(circle at 50% -10%,#2a2f5a,#14151d 55%);color:#f2f3f7;font-family:Nunito,system-ui,sans-serif;font-weight:600;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#1f212d;border-radius:20px;padding:22px;width:min(440px,100%);box-shadow:0 10px 30px #0007;text-align:center}
+h1{margin:0 0 6px;font-size:22px}p{color:#9aa0ba;font-size:14px;line-height:1.5;margin:8px 0}
+b{color:#f2f3f7}.btn{display:inline-block;font:inherit;font-weight:800;border:0;border-radius:12px;padding:11px 18px;margin-top:10px;cursor:pointer;background:#D9FFFF;color:#1a1a2e;text-decoration:none}
+.btn.sec{background:#2a2d3d;color:#f2f3f7}.err{color:#ff8a9a}.ok{color:#3ddc97}
+</style></head>
+<body><main class="card" id="c"><h1>Link BetterBAC</h1><p>Loading…</p></main>
+<script>
+(function () {
+  const API = "https://bac-api.stumberrr.workers.dev", code = location.hash.slice(1).replace(/[^A-Za-z0-9]/g, "").toUpperCase(), c = document.getElementById("c");
+  const token = () => { try { return localStorage.getItem("bac-token"); } catch (e) { return null; } };
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x]));
+  const show = html => { c.innerHTML = "<h1>Link BetterBAC</h1>" + html; };
+  const get = async (p, auth) => { const r = await fetch(API + p, { headers: auth ? { Authorization: "Bearer " + token() } : {} }); let j = {}; try { j = await r.json(); } catch (e) {} return { ok: r.ok, j }; };
+  (async () => {
+    if (!code) return show(`<p>Open this page from BetterBAC in Discord (Settings → Link BAC account).</p>`);
+    const info = await get("/bb/link/info?code=" + code).catch(() => ({ ok: false, j: {} }));
+    if (!info.ok) return show(`<p class="err">${esc(info.j.error || "Couldn't reach the BAC server.")}</p>`);
+    if (!token()) return show(`<p>This links BetterBAC on Discord account <b>${esc(info.j.name || info.j.user || info.j.uid)}</b> to your BAC account.</p><p>Log in on the BAC site first, then click <b>Link BAC account</b> in BetterBAC again.</p><a class="btn" href="index.html">Go to the BAC site</a>`);
+    const me = await get("/me", true).catch(() => ({ ok: false, j: {} }));
+    if (!me.ok) return show(`<p>Your BAC login ran out. Log in again, then click <b>Link BAC account</b> in BetterBAC again.</p><a class="btn" href="index.html">Go to the BAC site</a>`);
+    const u = me.j.user || {};
+    show(`<p>Link BetterBAC on Discord account <b>${esc(info.j.name || info.j.user || info.j.uid)}</b> to your BAC account <b>${esc(u.name)}</b>?</p><p>Linking is optional. It makes that install's reports count as yours, and it's how admins get their tools in Discord.</p><button class="btn" id="go">Link</button> <a class="btn sec" href="index.html">Cancel</a>`);
+    document.getElementById("go").onclick = async () => {
+      const r = await fetch(API + "/bb/link/confirm", { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      let j = {}; try { j = await r.json(); } catch (e) {}
+      show(r.ok ? `<p class="ok">Linked. You can close this page and go back to Discord.</p>` : `<p class="err">${esc(j.error || "Couldn't link.")}</p>`);
+    };
+  })();
+})();
+</script>
+</body></html>

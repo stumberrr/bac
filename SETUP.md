@@ -439,3 +439,16 @@ are built at most once a minute and saved in `bb_state` (the Cache API doesn't w
 
 Can't be tested outside real Discord: whether Discord lists who's in a group chat call when you're not in it. BetterBAC's settings
 have a diagnostics box ("People BetterBAC sees in it") to check that.
+
+### BetterBAC 0.2 (January 2027): the full Back And Committed tab, linking, admin tools in Discord
+- The tab is `StatsUI` in the plugin (section 8): the clock, in the call now, today, leaderboards (hours:minutes:seconds that keep
+  counting for whoever's in the call), the year (a square per day; click one for who was in), hall of fame, milestones, activity,
+  profiles (badges, predictions, every day, longest sessions, Copy card, Compare) and links. Badges are the `BADGES` list at the
+  top of section 8. StatsUI only talks to the server through `env.api`, so the website can show the same page.
+- New routes: `GET /bb/day?day=YYYY-MM-DD` (one day for everyone), `/bb/link/start|info|confirm|remove` (linking).
+- Linking: BetterBAC settings → Link BAC account opens `link.html#CODE` on the site; confirming there (logged in) links that install.
+  A BAC account that has a Discord linked can only link installs of that same Discord account.
+- Admin tools in Discord: a linked install is an admin if its BAC account is in ADMIN_IDS, or if its Discord account is in
+  `BB_ADMINS` (server/src/betterbac.js, 838770130129256489) and the BAC account it's linked to has that same Discord. The tab's
+  Admin part has: who has it (block/unblock), old message counts + lock, merge/undo, milestones (add/edit/remove), the call's end,
+  leaving someone out, everyone's user IDs, and Hide on activity items. The hub's 🛠 Activity → 🔌 BetterBAC still works too.

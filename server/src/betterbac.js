@@ -19,6 +19,7 @@ const STATS_EVERY = 60e3;      // rebuild the leaderboards at most once a minute
 const MSG_WINDOW = 6 * 36e5;   // only count messages sent in the last 6 hours (no making up old ones)
 const HOURS_FEED = [10, 50, 100, 250, 500, 1000, 2000, 3000, 5000, 7500, 10000];   // "passed 100 hours" moments
 const STREAK_FEED = [7, 30, 50, 100, 200, 365, 500, 730, 1000];                     // "a 30-day streak" moments
+const BB_ADMINS = ["838770130129256489"];   // Discord accounts whose linked BetterBAC installs get the admin tools (ADMIN_IDS accounts do too)
 const SNOW = /^\d{17,20}$/;
 const snowAt = id => Number((BigInt(id) >> 22n) + 1420070400000n);   // the moment a Discord id was made
 
@@ -52,6 +53,8 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL, account TEXT, created INTEGER NOT NULL, last INTEGER NOT NULL, ver TEXT, blocked INTEGER NOT NULL DEFAULT 0, saw TEXT)",
   "CREATE TABLE IF NOT EXISTS bb_state (k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS bb_addme (uid TEXT PRIMARY KEY, name TEXT, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', by TEXT)",
+  // linking an install to a BAC account: a short code the plugin opens on the BAC site (link.html)
+  "CREATE TABLE IF NOT EXISTS bb_links (code TEXT PRIMARY KEY, hash TEXT NOT NULL, exp INTEGER NOT NULL)",
 ];
 
 /* ---------- New York time (its offsets are whole hours, so New York hours line up with UTC hours) ---------- */
@@ -359,7 +362,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours"]), today = et(now).day, weekFrom = addDays(today, -6);
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc"]), today = et(now).day, weekFrom = addDays(today, -6);
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
   const base = new Map((await env.DB.prepare("SELECT uid, adj FROM bb_msgbase").all()).results.map(r => [r.uid, r.adj]));
@@ -397,14 +400,17 @@ async function buildStats(env, now) {
   for (const m of ms) if (m.at <= now && m.at >= now - 30 * 864e5) feed.push({ id: "m" + m.id, at: m.at, kind: "ms", uid: null, data: JSON.stringify({ e: m.e, name: m.name }) });   // milestones show up in the feed too
   feed.sort((a, b) => b.at - a.at);
   const keys = await env.DB.prepare("SELECT MAX(last) t, SUM(CASE WHEN last > ? THEN 1 ELSE 0 END) n FROM bb_keys WHERE blocked = 0").bind(now - 3 * 60e3).first();
-  const people = {};
+  const people = {}, daysIn = new Map(), firstOf = new Map(), plug = new Set();
+  for (const p of all) { const r = root(p.uid); if (outSet.has(r)) continue; daysIn.set(r, (daysIn.get(r) || 0) + (p.days || 0)); const f = p.first_call || p.first; if (f && (!firstOf.get(r) || f < firstOf.get(r))) firstOf.set(r, f); if (p.plugin && p.plugin > now - 30 * 864e5) plug.add(r); }
   for (const p of all) {
     if (p.merged || outSet.has(root(p.uid))) continue;
-    people[p.uid] = { n: p.gname || p.name || null, u: p.name || null, a: avatarUrl(p.uid, p.avatar), p: p.plugin && p.plugin > now - 30 * 864e5 ? 1 : 0, m: p.member ? 1 : 0, f: p.first_call || p.first || null, d: p.days };
+    const r = p.uid;   // totals for badges: t time, nt night, ms messages, bs longest session, st best streak, cs streak now, d days in the call
+    people[r] = { n: p.gname || p.name || null, u: p.name || null, a: avatarUrl(p.uid, p.avatar), p: plug.has(r) ? 1 : 0, m: p.member ? 1 : 0, f: firstOf.get(r) || null, d: daysIn.get(r) || 0,
+      t: time.get(r) || 0, nt: night.get(r) || 0, ms: msgs.get(r) || 0, bs: (longest.get(r) || [0])[0], st: best.get(r) || 0, cs: streak.get(r) || 0 };
   }
   let hours = []; try { hours = JSON.parse(S.hours || "[]"); } catch { hours = []; }
   return {
-    at: now, today,
+    at: now, day: today, proc: +(S.proc || 0) || null,   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
     call: cur && { msg: cur.msg, start: cur.start, end: cur.end, endSrc: cur.end_src, peak: cur.peak, peakAt: cur.peak_at, peakList: JSON.parse(cur.peak_list || "[]").map(root).filter(u => !outSet.has(u)) },
     calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
     last: keys && keys.t || null, watching: keys && keys.n || 0,
@@ -462,11 +468,62 @@ async function person(req, env, H, url) {
   });
 }
 
+/* ---------- GET /bb/day?day=YYYY-MM-DD: one day for everyone (who was in, for how long, messages, the busiest hour, the most at once) ---------- */
+async function dayInfo(req, env, H, url) {
+  const day = String(url.searchParams.get("day") || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return H.fail(req, env, 400, "Bad day.");
+  const all = (await env.DB.prepare("SELECT uid, merged, out FROM bb_people").all()).results, root = roots(all), outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
+  const rows = (await env.DB.prepare("SELECT uid, ms, night, msgs FROM bb_day WHERE day = ?").bind(day).all()).results;
+  const per = new Map(); for (const r of rows) { const u = root(r.uid); if (outSet.has(u)) continue; const o = per.get(u) || [u, 0, 0]; o[1] += r.ms; o[2] += r.msgs; per.set(u, o); }
+  const g = await env.DB.prepare("SELECT peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday WHERE day = ?").bind(day).first();
+  const hours = (await env.DB.prepare("SELECT h, ms FROM bb_hour WHERE day = ? ORDER BY h").bind(day).all()).results.map(h => [h.h, h.ms]);
+  return H.json(req, env, { day, people: [...per.values()].sort((a, b) => b[1] - a[1]), peak: g ? { n: g.peak, at: g.peak_at, list: JSON.parse(g.peak_list || "[]").map(root).filter(u => !outSet.has(u)) } : null, pms: g ? g.pms : 0, msgs: g ? g.msgs : 0, covered: g ? g.covered : 0, hours });
+}
+
 /* ---------- things a plugin install can do for its own Discord account ---------- */
 async function keyOf(env, key) {
   if (!/^[0-9a-f]{64}$/.test(String(key || ""))) return null;
   const k = await env.DB.prepare("SELECT * FROM bb_keys WHERE hash = ?").bind(await sha(String(key))).first();
   return k && !k.blocked ? k : null;
+}
+async function keyIsAdmin(env, H, k) {   // a linked install of an admin (ADMIN_IDS), or of a BB_ADMINS Discord account whose BAC account is that same Discord
+  if (!k || !k.account) return false;
+  if (H.isAdmin(k.account)) return true;
+  if (!BB_ADMINS.includes(k.uid)) return false;
+  const u = await env.DB.prepare("SELECT discord_id FROM users WHERE id = ?").bind(k.account).first();
+  return !!(u && u.discord_id === k.uid);
+}
+const CODE_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+async function link(req, env, H, url, m) {
+  let b = {}; if (m === "POST") { try { b = await req.json(); } catch { b = {}; } }
+  const now = Date.now(), path = url.pathname;
+  if (path === "/bb/link/start" && m === "POST") {   // the plugin asks for a code, then opens link.html#CODE on the BAC site
+    const k = await keyOf(env, b.key); if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
+    const code = [...crypto.getRandomValues(new Uint8Array(10))].map(x => CODE_ABC[x % CODE_ABC.length]).join("");
+    await env.DB.batch([env.DB.prepare("DELETE FROM bb_links WHERE exp < ? OR hash = ?").bind(now, k.hash), env.DB.prepare("INSERT INTO bb_links (code, hash, exp) VALUES (?, ?, ?)").bind(code, k.hash, now + 15 * 60e3)]);
+    return H.json(req, env, { code });
+  }
+  if (path === "/bb/link/info" && m === "GET") {   // for link.html: which Discord account this code is for
+    const row = await env.DB.prepare("SELECT hash FROM bb_links WHERE code = ? AND exp > ?").bind(String(url.searchParams.get("code") || "").toUpperCase(), now).first();
+    if (!row) return H.fail(req, env, 404, "That link ran out. Click Link BAC account in BetterBAC again.");
+    const k = await env.DB.prepare("SELECT uid FROM bb_keys WHERE hash = ?").bind(row.hash).first(), p = k && await env.DB.prepare("SELECT name, gname FROM bb_people WHERE uid = ?").bind(k.uid).first();
+    return H.json(req, env, { uid: k && k.uid, name: p && (p.gname || p.name), user: p && p.name });
+  }
+  if (path === "/bb/link/confirm" && m === "POST") {   // the BAC site, logged in, says yes
+    const user = await H.authUser(req, env).catch(() => null); if (!user) return H.fail(req, env, 401, "Log in to BAC first.");
+    const row = await env.DB.prepare("SELECT hash FROM bb_links WHERE code = ? AND exp > ?").bind(String(b.code || "").toUpperCase(), now).first();
+    if (!row) return H.fail(req, env, 404, "That link ran out. Click Link BAC account in BetterBAC again.");
+    const k = await env.DB.prepare("SELECT uid FROM bb_keys WHERE hash = ?").bind(row.hash).first();
+    if (user.discord_id && k && user.discord_id !== k.uid) return H.fail(req, env, 400, "This BAC account is linked to a different Discord account than the one BetterBAC is on.");
+    await env.DB.batch([env.DB.prepare("UPDATE bb_keys SET account = ? WHERE hash = ?").bind(user.id, row.hash), env.DB.prepare("DELETE FROM bb_links WHERE code = ?").bind(String(b.code).toUpperCase())]);
+    return H.json(req, env, { ok: true, uid: k && k.uid });
+  }
+  if (path === "/bb/link/remove" && m === "POST") {
+    const k = await keyOf(env, b.key); if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
+    await env.DB.prepare("UPDATE bb_keys SET account = NULL WHERE hash = ?").bind(k.hash).run();
+    return H.json(req, env, { ok: true });
+  }
+  return null;
 }
 async function mine(req, env, H, url, m) {
   let b = {}; if (m === "POST") { try { b = await req.json(); } catch { b = {}; } }
@@ -497,16 +554,16 @@ async function mine(req, env, H, url, m) {
   }
   if (path === "/bb/me" && m === "GET") {
     const p = await env.DB.prepare("SELECT out, member FROM bb_people WHERE uid = ?").bind(k.uid).first();
-    return H.json(req, env, { uid: k.uid, out: !!(p && p.out), member: !!(p && p.member), linked: !!k.account, admin: !!(k.account && H.isAdmin(k.account)) });
+    return H.json(req, env, { uid: k.uid, out: !!(p && p.out), member: !!(p && p.member), linked: !!k.account, admin: await keyIsAdmin(env, H, k) });
   }
   return null;
 }
 
 /* ---------- admin tools (a BAC login from an ADMIN_IDS account) ---------- */
-async function admin(req, env, H, url, m) {
-  const user = await H.authUser(req, env).catch(() => null);
-  if (!user || !H.isAdmin(user.id)) return H.fail(req, env, 403, "Admins only.");
+async function admin(req, env, H, url, m) {   // from the BAC site (a login) or from BetterBAC in Discord (an admin's linked install: key)
   let b = {}; try { b = await req.json(); } catch { b = {}; }
+  const user = await H.authUser(req, env).catch(() => null);
+  if (!(user && H.isAdmin(user.id)) && !(b.key && await keyIsAdmin(env, H, await keyOf(env, b.key)))) return H.fail(req, env, 403, "Admins only.");
   const path = url.pathname, now = Date.now(), done = async (o = {}) => { await env.DB.prepare("DELETE FROM bb_state WHERE k = 'stats'").run(); return H.json(req, env, { ok: true, ...o }); };
   if (path === "/bb/admin/merge" && m === "POST") {   // count an old account as a new one (or undo with to: null)
     const from = String(b.from || ""), to = b.to == null ? null : String(b.to);
@@ -585,7 +642,9 @@ export async function bbRoute(req, env, ctx, url, path, m, H) {
   if (path === "/bb/status" && m === "GET") return status(req, env, H, url);
   if (path === "/bb/stats" && m === "GET") return stats(req, env, H);
   if (path === "/bb/person" && m === "GET") return person(req, env, H, url);
+  if (path === "/bb/day" && m === "GET") return dayInfo(req, env, H, url);
   if (path.startsWith("/bb/admin/")) return admin(req, env, H, url, m);
+  if (path.startsWith("/bb/link/")) { const r = await link(req, env, H, url, m); if (r) return r; }
   const r = await mine(req, env, H, url, m); if (r) return r;
   return H.fail(req, env, 404, "Not found.");
 }
