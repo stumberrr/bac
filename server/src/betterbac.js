@@ -714,6 +714,7 @@ async function sugStamp(env, H, k, me) {   // has anything changed with your sug
       const pl = await env.DB.prepare("SELECT id, uid FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); if (pl) out.poll = [pl.id, pl.uid];
       const nw = await env.DB.prepare("SELECT COUNT(*) AS n FROM bb_polls p WHERE p.hidden = 0 AND p.ends > ? AND p.uid != ? AND NOT EXISTS (SELECT 1 FROM bb_votes v WHERE v.poll = p.id AND v.uid = ?) AND NOT EXISTS (SELECT 1 FROM bb_answers a WHERE a.poll = p.id AND a.uid = ?)").bind(Date.now(), me, me, me).first();
       out.polls = (nw && nw.n) || 0;   // (open polls you haven't answered: the little number on Polls)
+      const wr = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'wheel'").first(); if (wr) { const W = JSON.parse(wr.v || "{}"); if (W.spin) out.wheel = [W.spin.id, W.spin.by, W.spin.names[W.spin.target], W.spin.at + W.spin.dur]; }   // (the last spin)
     } catch { /* (no polls tables yet) */ }
     if (out.new !== undefined) { const hi = await healthInfo(env, Date.now()); out.alarm = [...hi.health.filter(x => x[2] >= 2).map(x => `${x[0]} isn't working on ${x[2]} installs (${x[1]})`), ...hi.errs.filter(x => x[2] >= 20).map(x => `${x[0]} ×${x[2]} today (${x[1]})`)]; }   // (admins: an alarm when Discord seems to have changed)   // the newest poll (BetterBAC shows a card for a new one)
     return out;
@@ -773,6 +774,31 @@ async function mine(req, env, H, url, m) {
   const k = await keyOf(env, m === "POST" ? b.key : url.searchParams.get("key"));
   if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
   const path = url.pathname;
+  if (path.startsWith("/bb/wheel")) {   // one wheel of names for the whole GC: anyone adds names or spins it, and everyone watching sees the same spin
+    const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first(), admin = await keyIsAdmin(env, H, k), now = Date.now();
+    if (!(p && p.member) && !admin) return H.fail(req, env, 403, "The wheel is for people in the BAC GC.");
+    const row = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'wheel'").first(); let W = {}; try { W = JSON.parse((row && row.v) || "{}") || {}; } catch { W = {}; }
+    W.names = Array.isArray(W.names) ? W.names : []; W.v = W.v || 0;
+    const save = async () => { W.v++; await setState(env, "wheel", JSON.stringify(W)).run(); return H.json(req, env, { ok: true, wheel: W, now }); };
+    if (path === "/bb/wheel" && m === "GET") return H.json(req, env, { wheel: W, now });
+    const spinning = W.spin && now < W.spin.at + W.spin.dur;
+    if (path === "/bb/wheel/names" && m === "POST") {
+      if (spinning) return H.fail(req, env, 409, "Wait for the wheel to stop.");
+      const nm = s => String(s || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (Array.isArray(b.set)) W.names = b.set.map(nm).filter(Boolean).slice(0, 60);
+      if (b.add != null) { const list = (Array.isArray(b.add) ? b.add : [b.add]).map(nm).filter(Boolean); for (const x of list) if (W.names.length < 60) W.names.push(x); }
+      if (b.remove != null) { const i = parseInt(b.remove, 10); if (i >= 0 && i < W.names.length) W.names.splice(i, 1); }
+      W.spin = null; W.by = k.uid; return save();
+    }
+    if (path === "/bb/wheel/spin" && m === "POST") {
+      if (spinning) return H.fail(req, env, 409, "It's already spinning.");
+      if (W.names.length < 2) return H.fail(req, env, 422, "Add at least 2 names first.");
+      const r = new Uint32Array(3); crypto.getRandomValues(r);
+      W.spin = { id: (W.spin && W.spin.id || 0) + 1, at: now + 1500, dur: 7000 + r[1] % 3000, target: r[0] % W.names.length, turns: 5 + r[2] % 4, by: k.uid, names: W.names.slice() };   // (starts in 1.5 seconds, so everyone watching starts it together)
+      return save();
+    }
+    return H.fail(req, env, 404, "Not found.");
+  }
   if (path.startsWith("/bb/polls")) {   // polls: people in the GC ask, everyone in the GC votes (one vote each, changeable while it's open)
     const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first(), admin = await keyIsAdmin(env, H, k), now = Date.now();
     if (!(p && p.member) && !admin) return H.fail(req, env, 403, "Polls are for people in the BAC GC.");

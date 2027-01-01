@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.7.4
+ * @version 0.7.5
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -68,8 +68,9 @@ const FEATURES = [
   ["passAlerts", "Leaderboard passes", "A card when you pass someone or someone passes you, on any leaderboard, at any spot."],
   ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down, and \u201chey look\u201d when two others in a top 10 switch places."],
   ["top3Alerts", "Top 10 changes", "A card when two people in the top 10 of any leaderboard switch places."],
-  ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d)."],
+  ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d or \u201cMortimer said no, I can't join the show\u201d)."],
   ["pollAlerts", "New polls", "A card when someone in the GC posts a poll."],
+  ["wheelAlerts", "Wheel spins", "A card with where the GC's wheel of names landed, when you weren't watching."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
@@ -307,7 +308,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.7.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.7.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -358,7 +359,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); Alarm.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); WheelAlerts.tick(now); Alarm.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -637,6 +638,8 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     return out;
   },
   label(key) { const [m, p] = key.split("|"); return this.M[m] + (p ? this.PER[p] : ""); },
+  per() { return settings.passPer || { me: { day: 1, week: 1, month: 1, all: 1 }, others: { day: 0, week: 0, month: 1, all: 1 } }; },   // (which periods make cards: yours all of them, others' this month and all time)
+  boardOn(m) { const b = settings.passBoards || {}; return b[m] !== 0; },
   cool(k, now, ms) { if (this.said[k] && now - this.said[k] < ms) return false; this.said[k] = now; return true; },   // (two people close together swapping back and forth: once in a while, not every time)
   open(key, u) { const [m, p] = key.split("|"); Tab.openSide("boards"); setTimeout(() => { const s = Tab.sideUi; if (s && s.goBoard) s.goBoard(m, p || "all", u.split("&")[0]); }, 700); },
   look(s, now) {
@@ -644,11 +647,13 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     if (!this.prev || this.day !== s.day) { this.prev = cur; this.day = s.day; return; }   // (the first look, or a new day: only remember)
     const prev = this.prev; this.prev = cur;
     const cards = [], mineOf = x => x === me || x.split("&").includes(me), nm = x => x.split("&").map(nameOf).join(" & "), pic = x => picOf(x.split("&").find(u => u !== me) || x), other = x => nameOf(x.split("&").find(u => u !== me));
+    const PP = this.per();
     for (const key of Object.keys(cur)) {
       const a = prev[key] || [], b = cur[key] || []; if (!a.length || !b.length) continue;
+      const [bm, bp] = key.split("|"), per = bp || "all"; if (!this.boardOn(bm)) continue;
       const ra = new Map(a.map((u, i) => [u, i])), rb = new Map(b.map((u, i) => [u, i])), r = u => (ra.has(u) ? ra.get(u) : 1e9), label = this.label(key);
       // you (or a pair with you in it), at any spot: up or down
-      if (settings.passAlerts) for (const m of b.filter(mineOf)) {
+      if (settings.passAlerts && PP.me[per]) for (const m of b.filter(mineOf)) {
         if (r(m) === rb.get(m)) continue;
         const at = rb.get(m), up = at < r(m), who = b.filter(u => !mineOf(u) && (up ? r(u) < r(m) && rb.get(u) > at : r(u) > r(m) && rb.get(u) < at));
         if (!who.length || !this.cool(`${key}|${m}|${who[0]}`, now, 15 * MIN)) continue;
@@ -656,7 +661,7 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
         cards.push({ u: who[0], p: pic(who[0]), key, good: up, title: up ? `${you} passed ${nm(who[0])}${more} on ${label}` : `${nm(who[0])}${more} passed ${youO} on ${label}`, text: `${m === me ? "You're" : "You two are"} #${at + 1} now.` });
       }
       // everyone: two in the top 10 switching places
-      if (settings.top3Alerts) for (const u of b.slice(0, 10)) {
+      if (settings.top3Alerts && PP.others[per]) for (const u of b.slice(0, 10)) {
         if (mineOf(u)) continue; const i = rb.get(u);
         const v = a.find(x => !mineOf(x) && x !== u && r(x) < 10 && r(x) < r(u) && rb.get(x) > i);   // (they were above u, now below)
         if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ u, p: pic(u), key, title: `${nm(u)} passed ${nm(v)} on ${label}`, text: `${nm(u)} ${u.includes("&") ? "are" : "is"} #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
@@ -760,6 +765,15 @@ const Alarm = {   // admins: a card when parts of BetterBAC stop working on 2 or
   },
 };
 
+const WheelAlerts = {   // someone spun the GC's wheel: a card with where it landed (from the report answer)
+  tick() {
+    const w = Reporter.sug && Reporter.sug.wheel; if (!w || !settings.wheelAlerts) return;
+    const seen = P.load("wheelSeen", null); if (seen === w[0] || Date.now() < w[3]) return; P.save("wheelSeen", w[0]);
+    if (seen == null || w[1] === Discord.me() || Date.now() - w[3] > 10 * MIN) return;
+    Notes.show({ pic: picOf(w[1]), title: `${nameOf(w[1])} spun the wheel`, text: `It landed on ${w[2]}.`, buttons: [["See the wheel", () => Tab.openSide("wheel")]], key: "wheel", ms: 15000 });
+  },
+};
+
 const PollAlerts = {   // a card when someone in the GC posts a poll (from the report answer: the newest poll)
   tick() {
     const p = Reporter.sug && Reporter.sug.poll; if (!p || !settings.pollAlerts) return;
@@ -786,7 +800,7 @@ const SugAlerts = {
     for (const sg of r.j.list || []) for (const x of sg.replies || []) { const k = `${sg.id}|${x.kind}|${x.at}`; keys.push(k); if (seen && !seen.includes(k)) fresh.push([sg, x]); }
     P.save("sugSeen", keys.slice(-300));
     for (const [sg, x] of fresh.slice(-3)) Notes.show({ title: x.kind === "custom" ? "A reply to your suggestion" : `Your suggestion ${WORD[x.kind] || "got a reply"}`, text: x.msg, lines: [`You wrote: \u201c${this.clip(sg.text, 90)}\u201d`], buttons: [["See it", () => Tab.openSide("suggest"), true]], key: "sug" + sg.id, ms: 30000 });
-    const last = fresh.length ? fresh[fresh.length - 1][1] : null, SND = { added: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], fixed: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], declined: ["poly/sfx/vo-sofunny.mp3"] };
+    const last = fresh.length ? fresh[fresh.length - 1][1] : null, SND = { added: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], fixed: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], declined: ["poly/sfx/vo-sofunny.mp3", "betterbac/sounds/mortimer-cant-join.mp3"] };
     if (last && settings.sugSounds !== false && SND[last.kind]) { const l = SND[last.kind]; Clips.play(l[Math.floor(Math.random() * l.length)]).catch(() => {}); }   // (50/50 when there are two)
   },
   async admin() {
@@ -1482,7 +1496,7 @@ const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
     root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
-    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["polls", "Polls"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
+    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["polls", "Polls"], ["wheel", "Wheel"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
     root.innerHTML = `
       <div class="bbs-shell">
       <nav class="bbs-menu" aria-label="Back And Committed"><div class="bbs-mh">The call</div>${PAGES.map(([k, l]) => `${k === "suggest" ? '<div class="bbs-mh" data-mh="bb">BetterBAC</div>' : ""}<button data-go="${k}">${l}</button>`).join("")}</nav>
@@ -1519,6 +1533,9 @@ const StatsUI = {
       <div class="bbs-pg" data-pg="profile"><section class="bbs-card"><div class="bbs-ppick"></div><div class="bbs-ppage"></div></section></div>
       <div class="bbs-pg" data-pg="polls"><section class="bbs-card"><h2>Polls</h2><div class="bbs-polls"><div class="bbs-muted">Loading…</div></div></section>
         <section class="bbs-card bbs-pollnew"><h2>Ask the GC something</h2><div class="bbs-tabs bbs-pkind"><button class="on" data-pkind="choice">Choices</button><button data-pkind="text">Written answers</button></div><input class="bbs-in" data-pq maxlength="140" placeholder="Your question"><div class="bbs-pollopts">${[1, 2, 3, 4, 5, 6].map(i => `<input class="bbs-in" data-po maxlength="60" placeholder="Choice ${i}${i > 2 ? " (if you want)" : ""}">`).join("")}</div><p class="bbs-muted bbs-ptextnote" hidden>Everyone writes their own answer. Answers show with names once you've answered, or when it ends.</p><div class="bbs-btns left"><span class="bbs-muted">Open for</span><input class="bbs-in bbs-pnum" data-pn type="number" min="1" max="999" value="1"><select class="bbs-sel" data-pu><option value="1">minutes</option><option value="60">hours</option><option value="1440" selected>days</option></select><button class="bbs-btn go" data-pnew>Post the poll</button><span class="bbs-muted bbs-pnote"></span></div></section></div>
+      <div class="bbs-pg" data-pg="wheel"><section class="bbs-card"><h2>Wheel of names</h2><p class="bbs-muted bbs-talknote">One wheel for the whole GC. Anyone can add names or spin it, and everyone with this page open sees the same spin.</p>
+        <div class="bbs-wheelbox"><div class="bbs-wheelw"><canvas class="bbs-wheel" width="520" height="520"></canvas><i class="bbs-wptr"></i></div><div class="bbs-wres"></div><button class="bbs-btn go bbs-wspin" data-wspin>Spin</button></div></section>
+        <section class="bbs-card"><h2>Names</h2><div class="bbs-btns left"><input class="bbs-in" data-wadd maxlength="40" placeholder="Add a name"><button class="bbs-btn" data-waddb>Add</button><button class="bbs-btn" data-wcall>Add everyone in the call</button><button class="bbs-btn" data-wclear>Clear</button></div><div class="bbs-wnames"></div></section></div>
       <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
       <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
@@ -1558,6 +1575,7 @@ const StatsUI = {
       if (p === "suggest") { ui.sugAt = Date.now(); drawSug(); }
       if (p === "buddies") drawBuddies();
       if (p === "polls") drawPolls();
+      if (p === "wheel") loadWheel();
       if (p === "tz") drawTz(!ui.tzAt || Date.now() - ui.tzAt > 30e3);
       if (p === "history") drawBusy();
       if (!keepScroll) { const sh = $(".bbs-shell"), sc = root.closest(".bbac-sidebody,.bbac-page"), top = sc ? sc.getBoundingClientRect().top : 0; if (sh && sh.getBoundingClientRect().top < top - 1) sh.scrollIntoView({ block: "start" }); }
@@ -1751,6 +1769,51 @@ const StatsUI = {
       st.played++; if (ok) { st.right++; st.streak = st.last === addDay(q.day, -1) || st.last === q.day ? st.streak + 1 : 1; } else st.streak = 0; st.last = q.day; P.save("triviaStats", st);
       if (ok && env.clip) env.clip("audio/stumberr-approved.mp3");   // (the trivia voice line from Keep the Call Alive)
       drawTrivia();
+    }
+    const WCOL = ["#5865f2", "#eb459e", "#f5c542", "#3ccf7e", "#f0506e", "#a97bf5", "#4fc3f7", "#ff8a3d", "#7fd8e8", "#c0ca33"];
+    async function loadWheel() {   // the shared wheel: names, and the spin everyone sees (the server's clock, so it starts together)
+      if (!env.key || !env.key()) { $(".bbs-wres").textContent = "The wheel is in BetterBAC, in Discord."; return; }
+      const t0 = Date.now(), r = await api("/bb/wheel?key=" + env.key()).catch(() => ({ ok: false })); if (!r.ok) { $(".bbs-wres").textContent = (r.j && r.j.error) || "Couldn't reach the wheel."; return; }
+      ui.wOff = r.j.now - (t0 + Date.now()) / 2; setWheel(r.j.wheel);
+    }
+    function setWheel(w) {
+      const was = ui.wheel; ui.wheel = w; ui.wAt = Date.now();
+      if (!was || was.v !== w.v) {
+        $(".bbs-wnames").innerHTML = w.names.length ? w.names.map((n, i) => `<span class="bbs-wn" style="--wc:${WCOL[i % WCOL.length]}">${esc(n)}<a data-wrm="${i}" title="Remove">\u2715</a></span>`).join("") : '<div class="bbs-muted">No names yet.</div>';
+        if (w.spin && (!was || !was.spin || was.spin.id !== w.spin.id) && env.clip && Date.now() + (ui.wOff || 0) < w.spin.at + w.spin.dur) { ui.wSaid = null; env.clip("poly/sfx/vo-readysetgo.mp3"); }
+      }
+      if (!ui.wRaf) { const f = () => { ui.wRaf = ui.page === "wheel" ? requestAnimationFrame(f) : 0; drawWheel(); }; ui.wRaf = requestAnimationFrame(f); }
+    }
+    function drawWheel() {
+      const w = ui.wheel, cv = $(".bbs-wheel"); if (!w || !cv) return;
+      const now = Date.now() + (ui.wOff || 0), sp = w.spin, names = sp && now < sp.at + sp.dur + 4000 ? sp.names : w.names, n = names.length, g = cv.getContext("2d"), R = 250, C = 260;
+      let ang = 0, done = false;
+      if (sp && sp.names === names) { const seg = 360 / n, final = sp.turns * 360 + (360 - (sp.target + 0.5) * seg), p = Math.max(0, Math.min(1, (now - sp.at) / sp.dur)); ang = final * (1 - Math.pow(1 - p, 4)); done = p >= 1; }
+      else if (ui.wRest != null) ang = ui.wRest;
+      g.clearRect(0, 0, 520, 520);
+      if (!n) { g.fillStyle = "rgba(255,255,255,.06)"; g.beginPath(); g.arc(C, C, R, 0, Math.PI * 2); g.fill(); }
+      for (let i = 0; i < n; i++) {
+        const a0 = (ang + i * 360 / n - 90) * Math.PI / 180, a1 = (ang + (i + 1) * 360 / n - 90) * Math.PI / 180;
+        g.beginPath(); g.moveTo(C, C); g.arc(C, C, R, a0, a1); g.closePath(); g.fillStyle = WCOL[i % WCOL.length]; g.fill();
+        g.save(); g.translate(C, C); g.rotate((a0 + a1) / 2); g.fillStyle = "#fff"; g.font = `700 ${n > 24 ? 13 : n > 12 ? 16 : 20}px "gg sans","Segoe UI",sans-serif`; g.textAlign = "right"; g.textBaseline = "middle";
+        g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 4; const s = names[i].length > 18 ? names[i].slice(0, 17) + "\u2026" : names[i]; g.fillText(s, R - 14, 0); g.restore();
+      }
+      g.beginPath(); g.arc(C, C, 26, 0, Math.PI * 2); g.fillStyle = "#1e1f22"; g.fill();
+      const res = $(".bbs-wres"), spinning = sp && now >= sp.at - 1500 && now < sp.at + sp.dur;
+      $(".bbs-wspin").disabled = !!spinning || w.names.length < 2;
+      if (sp && sp.names === names) {
+        if (now < sp.at) res.textContent = `${who(sp.by).name} is spinning the wheel\u2026`;
+        else if (!done) res.textContent = "Spinning\u2026";
+        else { ui.wRest = ang % 360; res.innerHTML = `It landed on <b>${esc(sp.names[sp.target])}</b> <span class="bbs-muted">(spun by ${esc(who(sp.by).name)})</span>`; if (ui.wSaid !== sp.id) { ui.wSaid = sp.id; if (now - (sp.at + sp.dur) < 3000 && env.clip) env.clip("poly/sfx/vo-hooray.mp3"); } }
+      } else if (!spinning) res.textContent = w.names.length < 2 ? "Add at least 2 names." : "";
+    }
+    async function wheelAct(t) {
+      const post = (p, b) => api(p, Object.assign({ key: env.key() }, b)), done = r => { if (!r.ok) { if (env.toast) env.toast((r.j && r.j.error) || "Didn't work.", "error"); return; } if (r.j.wheel) { ui.wOff = r.j.now - Date.now(); setWheel(r.j.wheel); } };
+      if (t.closest("[data-wspin]")) return done(await post("/bb/wheel/spin", {}));
+      const rm = t.closest("[data-wrm]"); if (rm) return done(await post("/bb/wheel/names", { remove: +rm.dataset.wrm }));
+      if (t.closest("[data-waddb]")) { const i = $("[data-wadd]"), v = i.value.trim(); if (!v) return i.focus(); i.value = ""; return done(await post("/bb/wheel/names", { add: v })); }
+      if (t.closest("[data-wcall]")) { const have = new Set((ui.wheel && ui.wheel.names) || []), add = [...liveSet()].map(u => who(u).name).filter(x => x && !have.has(x)); if (!add.length) return env.toast && env.toast("Everyone in the call is on the wheel already.", "info"); return done(await post("/bb/wheel/names", { add })); }
+      if (t.closest("[data-wclear]")) { if (!confirm("Take every name off the wheel?")) return; return done(await post("/bb/wheel/names", { set: [] })); }
     }
     async function drawPolls() {
       const box = $(".bbs-polls"); if (!box) return;
@@ -2421,10 +2484,11 @@ const StatsUI = {
       const bp = t.closest("[data-bpick]"); if (bp) return;
       const tv = t.closest("[data-triv]"); if (tv && !tv.disabled) return answerTrivia(+tv.dataset.triv);
       if (t.closest("[data-pv],[data-prm],[data-pnew],[data-pkind],[data-pas]")) return pollAct(t);
+      if (t.closest("[data-wspin],[data-wrm],[data-waddb],[data-wcall],[data-wclear]")) return wheelAct(t);
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
-    root.addEventListener("keydown", e => { const a = e.target.closest && e.target.closest("[data-pa]"); if (a && e.key === "Enter") { const b = $(`[data-pas="${a.dataset.pa}"]`); if (b) b.click(); } });
+    root.addEventListener("keydown", e => { const wa = e.target.closest && e.target.closest("[data-wadd]"); if (wa && e.key === "Enter") { const b = $("[data-waddb]"); if (b) b.click(); return; } const a = e.target.closest && e.target.closest("[data-pa]"); if (a && e.key === "Enter") { const b = $(`[data-pas="${a.dataset.pa}"]`); if (b) b.click(); } });
     root.addEventListener("change", e => {
       const c = e.target.closest("[data-cmp]"), pw = c && c.closest(".bbs-profwrap"), d = pw && ui.pd.get(pw); if (c && c.value && d) openCompare(d.uid, c.value);
       const pk = e.target.closest("[data-ppick]"); if (pk && pk.value) { ui.pUid = pk.value; drawProfilePage(); }
@@ -2477,6 +2541,7 @@ const StatsUI = {
       }
       if (ui.page === "history" && ui.stats) { const f = fameItems(); if (f.sig !== ui.fameSig) drawFame(); }
       if (ui.page === "polls" && now - (ui.pollAt || 0) > 30e3) { ui.pollAt = now; drawPolls(); }
+      if (ui.page === "wheel" && now - (ui.wheelAt || 0) > 1500) { ui.wheelAt = now; loadWheel(); }   // (a spin from anyone shows within a second or two)
       { const n = env.polls ? env.polls() : 0, b = $('.bbs-menu [data-go="polls"]'); if (b && b.dataset.n !== String(n)) { b.dataset.n = n; b.innerHTML = "Polls" + (n ? `<i class="bbs-badge">${n}</i>` : ""); } }   // (new votes every 30 seconds while you look)   // (Records: a new record right now shows right away)
       if (ui.page === "history" && ui.busy) { const hk = Math.floor(now / 36e5); if (hk !== ui.busyHour) { ui.busyHour = hk; if (now - ui.busyAt > 10 * MIN) drawBusy(); else renderBusy(); } }   // (the "now" square moves on each hour)
       if (ui.page === "tz") { const mk = Math.floor(now / 6e4); if (mk !== ui.tzMin) { ui.tzMin = mk; if (now - (ui.tzAt || 0) > 5 * MIN) drawTz(true); else renderTz(); } }   // (the clocks move on each minute)
@@ -2766,7 +2831,17 @@ const SettingsPage = {
       for (const uid of list) { const p = Discord.person(uid) || [], n = p[1] || p[0] || ((Cheers.latest() || {}).people || {})[uid]?.n || uid, rm = h("button", "bbs-btn sm", "Remove"); rm.onclick = () => { Alerts.toggle(uid); fillStars(); }; row(starBox, n, "", rm, "sub"); }
     };
     fillStars(); this.again2 = fillStars;
-    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "passSounds", "top3Alerts", "pollAlerts", "sugAlerts", "sugSounds"]);
+    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "passSounds", "top3Alerts"]);
+    {   // which leaderboards and periods make pass cards
+      const g = h("div", "bbs-passgrid"), PER = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]], BOARDS = Object.entries(Passes.M);
+      const pp = () => { if (!settings.passPer) settings.passPer = JSON.parse(JSON.stringify(Passes.per())); return settings.passPer; }, pb = () => settings.passBoards || (settings.passBoards = {});
+      const cb = (label, on, set) => { const l = h("label", "bbs-pcb"), i = document.createElement("input"); i.type = "checkbox"; i.checked = !!on; i.onchange = () => { set(i.checked); saveSettings(); }; l.appendChild(i); l.appendChild(document.createTextNode(" " + label)); return l; };
+      g.appendChild(h("div", "bbs-pgl", "Pass cards for you, on:")); const r1 = h("div", "bbs-pgr"); for (const [k, l] of PER) r1.appendChild(cb(l, Passes.per().me[k], v => { pp().me[k] = v ? 1 : 0; })); g.appendChild(r1);
+      g.appendChild(h("div", "bbs-pgl", "Top 10 switches between others, on:")); const r2 = h("div", "bbs-pgr"); for (const [k, l] of PER) r2.appendChild(cb(l, Passes.per().others[k], v => { pp().others[k] = v ? 1 : 0; })); g.appendChild(r2);
+      g.appendChild(h("div", "bbs-pgl", "Leaderboards that make pass cards (the ones without Today/This week count as All time):")); const r3 = h("div", "bbs-pgr"); for (const [k, l] of BOARDS) r3.appendChild(cb(l, Passes.boardOn(k), v => { pb()[k] = v ? 1 : 0; })); g.appendChild(r3);
+      al.appendChild(g);
+    }
+    toggles(al, ["pollAlerts", "wheelAlerts", "sugAlerts", "sugSounds"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
@@ -2970,7 +3045,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-passgrid{margin:4px 0 12px 4px;display:flex;flex-direction:column;gap:4px}.bbs-pgl{font-size:13px;opacity:.85;margin-top:4px}.bbs-pgr{display:flex;flex-wrap:wrap;gap:4px 14px}.bbs-pcb{font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.bbs-wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px}.bbs-wheelw{position:relative;width:min(100%,420px);aspect-ratio:1}.bbs-wheel{width:100%;height:100%}.bbs-wptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.bbs-wres{font-size:18px;min-height:26px;text-align:center}.bbs-wspin{min-width:160px;justify-content:center;font-size:16px}.bbs-wnames{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bbs-wn{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:12px;background:color-mix(in srgb,var(--wc) 30%,transparent);border:1px solid var(--wc);font-size:13px}.bbs-wn a{cursor:pointer;opacity:.7;font-size:11px}.bbs-wn a:hover{opacity:1}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}

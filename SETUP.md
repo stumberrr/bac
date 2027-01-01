@@ -655,6 +655,17 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   days, biggest day, longest session, messages, night owl time, top call buddy, call time rank, best progress badge.
   Made from the profile's own data (`/bb/person`), nothing new on the server.
 
+### BetterBAC 0.7.5
+- **Wheel of names** (a Wheel page in the BAC tab): one wheel for the whole GC (`wheel` in `bb_state`). Anyone in the GC
+  adds names (or everyone in the call at once), removes them, or spins; the server picks where it lands and starts the
+  spin 1.5 seconds later, so everyone with the page open sees the same spin (the page checks every 1.5 seconds and
+  matches the server's clock). "Ready, set, go" when it starts and "hooray" when it lands. **Wheel spins** (Settings,
+  on): a card with where it landed, for whoever wasn't watching. Routes `GET /bb/wheel`, `POST /bb/wheel/names`, `/bb/wheel/spin`.
+- Pass cards: yours on every period, top 10 switches between others only on This month and All time by default; both,
+  and which leaderboards make pass cards at all, can be changed in Settings → Alerts and reminders.
+- Declined suggestions: 50/50 "that is just so funny" or "Mortimer said no, I can't join the show" (cut from BAC 3:
+  `betterbac/sounds/mortimer-cant-join.mp3`).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
