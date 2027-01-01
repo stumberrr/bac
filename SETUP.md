@@ -528,3 +528,46 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   calendar's summaries say the average too.
 - **Achievements** say how many have each: call ones out of everyone who's been in the call, message ones out of everyone who's
   sent a message in the GC (rounded down).
+
+### The live page (live.html, January 2027)
+- **live.html** is the call, live, made to be left open: LIVE or ENDED, the clock, who's in the call (and for how long), the next
+  milestone, today's totals and the average number of people, and "last checked". It links to the leaderboards (the tracker) but
+  nothing on the site links to it (it's `noindex` too). Share the link: `https://stumberrr.github.io/bac/live.html`.
+- **Customize** (the sliders button, saved on the device): theme (Call colors, Dark, Black, Light), clock (Boxes, Days, Hours),
+  size, what shows, keep the screen on, hide the buttons when idle, full screen. A screen set up once can use the address:
+  `live.html?theme=black&clock=line&size=l`.
+- **It's an app:** `live.webmanifest` + `live-sw.js` (the service worker, registered for live.html only, so the games aren't
+  touched). Add to Home Screen works on phones and computers, and it opens offline (the clock keeps counting). Icons:
+  `img/icons/live-*.png`.
+- **Notifications** (the bell, opt-in): the call ended, a new call, milestones, records (the most people at once). The browser's
+  own push: the server keeps just the push address and what was picked (`bb_push_sub`). When something happens (checked after
+  reports, at most every 15 seconds), it sends an empty push (nothing to encrypt) and the service worker asks `/bb/push/latest`
+  what happened (`bb_push_ev`). "The call ended" waits until it's 2 minutes old, in case it's taken back. Nothing older than 30
+  minutes is sent. The VAPID key is made by the server the first time (kept in `bb_state`, nothing to set up), and the token is
+  made again at most every 6 hours (Apple asks for no more than once an hour). On iPhone and iPad, notifications need the page
+  added to the Home Screen first (iOS 16.4 or newer), which the page says.
+- Server: `GET /bb/live` (the same answer for 15 seconds), `GET /bb/push/key`, `GET /bb/push/latest`, `POST /bb/push/sub`
+  (`{ endpoint, prefs: "enmr" }`, push services only: Google, Mozilla, Apple, Microsoft), `/bb/push/unsub`, `/bb/push/test`.
+
+## Keep the Call Alive: console cheats (January 2027)
+- **The game ignores impossible payments.** `pay()` (every bit of commitment goes through it) skips anything bigger than 2 days of
+  income and twice everything you've ever earned, which nothing in the game comes close to. So typing `pay(1e33)` in the console
+  does nothing. Someone who edits the save itself can still get past the game, which is why the server checks too.
+- **The server keeps jumps aside.** When a save's total earned grows faster than the game allows since the last cloud save
+  (1,000 times for each hour, plus half an hour and 10 billion extra; normal play grows a few times an hour at most), it is not
+  put in the cloud save. It waits in `ktca_hold` (made by itself, nothing to set up): the leaderboards, stamps and BAC News don't
+  see it, but the player's game gets an OK and carries on syncing, so a wrong guess (two devices with very different progress,
+  say) never costs anyone their progress. Later saves from them that are still way above their cloud save wait too, however long
+  it takes. It goes by real time, since income keeps coming in while the game is open and nobody's there. A save from another
+  game of theirs (a different start time) is measured from that game's start.
+- **🛠 Admin → 👥 Players:** a waiting save is at the top, with what the total jumped from and to. **It's real: let it count** puts
+  it in their cloud save (the old one is kept as a backup) and it gets its BAC News and stamps. **It's a cheat: throw it away**
+  drops it, and for 30 days any jump from them is refused with a box that offers them their cloud save. The 🛠 Admin button's
+  number counts waiting saves too.
+- **Undo a cheat** (on each synced player in 👥 Players) is for a cheat that got in before this check, like Intell's. It shows
+  first what would change: it goes back to the last progress snapshot before the jump (one about every 30 minutes; you can pick
+  another, or type a total). Total earned, Legacy, achievements and new calls go back, the current call starts over (its callers
+  and upgrades were bought with the fake commitment), the Legacy tree is emptied if Legacy went down, and the stamps and BAC News
+  items the fake total earned are taken back. Their save from before is kept as a backup, and their jumps are refused for 30 days.
+- Server: `POST /admin/ktca/rollback` (`{ id, dry, at, total }`), `POST /admin/ktca/hold` (`{ id, act: "count" | "drop" }`).
+  Reset all progress and deleting an account clear a waiting save.

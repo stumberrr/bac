@@ -59,6 +59,9 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_addme (uid TEXT PRIMARY KEY, name TEXT, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', by TEXT)",
   // linking an install to a BAC account: a short code the plugin opens on the BAC site (link.html)
   "CREATE TABLE IF NOT EXISTS bb_links (code TEXT PRIMARY KEY, hash TEXT NOT NULL, exp INTEGER NOT NULL)",
+  // notifications from the live page (live.html): a browser's push address (no name, no account) and which kinds it wants
+  "CREATE TABLE IF NOT EXISTS bb_push_sub (endpoint TEXT PRIMARY KEY, prefs TEXT NOT NULL, at INTEGER NOT NULL, ok INTEGER, fails INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS bb_push_ev (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT)",
 ];
 
 /* ---------- New York time (its offsets are whole hours, so New York hours line up with UTC hours) ---------- */
@@ -746,14 +749,150 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
 }
 
 /* ---------- the router ---------- */
+/* ---------- GET /bb/live: everything the live page (live.html) shows, in one small answer ---------- */
+let liveCache = null;   // (the same answer for 15 seconds, however many pages ask)
+async function live(req, env, H) {
+  const now = Date.now();
+  if (liveCache && now - liveCache.at < 15e3) return H.json(req, env, liveCache.j);
+  const S = await states(env, ["cur", "set", "msv"]), c = S.cur ? await callRow(env, S.cur) : null;
+  const last = await env.DB.prepare("SELECT MAX(last) t FROM bb_keys WHERE blocked = 0").first();
+  const ids = S.set ? S.set.split(",").filter(Boolean) : [];
+  const all = ids.length ? (await env.DB.prepare("SELECT uid, name, gname, avatar, merged, out FROM bb_people").all()).results : [], root = roots(all), by = new Map(all.map(p => [p.uid, p]));
+  const sess = ids.length ? new Map((await env.DB.prepare(`SELECT uid, start FROM bb_sess WHERE uid IN (${inList(ids.length)})`).bind(...ids).all()).results.map(r => [r.uid, r.start])) : new Map();
+  const shown = ids.filter(u => { const r = by.get(root(u)); return !(r && r.out) && !(by.get(u) || {}).out; }).map(u => { const p = by.get(root(u)) || by.get(u) || {}; return [root(u), p.gname || p.name || "Someone", avatarUrl(p.uid || u, p.avatar), sess.get(u) || null]; });
+  const day = et(now).day, g = await env.DB.prepare("SELECT peak, pms, msgs, covered FROM bb_gday WHERE day = ?").bind(day).first();
+  const ms = c ? (await env.DB.prepare("SELECT id, at, e, name, note, exact FROM bb_ms WHERE call = ? ORDER BY at").bind(c.msg).all()).results : [];
+  const j = { now, call: c && { msg: c.msg, start: c.start, end: c.end, peak: c.peak, peakAt: c.peak_at }, last: last && last.t || null, count: ids.length, in: shown,
+    today: { day, peak: g ? g.peak : 0, pms: g ? g.pms : 0, msgs: g ? g.msgs : 0, covered: g ? g.covered : 0 }, ms, msv: +(S.msv || 0) };
+  liveCache = { at: now, j };
+  return H.json(req, env, j);
+}
+
+/* ---------- notifications for the live page: the call ended, a new call, milestones, records ----------
+   Someone turns them on in live.html: their browser gives us a push address (no name, no account) and the kinds they want.
+   When one of those things happens we poke each of those addresses with an empty push (nothing rides along, so there's
+   nothing to encrypt), and the page's service worker (live-sw.js) asks /bb/push/latest what happened and shows it.
+   The key that proves the pokes are from us (VAPID) is made here the first time it's needed and kept in bb_state. */
+const PUSH_KINDS = { e: "the call ended", n: "a new call", m: "milestones", r: "records" };
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /\.notify\.windows\.com$/];
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const dhmsS = ms => { const t = Math.max(0, Math.floor(ms / 1e3)), p = n => String(n).padStart(2, "0"); return Math.floor(t / 86400) + ":" + p(Math.floor(t % 86400 / 3600)) + ":" + p(Math.floor(t % 3600 / 60)) + ":" + p(t % 60); };   // (never rounds up)
+async function vapid(env) {
+  let row = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'vapid'").first();
+  if (!row) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey), raw = await crypto.subtle.exportKey("raw", kp.publicKey);
+    await env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('vapid', ?)").bind(JSON.stringify({ pub: b64u(raw), jwk })).run();   // (two at once: the first one wins)
+    row = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'vapid'").first();
+  }
+  return JSON.parse(row.v);
+}
+async function vapidAuth(v, endpoint, cache) {   // "vapid t=<a token signed with our key>, k=<our public key>": one token per push service, made at most every 6 hours (Apple asks for no more than once an hour)
+  const aud = new URL(endpoint).origin, now = Date.now(), had = cache.toks[aud];
+  if (had && now - had[1] < 6 * 36e5) return had[0];
+  if (!cache.key) cache.key = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const part = o => b64u(enc.encode(JSON.stringify(o)));
+  const data = part({ typ: "JWT", alg: "ES256" }) + "." + part({ aud, exp: Math.floor(now / 1e3) + 12 * 3600, sub: "mailto:stumberrr@gmail.com" });   // (good for 12 hours: the most is 24)
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, cache.key, enc.encode(data));
+  cache.toks[aud] = [`vapid t=${data}.${b64u(sig)}, k=${v.pub}`, now]; cache.changed = true;
+  return cache.toks[aud][0];
+}
+async function pushSend(env, kinds, only) {   // poke everyone who wants one of these kinds (or just one address)
+  const v = await vapid(env), now = Date.now(), tk = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'vapid_tok'").first();
+  const cache = { toks: {}, changed: false }; try { cache.toks = JSON.parse(tk && tk.v || "{}") || {}; } catch (e) { /* new ones */ }
+  let subs = only ? [{ endpoint: only }] : (await env.DB.prepare("SELECT endpoint, prefs FROM bb_push_sub ORDER BY fails, at").all()).results.filter(x => kinds.some(k => x.prefs.includes(k)));
+  subs = subs.slice(0, 45);   // (a Worker gets 50 requests to other places at a time)
+  const gone = [], ok = [], bad = [];
+  await Promise.all(subs.map(async x => {
+    try {
+      const r = await fetch(x.endpoint, { method: "POST", headers: { TTL: "3600", Urgency: "high", Authorization: await vapidAuth(v, x.endpoint, cache) }, body: "" });
+      (r.status === 404 || r.status === 410 ? gone : r.ok ? ok : bad).push(x.endpoint);
+    } catch (e) { bad.push(x.endpoint); }
+  }));
+  const st = [...gone.map(e => env.DB.prepare("DELETE FROM bb_push_sub WHERE endpoint = ?").bind(e)), ...ok.map(e => env.DB.prepare("UPDATE bb_push_sub SET ok = ?, fails = 0 WHERE endpoint = ?").bind(now, e)),
+    ...bad.map(e => env.DB.prepare("UPDATE bb_push_sub SET fails = fails + 1 WHERE endpoint = ?").bind(e))];
+  if (bad.length) st.push(env.DB.prepare("DELETE FROM bb_push_sub WHERE fails >= 20"));   // (an address that's failed 20 times in a row is dead)
+  if (cache.changed) st.push(setState(env, "vapid_tok", JSON.stringify(cache.toks)));
+  if (st.length) await env.DB.batch(st);
+  return { sent: ok.length, gone: gone.length, failed: bad.length };
+}
+function feedPush(r) {   // a feed item -> [kind, title, text]
+  let d = {}; try { d = JSON.parse(r.data || "{}") || {}; } catch (e) { /* */ }
+  if (r.kind === "end") return ["e", "The BAC call ended", d.ms ? `It lasted ${dhmsS(d.ms)}.` : "Tap to see how long it lasted."];
+  if (r.kind === "newcall") return ["n", "A new BAC call started", "Tap to watch the new clock."];
+  return ["r", `New record: ${d.n} people in the BAC call at once`, "The most at once in this call so far."];
+}
+let pushAt = 0;
+async function pushCheck(env) {   // after reports: anything new to tell people about? (each thing is told once, even with lots of reports at once)
+  const now = Date.now(); if (now - pushAt < 15e3) return; pushAt = now;
+  const S = await states(env, ["cur", "push_feed", "push_ms"]), mx = ((await env.DB.prepare("SELECT MAX(id) m FROM bb_feed").first()) || {}).m || 0, evs = [];
+  if (S.push_feed == null || S.push_ms == null) {   // the first time: start from now (nothing old)
+    await env.DB.batch([env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('push_feed', ?)").bind(String(mx)), env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('push_ms', ?)").bind(String(now))]);
+    return;
+  }
+  // the feed: a new call, a record crowd, and the call ending (once that's 2 minutes old and still true: it can be taken back)
+  if (mx > +S.push_feed) {
+    const rows = (await env.DB.prepare("SELECT id, at, kind, data, hidden FROM bb_feed WHERE id > ? AND kind IN ('end', 'newcall', 'peak') ORDER BY id").bind(+S.push_feed).all()).results;
+    let upto = mx; const got = [];
+    for (const r of rows) { if (r.kind === "end" && !r.hidden && now - r.at < 120e3) { upto = r.id - 1; break; } if (!r.hidden && now - r.at < 30 * 60e3) got.push(r); }
+    if (upto > +S.push_feed) {
+      const cas = await env.DB.prepare("UPDATE bb_state SET v = ? WHERE k = 'push_feed' AND v = ?").bind(String(upto), S.push_feed).run();
+      if (cas.meta && cas.meta.changes === 1) for (const r of got) evs.push(feedPush(r));
+    }
+  }
+  // milestones that just passed, for the call going now
+  const c = S.cur ? await callRow(env, S.cur) : null;
+  if (c && !c.end) {
+    const ms = (await env.DB.prepare("SELECT at, name, note FROM bb_ms WHERE call = ? AND at <= ? AND at > ? ORDER BY at").bind(c.msg, now, +S.push_ms).all()).results;
+    if (ms.length) {
+      const cas = await env.DB.prepare("UPDATE bb_state SET v = ? WHERE k = 'push_ms' AND v = ?").bind(String(ms[ms.length - 1].at), S.push_ms).run();
+      if (cas.meta && cas.meta.changes === 1) for (const x of ms) if (now - x.at < 30 * 60e3) evs.push(["m", `The BAC call hit ${x.name}`, x.note || "Tap to see the clock."]);
+    }
+  }
+  if (!evs.length) return;
+  await env.DB.batch(evs.map(([kind, title, body]) => env.DB.prepare("INSERT INTO bb_push_ev (at, kind, title, body) VALUES (?, ?, ?, ?)").bind(now, kind, title, body)));
+  await pushSend(env, [...new Set(evs.map(e => e[0]))]);
+  if (Math.random() < .05) await env.DB.prepare("DELETE FROM bb_push_ev WHERE at < ?").bind(now - 7 * 864e5).run();
+}
+async function pushRoute(req, env, H, path, m) {
+  if (path === "/bb/push/key" && m === "GET") return H.json(req, env, { key: (await vapid(env)).pub });
+  if (path === "/bb/push/latest" && m === "GET")   // what the service worker shows when it's poked
+    return H.json(req, env, { now: Date.now(), ev: (await env.DB.prepare("SELECT id, at, kind, title, body FROM bb_push_ev WHERE at > ? ORDER BY id DESC LIMIT 6").bind(Date.now() - 30 * 60e3).all()).results });
+  if (m !== "POST") return null;
+  let b; try { b = await req.json(); } catch { return H.fail(req, env, 400, "Bad request."); }
+  const ep = String(b && b.endpoint || ""); let u = null; try { u = new URL(ep); } catch (e) { /* */ }
+  if (!u || u.protocol !== "https:" || ep.length > 1000 || !PUSH_HOSTS.some(r => r.test(u.hostname))) return H.fail(req, env, 400, "That push address isn't one we know.");
+  const ip = req.headers.get("CF-Connecting-IP") || "?", rk = "bbpush:" + (await sha("p|" + ip)).slice(0, 20), rl = await H.rateGet(env, rk);
+  if (rl && rl.n >= 30) return H.fail(req, env, 429, "Slow down a little.", { retryAfter: Math.max(1, Math.ceil((rl.until - Date.now()) / 1000)) });
+  await H.rateHit(env, rk, 60 * 60e3);
+  if (path === "/bb/push/sub") {
+    const prefs = [...new Set(String(b.prefs || "").split(""))].filter(k => PUSH_KINDS[k]).sort().join("");
+    if (!prefs) { await env.DB.prepare("DELETE FROM bb_push_sub WHERE endpoint = ?").bind(ep).run(); return H.json(req, env, { ok: true, prefs: "" }); }
+    const have = await env.DB.prepare("SELECT 1 FROM bb_push_sub WHERE endpoint = ?").bind(ep).first();
+    if (!have && ((await env.DB.prepare("SELECT COUNT(*) n FROM bb_push_sub").first()) || {}).n >= 2000) return H.fail(req, env, 503, "Too many people have notifications on right now.");
+    await env.DB.prepare("INSERT INTO bb_push_sub (endpoint, prefs, at, fails) VALUES (?, ?, ?, 0) ON CONFLICT(endpoint) DO UPDATE SET prefs = excluded.prefs, fails = 0").bind(ep, prefs, Date.now()).run();
+    return H.json(req, env, { ok: true, prefs });
+  }
+  if (path === "/bb/push/unsub") { await env.DB.prepare("DELETE FROM bb_push_sub WHERE endpoint = ?").bind(ep).run(); return H.json(req, env, { ok: true }); }
+  if (path === "/bb/push/test") {   // a test notification, just to this address
+    if (!(await env.DB.prepare("SELECT 1 FROM bb_push_sub WHERE endpoint = ?").bind(ep).first())) return H.fail(req, env, 404, "Turn notifications on first.");
+    await env.DB.prepare("INSERT INTO bb_push_ev (at, kind, title, body) VALUES (?, 't', ?, ?)").bind(Date.now(), "Notifications are on", "This is what they'll look like.").run();
+    return H.json(req, env, await pushSend(env, [], ep));
+  }
+  return null;
+}
+
 export async function bbRoute(req, env, ctx, url, path, m, H) {
-  if (path === "/bb/report" && m === "POST") return report(req, env, H);
+  const later = () => { if (ctx && ctx.waitUntil) ctx.waitUntil(pushCheck(env).catch(() => {})); };   // (anything to tell the live page's notifications about?)
+  if (path === "/bb/report" && m === "POST") { const r = await report(req, env, H); if (r.status === 200) later(); return r; }
   if (path === "/bb/status" && m === "GET") return status(req, env, H, url);
+  if (path === "/bb/live" && m === "GET") return live(req, env, H);
+  if (path.startsWith("/bb/push/")) { const r = await pushRoute(req, env, H, path, m); if (r) return r; }
   if (path === "/bb/stats" && m === "GET") return stats(req, env, H);
   if (path === "/bb/person" && m === "GET") return person(req, env, H, url);
   if (path === "/bb/day" && m === "GET") return dayInfo(req, env, H, url);
   if (path === "/bb/range" && m === "GET") return rangeInfo(req, env, H, url);
-  if (path.startsWith("/bb/admin/")) return admin(req, env, H, url, m);
+  if (path.startsWith("/bb/admin/")) { const r = await admin(req, env, H, url, m); if (path === "/bb/admin/call" && r.status === 200) later(); return r; }
   if (path.startsWith("/bb/link/")) { const r = await link(req, env, H, url, m); if (r) return r; }
   const r = await mine(req, env, H, url, m); if (r) return r;
   return H.fail(req, env, 404, "Not found.");

@@ -62,8 +62,9 @@
 <p>From those reports we keep, for everyone in the BAC group chat: their time in the call for each day (and when their sessions started and ended), how many messages they sent each day, the most people in the call at once and who they were, and the names and pictures that go with them. These show on the call leaderboards and stats in BetterBAC and on this site. Everyone in the group chat is counted unless they opt out, either in BetterBAC’s settings (“Count me on the leaderboards”) or by emailing us. Opting out stops the counting and hides you from the leaderboards and stats.</p>
 <p>Each BetterBAC install makes a random key so its reports can be told apart. We store a one-way hash of that key, the Discord account it reports for, its version, and when it last reported. Admins can see who has BetterBAC and whether they used it in the last 2 days (not exact times). If you link BetterBAC to your BAC account (optional), we also store which BAC account that install belongs to; you can unlink it in BetterBAC’s settings.</p>
 <p>People who used BetterBAC in the past 7 days show as “Active BetterBAC User” to other BetterBAC users (a badge in their Discord profile and a dot next to their name in the group chat). If you linked a BAC account and it’s public, your BetterBAC profile also shows your BAC name and picture.</p>
-<p>When you ring people in the BAC call, BetterBAC tells our server who you rang, so their BetterBAC can say it was you. We keep that for a few minutes, and you can turn it off in BetterBAC’s settings (“Say it’s me when I ring someone”). Suggestions you send from BetterBAC are kept with your Discord name and id, so the admins can read them and reply.</p>
+<p>When you ring people in the BAC call, BetterBAC tells our server who you rang, so their BetterBAC can say it was you. We keep that for a few minutes, and you can turn it off in BetterBAC’s settings (“Say it’s me when I ring someone”, in the Back And Committed tab). Suggestions you send from BetterBAC are kept with your Discord name and id, so the admins can read them and reply.</p>
 <p>Big moments from the BAC call (new records, milestones, and people passing big hour, message or streak marks) can show up in BAC News on this site, with the Discord name of whoever it’s about. People who opted out never do.</p>
+<p>If you turn on notifications on the live call page, your browser gives our server a push address for that device (no name, no account, nothing else about you), and we keep it with the kinds of notifications you picked until you turn them off (or the address stops working). Our notifications carry nothing themselves: your device asks our server what happened and shows it. Your choices on that page (its look and what it shows) stay on your device.</p>
 
 <h2>Where it is stored</h2>
 <p>On Cloudflare (Workers and D1 database). The game itself is hosted on GitHub Pages. Logging in is handled by Discord or Google; their own privacy policies apply to their sign-in pages.</p>
@@ -73,6 +74,7 @@
   <li>Link or remove logins, and change your leaderboard name, in the Account window.</li>
   <li><b>Delete my account and cloud save</b> in the Account window removes your save, profile, linked logins and leaderboard entry.</li>
   <li>If two of your accounts are combined, the save that is not kept is stored as a backup (the latest three) until you delete your account.</li>
+  <li>In Keep the Call Alive, a save whose total earned jumps faster than the game allows (usually a cheat) is kept aside instead of going on the leaderboards, until the game’s owner looks at it and either lets it count or throws it away. If your save is put back because of a cheat, the one from before is kept as a backup.</li>
 </ul>
 
 <h2>Children</h2>

@@ -110,7 +110,7 @@ const addStab = x => { if (!frozen()) stab = Math.min(100, stab + x); };   // fr
 let lastIn = Date.now();                                                 // last real tap / key / scroll anywhere on the page: play time stops counting after IDLE_PLAY_MS without one (asleep or away with the tab open)
 ["pointerdown","keydown","touchstart","wheel"].forEach(ev => addEventListener(ev, e => { if (e.target && e.target.closest && e.target.closest("#hey")) return; lastIn = Date.now(); }, {passive:true, capture:true}));   // (clicks on the big button count only when heyClick judges them human, so an autoclicker can not keep play time running)
 const act = () => { lastAct = Date.now(); };                              // call whenever the player really does something
-const pay = g => { S.commit += g; S.tot += g; S.allTot += g; };           // give commitment
+const pay = g => { if (!(g >= 0) || g > Math.max(cps() * 172800, S.allTot * 2 + 1e9)) return; S.commit += g; S.tot += g; S.allTot += g; };   // give commitment. (Nothing in the game pays more than 2 days of income and twice all you've ever earned at once: that's someone typing in the console, and it's ignored. The cloud refuses jumps too.)
 const gCount = () => MINIGAMES.filter(g => S.gD[g.id]).length;       // minigames beaten
 const ivWins = () => Object.values(S.iv).reduce((a, x) => a + (x.w || 0), 0);   // interruptions won
 const ivWon = id => !!(S.iv[id] && S.iv[id].w > 0);

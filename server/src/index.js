@@ -13,6 +13,7 @@ import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerg
 import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monAdminSaves, monMerge, monAfterMerge, monForget } from "./mon.js";
 import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave, stampCard } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import { BB_SCHEMA, bbUpgrade, bbRoute } from "./betterbac.js";   // 📞 BetterBAC: the BAC call tracker's reports, leaderboards and stats (betterbac.js)
+import SD from "./stampdata.js";   // the stamps (shared/stampdata.js): their names, for the admin tools
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -117,6 +118,7 @@ function ensureSchema(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS challenges (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, stat TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, start INTEGER, endt INTEGER, a0 REAL, b0 REAL, ac REAL, bc REAL, af INTEGER NOT NULL DEFAULT 0, bf INTEGER NOT NULL DEFAULT 0, winner TEXT)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_a ON challenges (a, status)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ch_b ON challenges (b, status)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS ktca_hold (user_id TEXT PRIMARY KEY, hdata TEXT, hat INTEGER NOT NULL DEFAULT 0, hfirst INTEGER NOT NULL DEFAULT 0, hbase REAL NOT NULL DEFAULT 0, hclaim REAL NOT NULL DEFAULT 0, hcut INTEGER NOT NULL DEFAULT 0)"),   // Keep the Call Alive saves that jumped (see jumpCheck)
       env.DB.prepare("CREATE TABLE IF NOT EXISTS save_backups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, why TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS playtime (user_id TEXT NOT NULL, game TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, sessions INTEGER NOT NULL DEFAULT 0, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, game))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS play_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, start INTEGER NOT NULL, last INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, ktca INTEGER NOT NULL DEFAULT 0, poly INTEGER NOT NULL DEFAULT 0, life INTEGER NOT NULL DEFAULT 0, mon INTEGER NOT NULL DEFAULT 0, cur TEXT)"),
@@ -181,7 +183,8 @@ async function adminSuggestions(req, env, user, url) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const all = url.searchParams.get("hidden") === "1";
   const { results } = await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.text, s.hidden, s.game, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s " + (all ? "" : "WHERE s.hidden = 0 ") + "ORDER BY s.id DESC LIMIT 60").all();
-  return json(req, env, { suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, game: r.game || "ktca", sent: r.sent ? r.sent.split(",") : [] })) });
+  const held = (await env.DB.prepare("SELECT COUNT(*) AS n FROM ktca_hold h JOIN users u ON u.id = h.user_id WHERE h.hfirst > 0").first()).n;   // Keep the Call Alive saves waiting for a look (👥 Players)
+  return json(req, env, { held, suggestions: results.map(r => ({ id: r.id, created: r.created, user: r.user_id, name: r.name, kind: r.kind, text: r.text, hidden: !!r.hidden, game: r.game || "ktca", sent: r.sent ? r.sent.split(",") : [] })) });
 }
 async function adminPlayers(req, env, user, url) {      // when each player last synced their game (the closest thing we have to "last played")
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
@@ -191,8 +194,9 @@ async function adminPlayers(req, env, user, url) {      // when each player last
     const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.banned, ps.at, ps.v, p.games, p.wins, p.rating FROM users u LEFT JOIN poly_seen ps ON ps.user_id = u.id LEFT JOIN poly_stats p ON p.user_id = u.id WHERE ps.user_id IS NOT NULL OR p.user_id IS NOT NULL ORDER BY COALESCE(ps.at, p.updated, 0) DESC LIMIT 400").all();
     return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, last: r.at || 0, cv: r.v || 0, games: r.games || 0, wins: r.wins || 0, rating: r.rating || 0, banned: !!r.banned })) });
   }
-  const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot, json_extract(s.data, '$.cv') AS cv FROM users u LEFT JOIN saves s ON s.user_id = u.id ORDER BY s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
-  return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, cv: Number(r.cv) || 0, banned: !!r.banned })) });
+  const { results } = await env.DB.prepare("SELECT u.id, u.name, u.discord_name, u.created, u.banned, s.updated, s.play, s.all_tot, json_extract(s.data, '$.cv') AS cv, h.hfirst, h.hat, h.hbase, h.hclaim, h.hcut FROM users u LEFT JOIN saves s ON s.user_id = u.id LEFT JOIN ktca_hold h ON h.user_id = u.id ORDER BY h.hfirst > 0 DESC, s.updated IS NULL, s.updated DESC, u.created DESC LIMIT 400").all();
+  return json(req, env, { total: results.length, players: results.map(r => ({ id: r.id, name: r.name, discord: r.discord_name || null, joined: r.created, last: r.updated || 0, play: r.play || 0, tot: r.all_tot || 0, cv: Number(r.cv) || 0, banned: !!r.banned,
+    ...(r.hfirst > 0 ? { held: { first: r.hfirst, at: r.hat, from: r.hbase, to: r.hclaim } } : {}), ...(r.hcut && Date.now() - r.hcut < HOLD_CUT_MS ? { cut: r.hcut } : {}) })) });
 }
 /* ---------- ⏱ play time and play sessions: every BAC game pings about every 2 minutes while it's open, on screen and being played ----------
    The time between two pings counts if it's under PLAY_GAP (so a hidden, closed or idle tab stops counting); "fresh" means the game just
@@ -377,6 +381,7 @@ async function mergeAccounts(env, a, b) {
     st.push(env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(drop.id));
     st.push(env.DB.prepare("DELETE FROM save_backups WHERE user_id = ? AND id NOT IN (SELECT id FROM save_backups WHERE user_id = ? ORDER BY id DESC LIMIT 3)").bind(keep.id, keep.id));
   }
+  st.push(env.DB.prepare("DELETE FROM ktca_hold WHERE user_id = ?").bind(drop.id));   // a save of theirs waiting for a look goes (their game sends it again if it's still a jump)
   if (!keep.name_custom && !keep.discord_id && drop.name_custom) st.push(env.DB.prepare("UPDATE users SET name = ?, name_custom = 1 WHERE id = ?").bind(drop.name, keep.id));
   st.push(env.DB.prepare("UPDATE identities SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
   st.push(env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?").bind(keep.id, drop.id));
@@ -633,7 +638,7 @@ function checkSave(text, env, now) {
   const legBonus = Number(s.legBonus) || 0;
   if (legBonus < 0 || legBonus > 25) return { error: "Implausible Legacy bonus." };
   if (s.leg > BACMigrate.legFor(s.allTot) + legBonus + 2) return { error: "Implausible Legacy." };
-  return { stats: { all_tot: s.allTot, best: s.best, leg: Math.floor(s.leg), ach: s.ach.length, boss_w: Math.floor(s.bossW), ev_w: Math.floor(s.evW), resets: Math.floor(s.resets), play: s.play, ends: Math.floor(s.ends), winters: Math.floor(s.winters) } };
+  return { stats: { t0, all_tot: s.allTot, best: s.best, leg: Math.floor(s.leg), ach: s.ach.length, boss_w: Math.floor(s.bossW), ev_w: Math.floor(s.evW), resets: Math.floor(s.resets), play: s.play, ends: Math.floor(s.ends), winters: Math.floor(s.winters) } };
 }
 
 /** Rebalances one old-format save row (no-op for new ones). Keeps rev, so players don't get a false sync conflict. */
@@ -1078,9 +1083,17 @@ async function putSave(req, env, user) {
   const chk = checkSave(body.data, env, now);
   if (chk.error) return fail(req, env, 422, chk.error, chk.code ? { code: chk.code } : {});
   const st = chk.stats;
-  const cur = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
+  const cur = await env.DB.prepare("SELECT " + META_COLS + ", json_extract(data, '$.t0') AS t0, (SELECT hfirst FROM ktca_hold WHERE user_id = ?1) AS hfirst, (SELECT hcut FROM ktca_hold WHERE user_id = ?1) AS hcut FROM saves WHERE user_id = ?1").bind(user.id).first();
   if (cur && baseRev !== cur.rev) return json(req, env, { error: "conflict", cloud: meta(cur) }, 409);
   if (cur && now - cur.updated < MIN_SAVE_GAP_MS) return fail(req, env, 429, "Too fast, try again in a few seconds.");
+  const jump = await jumpCheck(env, user.id, cur, st, now);
+  if (jump === "cut") return fail(req, env, 422, "An admin put your cloud save back to before a jump the game can’t make. This device still has that jump, so the cloud didn’t take it.", { code: "jump", cloud: meta(cur) });
+  if (jump === "hold") {   // kept aside for an admin to look at: the game on this device carries on and syncs as normal, but the leaderboards, stamps and BAC News don't see it
+    await env.DB.prepare("INSERT INTO ktca_hold (user_id, hdata, hat, hfirst, hbase, hclaim, hcut) VALUES (?1, ?2, ?3, ?3, ?4, ?5, 0) ON CONFLICT(user_id) DO UPDATE SET hdata = excluded.hdata, hat = excluded.hat, hclaim = excluded.hclaim, "
+      + "hbase = CASE WHEN ktca_hold.hfirst > 0 THEN ktca_hold.hbase ELSE excluded.hbase END, hfirst = CASE WHEN ktca_hold.hfirst > 0 THEN ktca_hold.hfirst ELSE excluded.hfirst END")
+      .bind(user.id, body.data, now, cur ? Number(cur.all_tot) || 0 : 0, st.all_tot).run();
+    return json(req, env, { ok: true, rev: cur ? cur.rev : 0, updated: now, held: true });
+  }
   let changes;
   if (cur) {
     const r = await env.DB.prepare(
@@ -1100,6 +1113,112 @@ async function putSave(req, env, user) {
   await logProgress(env, user.id, body.data, st, now);
   await stampKtcaSave(env, user.id, cur, st);   // big milestones go in BAC News
   return json(req, env, { ok: true, rev: cur ? cur.rev + 1 : 1, updated: now });
+}
+
+/* ---------- Keep the Call Alive: saves that jump faster than the game can ----------
+   A total earned that grows faster than the game allows (a console cheat, an edited save) never reaches the leaderboards, stamps or BAC News. The save is
+   kept aside in ktca_hold instead, and the player's game carries on syncing as normal, so nothing is ever lost when the check is wrong (two devices with
+   different progress, say). An admin looks at it in 🛠 Admin → 👥 Players and either lets it count or throws it away. Once a save is waiting, every later
+   save of theirs that is still well above their cloud save waits too, however long it takes (so waiting it out doesn't work).
+   After an admin throws a jump away (or undoes a cheat that got in before this check), that player's jumps are refused for 30 days, with a box that offers
+   them their cloud save.
+   The allowance is huge: the total can grow 1,000 times for each hour since the last cloud save (and half an hour extra), plus 10 billion. Normal play
+   grows a few times an hour at most. It goes by real time, not play time: income keeps coming in while the game is open and you are away. A save from
+   another game (a different start time, like a second device's own game) is measured from that game's start. */
+const HOLD_CUT_MS = 30 * 864e5;
+async function jumpCheck(env, uid, cur, st, now) {   // → null (save it), "hold" (keep it aside for an admin) or "cut" (refuse it)
+  const same = !!cur && Number(cur.t0) === Number(st.t0);
+  const base = same ? Math.max(0, Number(cur.all_tot) || 0) : 0, after = Number(st.all_tot) || 0;
+  if (after <= base * 2 + 1e10) return null;   // (nearly every save)
+  const h = cur ? cur : await env.DB.prepare("SELECT hfirst, hcut FROM ktca_hold WHERE user_id = ?").bind(uid).first();
+  if (h && now - (Number(h.hcut) || 0) < HOLD_CUT_MS) return "cut";
+  if (h && Number(h.hfirst) > 0) return "hold";
+  const hours = Math.max(0, now - (same ? Number(cur.updated) || now : Number(st.t0) || now)) / 36e5;
+  return after > (base + 1e10) * Math.pow(1000, hours + 0.5) ? "hold" : null;
+}
+
+/** 🛠 A save that was kept aside: "count" puts it in the cloud (it was real), "drop" throws it away (it was a cheat: their jumps are then refused for 30 days). */
+async function adminKtcaHold(req, env, user, ctx) {
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  let b; try { b = await req.json(); } catch { return fail(req, env, 400, "Bad request."); }
+  const id = String(b.id || ""), now = Date.now();
+  const h = await env.DB.prepare("SELECT * FROM ktca_hold WHERE user_id = ?").bind(id).first();
+  if (!h || !(h.hfirst > 0) || !h.hdata) return fail(req, env, 404, "Nothing of theirs is waiting.");
+  if (b.act === "drop") {
+    await env.DB.prepare("UPDATE ktca_hold SET hdata = NULL, hfirst = 0, hcut = ? WHERE user_id = ?").bind(now, id).run();
+    return json(req, env, { ok: true, dropped: true });
+  }
+  if (b.act !== "count") return fail(req, env, 400, "Bad request.");
+  const chk = checkSave(h.hdata, env, now);
+  if (chk.error) return fail(req, env, 422, "That save can’t be used any more: " + chk.error);
+  const st = chk.stats, cur = await env.DB.prepare("SELECT data, " + META_COLS + " FROM saves WHERE user_id = ?").bind(id).first();
+  const cols = [st.all_tot, st.best, st.leg, st.ach, st.boss_w, st.ev_w, st.resets, st.play, st.ends, st.winters];
+  const q = [];
+  if (cur) q.push(env.DB.prepare("INSERT INTO save_backups (user_id, data, created, why) VALUES (?, ?, ?, 'hold')").bind(id, cur.data, now),
+    env.DB.prepare("UPDATE saves SET data=?, rev=rev+1, updated=?, all_tot=?, best=?, leg=?, ach=?, boss_w=?, ev_w=?, resets=?, play=?, ends=?, winters=? WHERE user_id=?").bind(h.hdata, now, ...cols, id),
+    env.DB.prepare("DELETE FROM save_backups WHERE user_id = ? AND id NOT IN (SELECT id FROM save_backups WHERE user_id = ? ORDER BY created DESC LIMIT 3)").bind(id, id));
+  else q.push(env.DB.prepare("INSERT INTO saves (user_id, data, rev, updated, all_tot, best, leg, ach, boss_w, ev_w, resets, play, ends, winters) VALUES (?,?,1,?,?,?,?,?,?,?,?,?,?,?)").bind(id, h.hdata, now, ...cols));
+  q.push(env.DB.prepare("UPDATE ktca_hold SET hdata = NULL, hfirst = 0 WHERE user_id = ?").bind(id));
+  await env.DB.batch(q);
+  await logProgress(env, id, h.hdata, st, now);
+  await stampKtcaSave(env, id, cur, st);
+  return json(req, env, { ok: true, counted: true });
+}
+
+/* ---------- 🛠 undo a cheat in Keep the Call Alive (admins only: the 👥 Players list in the game's Admin menu) ----------
+   Puts a player's save back to how it was before a jump that the game can't make (a console cheat). The total earned, Legacy, achievements and new calls go
+   back to the last progress snapshot before it (progress_log keeps one about every 30 minutes). The current call starts over, since its callers and upgrades
+   were bought with the fake commitment, and if Legacy went down, the Legacy tree is emptied so the real points can buy it again. The stamps and BAC News items
+   that the fake total earned go too. Everything else stays (the story, minigames, cards, Arcade, friends). The save from before the undo is kept in
+   save_backups. body: id, dry (only say what it would do), at (use the last snapshot before this time; else the one before the first jump),
+   total (the total earned to go back to, when there's no snapshot). */
+const KTCA_TOT_STAMPS = [["k_mil", 1e6], ["k_bil", 1e9], ["k_quad", 1e15], ["k_sext", 1e21], ["k_dec", 1e33]], KTCA_ACH_STAMPS = [["k_ach25", 25], ["k_ach100", 100], ["k_ach200", 200]];
+async function adminKtcaRollback(req, env, user, url, ctx) {
+  if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
+  const b = await req.json().catch(() => ({})), id = String(b.id || ""), now = Date.now();
+  if (!/^[\w-]{1,64}$/.test(id)) return fail(req, env, 400, "Bad id.");
+  const cur = await env.DB.prepare("SELECT data, " + META_COLS + " FROM saves WHERE user_id = ?").bind(id).first();
+  if (!cur) return fail(req, env, 404, "That player has no cloud save.");
+  let d; try { d = JSON.parse(cur.data); } catch { return fail(req, env, 500, "Their save can’t be read."); }
+  const log = (await env.DB.prepare("SELECT t, play, all_tot, leg, ach, resets FROM progress_log WHERE user_id = ? ORDER BY t").bind(id).all()).results;
+  let jumpAt = null;   // the first snapshot over 1,000 times the one before it (and a trillion more)
+  for (let i = 1; i < log.length; i++) if (log[i].all_tot > log[i - 1].all_tot * 1000 && log[i].all_tot - log[i - 1].all_tot > 1e12) { jumpAt = log[i].t; break; }
+  const at = Number(b.at) > 0 ? Number(b.at) : jumpAt, manual = b.total != null && b.total !== "" && Number(b.total) >= 0;
+  let snap = at ? [...log].reverse().find(r => r.t < at) || null : null;
+  if (manual) snap = { t: at || now, all_tot: Number(b.total), leg: null, ach: null, resets: null };
+  const points = log.slice(-60).map(r => [r.t, r.all_tot, r.leg, r.ach]);
+  if (!snap) return json(req, env, { ok: false, needTotal: true, jumpAt, points, now: { tot: cur.all_tot, leg: cur.leg, ach: cur.ach } });
+  const A = Math.max(0, Math.min(Number(d.allTot) || 0, snap.all_tot)), legB = Number(d.legBonus) || 0, oldLeg = Number(d.leg) || 0, ach = Array.isArray(d.ach) ? d.ach : [];
+  const L = Math.max(0, Math.min(oldLeg, snap.leg != null ? snap.leg : BACMigrate.legFor(A) + legB));
+  const nd = Object.assign({}, d, { allTot: A, tot: 0, commit: 0, own: (d.own || []).map(() => 0), up: [], leg: L,
+    ach: ach.slice(0, snap.ach != null ? Math.min(ach.length, snap.ach) : ach.length), resets: snap.resets != null ? Math.min(Number(d.resets) || 0, snap.resets) : Number(d.resets) || 0,
+    ce: (d.ce || []).map(v => Math.min(Math.max(0, Number(v) || 0), A)) });
+  if (L < oldLeg) { nd.tree = {}; nd.respec = 0; }
+  const chk = checkSave(JSON.stringify(nd), env, now);
+  if (chk.error) return fail(req, env, 422, "The undone save wouldn’t pass the checks: " + chk.error);
+  const st = chk.stats, gone = [...KTCA_TOT_STAMPS.filter(([, t]) => A < t).map(([k]) => k), ...(L < 1 ? ["k_leg"] : []), ...KTCA_ACH_STAMPS.filter(([, n]) => st.ach < n).map(([k]) => k)];
+  const stamps = gone.length ? (await env.DB.prepare(`SELECT id FROM stamps WHERE user_id = ? AND id IN (${gone.map(() => "?").join(",")})`).bind(id, ...gone).all()).results.map(r => r.id) : [];
+  const news = (await env.DB.prepare("SELECT id, v FROM news WHERE user_id = ? AND game = 'ktca' AND kind = 'ktca_tot'").bind(id).all()).results.filter(n => Number(n.v) > A);
+  const later = log.filter(r => r.t > snap.t).length;
+  const out = { ok: true, dry: !!b.dry, jumpAt, snapshot: snap.t, manual, points,
+    before: { tot: cur.all_tot, leg: cur.leg, ach: cur.ach, resets: cur.resets }, after: { tot: st.all_tot, leg: st.leg, ach: st.ach, resets: st.resets },
+    treeEmptied: L < oldLeg, stamps: stamps.map(k => ({ id: k, name: (SD.BY_ID[k] || {}).n || k })), news: news.length, logRows: later };
+  if (b.dry) return json(req, env, out);
+  const same = "EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND rev = ?)";   // every step only happens if they haven't synced since we read their save (the save itself goes last)
+  const r = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO save_backups (user_id, data, created, why) SELECT ?, ?, ?, 'rollback' WHERE ${same}`).bind(id, cur.data, now, id, cur.rev),
+    ...(stamps.length ? [env.DB.prepare(`DELETE FROM stamps WHERE user_id = ? AND id IN (${stamps.map(() => "?").join(",")}) AND ${same}`).bind(id, ...stamps, id, cur.rev)] : []),
+    ...(news.length ? [env.DB.prepare(`DELETE FROM news WHERE id IN (${news.map(() => "?").join(",")}) AND ${same}`).bind(...news.map(n => n.id), id, cur.rev)] : []),
+    env.DB.prepare(`DELETE FROM progress_log WHERE user_id = ? AND t > ? AND ${same}`).bind(id, snap.t, id, cur.rev),
+    env.DB.prepare(`INSERT INTO ktca_hold (user_id, hcut) SELECT ?, ? WHERE ${same} ON CONFLICT(user_id) DO UPDATE SET hcut = excluded.hcut, hdata = NULL, hfirst = 0`).bind(id, now, id, cur.rev),   // their next jumps are refused for 30 days
+    env.DB.prepare("UPDATE saves SET data=?, rev=rev+1, updated=?, all_tot=?, best=?, leg=?, ach=?, boss_w=?, ev_w=?, resets=?, play=?, ends=?, winters=? WHERE user_id=? AND rev=?")
+      .bind(JSON.stringify(nd), now, st.all_tot, st.best, st.leg, st.ach, st.boss_w, st.ev_w, st.resets, st.play, st.ends, st.winters, id, cur.rev),
+    env.DB.prepare("DELETE FROM save_backups WHERE user_id = ? AND id NOT IN (SELECT id FROM save_backups WHERE user_id = ? ORDER BY id DESC LIMIT 3)").bind(id, id),
+  ]);
+  const upd = r[r.length - 2];
+  if (!(upd && upd.meta && upd.meta.changes)) return fail(req, env, 409, "They synced just now. Try again.");
+  ctx.waitUntil(Promise.all([...Object.keys(BOARDS).map(x => "/leaderboard?board=" + x), "/stamps/news", "/stamps/top", "/stamps/stats"].map(p => caches.default.delete(new Request(url.origin + p)))));
+  return json(req, env, out);
 }
 
 /* ---------- public data ---------- */
@@ -1675,7 +1794,7 @@ export default {
       }
       if (path === "/save" && m === "PUT") return putSave(req, env, user);
       if (path === "/save" && m === "DELETE") {          // "Reset all progress": drop the save so the leaderboards forget the old numbers
-        await env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id).run();
+        await env.DB.batch([env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id), env.DB.prepare("UPDATE ktca_hold SET hdata = NULL, hfirst = 0 WHERE user_id = ?").bind(user.id)]);   // (and a save waiting for a look, so it can't come back)
         ctx.waitUntil(Promise.all(Object.keys(BOARDS).map(b => caches.default.delete(new Request(url.origin + "/leaderboard?board=" + b)))));
         return json(req, env, { ok: true });
       }
@@ -1698,6 +1817,7 @@ export default {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM saves WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM save_backups WHERE user_id = ?").bind(user.id),
+          env.DB.prepare("DELETE FROM ktca_hold WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(user.id),
           env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
@@ -1729,6 +1849,8 @@ export default {
         }
         return json(req, env, { dry, total: results.length, migrated: report.length, report });
       }
+      if (path === "/admin/ktca/rollback" && m === "POST") return adminKtcaRollback(req, env, user, url, ctx);
+      if (path === "/admin/ktca/hold" && m === "POST") { const r = await adminKtcaHold(req, env, user, ctx); if (r.status === 200) ctx.waitUntil(Promise.all([...Object.keys(BOARDS).map(x => "/leaderboard?board=" + x), "/stamps/news", "/stamps/top", "/stamps/stats"].map(p => caches.default.delete(new Request(url.origin + p))))); return r; }
       if (path === "/admin/ban" && m === "POST") {
         if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
         const b = await req.json().catch(() => ({}));

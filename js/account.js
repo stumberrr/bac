@@ -109,9 +109,9 @@ async function push(keep) {
   busy = true; lastPushAt = Date.now();
   const r = await api("/save", { method: "PUT", body: JSON.stringify({ data, baseRev: rev }), keepalive: !!keep && data.length < 60000 });
   busy = false;
-  if (r.ok) { rev = r.j.rev; LS.set(RV, rev); lastPushed = data; cloud = { ...(cloud || {}), ...localMeta(), rev, updated: Date.now() }; syncNote = "Synced " + new Date().toLocaleTimeString();  if (window.BACStamps) BACStamps.check(); }
+  if (r.ok) { rev = r.j.rev; LS.set(RV, rev); lastPushed = data; cloud = { ...(cloud || {}), ...localMeta(), rev, updated: Date.now() }; syncNote = r.j.held ? "Saved. Your total earned jumped a lot, so it shows on the leaderboards after an admin takes a quick look." : "Synced " + new Date().toLocaleTimeString();  if (window.BACStamps) BACStamps.check(); }
   else if (r.status === 409) { cloud = r.j.cloud; conflict(); }
-  else if (r.status === 422) syncNote = "The cloud refused this save: " + (r.j.error || "invalid") + (r.j.code === "version" ? " (the game was updated; reload the page)" : "");
+  else if (r.status === 422) { syncNote = "The cloud refused this save: " + (r.j.error || "invalid") + (r.j.code === "version" ? " (the game was updated; reload the page)" : ""); if (r.j.code === "jump") jumped(r.j.error); }
   else if (r.status === 429) syncNote = "Syncing too fast; will retry.";
   else if (r.status === 0) syncNote = "Offline; will retry.";
   render();
@@ -123,6 +123,13 @@ async function loadCloud(msg) {
   try { const d = JSON.parse(r.j.data); if (d.ver !== DATA_VERSION) throw 0; } catch (e) { toast("The cloud save is from another version of the game."); return; }
   blockSave = true; try { localStorage.setItem(SAVE_KEY, r.j.data); } catch (e) {}
   LS.set(RV, r.j.cloud.rev); skipIntro(); try { if (msg) sessionStorage.setItem("bac-note", msg); } catch (e) {} location.reload();
+}
+function jumped(why) {   // an admin put the cloud save back to before a jump, and this device still has the jump (the server refuses it): offer the cloud save
+  blocked = true;
+  $("abox").innerHTML = `<div style="font-size:44px">☁️</div><h2>The cloud didn’t take this save</h2><p>${esc(why || "")}</p>
+    <p>Your cloud save still has your progress from before. Load it to keep syncing (the copy on this device is replaced).</p>
+    <div class="mrow" style="justify-content:center"><button class="big" data-x="cloud">Load cloud save</button><button data-x="later">Not now</button></div>`;
+  $("amodal").classList.add("show");
 }
 function conflict() {
   blocked = true;
@@ -387,7 +394,7 @@ $("abody").onclick = async e => {
     if (!a.dataset.c) { a.dataset.c = 1; a.textContent = "Tap again to remove"; setTimeout(() => { a.dataset.c = ""; a.textContent = "Remove"; }, 4000); return; }
     const r = await api("/identity/" + a.dataset.i, { method: "DELETE" }); if (r.ok) { okNote = "Login removed."; await refreshMe(); } else toast(r.j.error || "Couldn’t remove that login.");
   }
-  if (act === "sync") { if (blocked) { blocked = false; const r = await api("/me"); if (r.ok) { cloud = r.j.cloud; reconcile(); } } else { const r = await push(true); if (r && r.ok) toast("Synced ✔"); } }
+  if (act === "sync") { if (blocked) { blocked = false; const r = await api("/me"); if (r.ok) { cloud = r.j.cloud; reconcile(); } } else { const r = await push(true); if (r && r.ok) toast(r.j.held ? "Saved ✔ (waiting for a quick look)" : "Synced ✔"); } }
   if (act === "logout") { await api("/logout", { method: "POST" }); LS.del(TK); LS.del(RV); user = null; ids = []; cloud = null; rev = 0; syncNote = ""; okNote = ""; render(); }
   if (act === "vis") { const r = await api("/settings", { method: "POST", body: JSON.stringify({ public: !user.public }) }); if (r.ok) { user.public = r.j.public; render(); } }
   if (act === "reset") {

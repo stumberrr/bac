@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BAC Call</title>
+<meta name="description" content="Is the BAC call still going? How long it's been, and who's in it, live.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#101119">
+<link rel="manifest" href="live.webmanifest">
+<link rel="icon" type="image/png" sizes="64x64" href="img/icons/live-64.png">
+<link rel="apple-touch-icon" href="img/icons/live-180.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BAC Call">
+<!--
+  live.html  |  📞 the BAC call, live: is it still going, how long, who's in it. Made to be left open (a tab, a spare tablet,
+  or your home screen: it's an app you can add, live.webmanifest + live-sw.js). Not linked from the rest of the site on purpose.
+  Everything comes from the BAC server's /bb/live (which BetterBAC, the Discord plugin, keeps up to date), once a minute.
+  Customize (the sliders button) is saved on this device. Notifications (the bell) are opt-in: the call ended, a new call,
+  milestones, records. They use the browser's own push (no account), see live-sw.js and server/src/betterbac.js.
+-->
+<style>
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/Nunito-800.woff2) format("woff2")}
+:root{--c1:#60FFEC;--c2:#E077FF;--ct:#FAE46C;--live:#3ddc97;--end:#ff6b6b;--warn:#ffc857;--k:1}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font-family:Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:600;-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--ink);overflow-x:hidden;transition:background .6s}
+button{font:inherit;color:inherit}
+a{color:inherit}
+
+/* themes */
+body.th-call{--bg:linear-gradient(135deg,var(--c1),var(--c2));--ink:#fff;--mut:rgba(255,255,255,.82);--box:rgba(10,10,25,.42);--blk:rgba(10,10,25,.3);--line:rgba(255,255,255,.16);--acc:var(--ct);--sh:0 1px 3px rgba(0,0,0,.45);--sheet:#181a26;--sheetInk:#f2f3f7;--chip:rgba(10,10,25,.35)}
+body.th-dark{--bg:radial-gradient(circle at 50% -20%,#2a2f5a,#14151d 60%);--ink:#f2f3f7;--mut:#9aa0ba;--box:#1f212d;--blk:#1a1c27;--line:#2a2d3d;--acc:var(--ct);--sh:none;--sheet:#1f212d;--sheetInk:#f2f3f7;--chip:#2a2d3d}
+body.th-black{--bg:#000;--ink:#e9e9ee;--mut:#8a8a96;--box:#0c0c10;--blk:#000;--line:#1c1c22;--acc:var(--ct);--sh:none;--sheet:#111116;--sheetInk:#e9e9ee;--chip:#15151b}
+body.th-light{--bg:#f3f4fa;--ink:#1b1c2e;--mut:#5d6380;--box:#fff;--blk:#fff;--line:#e2e4ef;--acc:#5b3fd6;--sh:none;--sheet:#fff;--sheetInk:#1b1c2e;--chip:#eef0f8}
+body.th-black .blk,body.th-black .u{box-shadow:inset 0 0 0 1px var(--line)}
+body.th-call .day{color:#fff}
+body.th-light .blk,body.th-light .u{box-shadow:0 4px 18px rgba(30,32,60,.08)}
+body.sz-s{--k:.8}body.sz-l{--k:1.22}
+
+.app{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(16px*var(--k));padding:calc(64px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.bar{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));z-index:5;pointer-events:none}
+.bar>*{pointer-events:auto}.sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:6px 12px 6px 10px;font-weight:800;font-size:13px;letter-spacing:.09em;background:rgba(8,30,22,.72);color:var(--live);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pill i{width:9px;height:9px;border-radius:50%;background:currentColor;animation:pulse 1.8s infinite}
+.pill.end{background:rgba(48,10,14,.75);color:var(--end)}.pill.end i{animation:none}
+.pill.old{color:var(--warn);background:rgba(40,30,6,.75)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,151,.55)}70%{box-shadow:0 0 0 9px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+.ic{width:40px;height:40px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;background:rgba(10,10,25,.35);color:#fff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .4s,transform .1s}
+.ic:active{transform:scale(.94)}.ic svg{width:20px;height:20px}
+body.th-light .ic{background:#fff;color:#1b1c2e;box-shadow:0 2px 10px rgba(30,32,60,.12)}
+body.idle .bar .ic,body.idle .pill{opacity:0}body.idle{cursor:none}
+.pill{transition:opacity .4s}
+
+.hero{text-align:center;width:min(100%,980px);text-shadow:var(--sh)}
+.day{font-weight:800;color:var(--acc);font-size:calc(clamp(18px,3.4vw,30px)*var(--k));letter-spacing:.01em}
+.clock{margin:calc(12px*var(--k)) auto calc(10px*var(--k));display:flex;justify-content:center;gap:calc(clamp(6px,1.4vw,14px)*var(--k))}
+.u{background:var(--box);border-radius:calc(16px*var(--k));padding:calc(12px*var(--k)) 4px calc(9px*var(--k));flex:0 1 calc(140px*var(--k));min-width:0}
+.u b{display:block;font-weight:800;font-size:calc(clamp(30px,9vw,92px)*var(--k));line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.u span{display:block;margin-top:6px;font-size:calc(clamp(9px,2.2vw,12px)*var(--k));color:var(--acc);letter-spacing:.12em;text-transform:uppercase;font-weight:800}
+.line{font-weight:800;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.02em;font-size:calc(clamp(40px,12vw,150px)*var(--k))}
+.line small{font-size:.55em;opacity:.9}
+.lab{margin-top:8px;font-size:calc(12px*var(--k));letter-spacing:.14em;text-transform:uppercase;color:var(--acc);font-weight:800}
+.subl{color:var(--mut);font-size:calc(14px*var(--k));line-height:1.5}
+.subl b{color:var(--ink)}
+
+.cols{display:grid;gap:calc(14px*var(--k));width:min(100%,980px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){.cols.two{grid-template-columns:1.15fr 1fr}}
+.blk{background:var(--blk);border-radius:calc(20px*var(--k));padding:calc(16px*var(--k)) calc(18px*var(--k));min-width:0;text-shadow:var(--sh)}
+.h{font-size:calc(13px*var(--k));letter-spacing:.1em;text-transform:uppercase;color:var(--mut);font-weight:800;display:flex;align-items:baseline;gap:8px}
+.h b{font-size:calc(22px*var(--k));letter-spacing:0;text-transform:none;color:var(--ink)}
+.faces{display:flex;flex-wrap:wrap;gap:calc(8px*var(--k));margin-top:calc(10px*var(--k))}
+.face{display:flex;align-items:center;gap:9px;background:var(--chip);border-radius:999px;padding:5px 12px 5px 5px;min-width:0;max-width:100%}
+.face img,.face .av{width:calc(34px*var(--k));height:calc(34px*var(--k));border-radius:50%;flex:none;background:var(--line);object-fit:cover}
+.face .av{display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--ink)}
+.face div{min-width:0;display:flex;flex-direction:column;line-height:1.15}
+.face b{font-size:calc(14px*var(--k));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.face small{font-size:calc(12px*var(--k));color:var(--mut);font-variant-numeric:tabular-nums}
+.more{align-self:center;color:var(--mut);font-size:13px;padding:0 6px}
+.nobody{margin-top:8px;color:var(--mut);font-size:calc(14px*var(--k))}
+.nx{font-weight:800;font-size:calc(clamp(24px,4.4vw,36px)*var(--k));font-variant-numeric:tabular-nums;margin:6px 0 2px}
+.prog{height:calc(10px*var(--k));border-radius:999px;background:var(--line);overflow:hidden;margin:10px 0 7px}
+.prog i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--c2),var(--acc))}
+body.th-call .prog{background:rgba(10,10,25,.35)}body.th-call .prog i{background:var(--ct)}
+.mut{color:var(--mut);font-size:calc(13px*var(--k))}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.chips span{background:var(--chip);border-radius:999px;padding:6px 11px;font-size:calc(13px*var(--k));font-variant-numeric:tabular-nums}
+.chips b{font-weight:800}
+.foot{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;color:var(--mut);font-size:calc(13px*var(--k));text-shadow:var(--sh)}
+.foot a{color:var(--ink);font-weight:800;text-decoration:none;border-bottom:1px solid var(--line)}
+.foot .warn{color:var(--warn)}
+body.th-call .foot .warn{color:#fff3c4}
+[hidden]{display:none!important}
+
+/* the customize sheet */
+.sheet{position:fixed;inset:0;z-index:20;display:flex;justify-content:flex-end;background:rgba(0,0,0,.45);animation:fade .18s}
+.sheetin{width:min(420px,100%);height:100%;overflow:auto;background:var(--sheet);color:var(--sheetInk);padding:max(18px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));box-shadow:-20px 0 50px rgba(0,0,0,.35);animation:slide .22s ease-out;text-shadow:none}
+@keyframes fade{from{opacity:0}}@keyframes slide{from{transform:translateX(30px);opacity:.4}}
+@media(max-width:560px){.sheet{align-items:flex-end}.sheetin{height:auto;max-height:88%;border-radius:22px 22px 0 0;width:100%;animation:up .22s ease-out}@keyframes up{from{transform:translateY(40px);opacity:.4}}}
+.sheetin header{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.sheetin h2{margin:0;font-size:22px;font-weight:800}
+.sheetin .ic{background:rgba(128,132,150,.18);color:inherit;backdrop-filter:none}
+.grp{border-top:1px solid rgba(128,132,150,.22);padding:14px 0 6px}
+.grp h3{margin:0 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.65}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;font-size:15px}
+label.row{cursor:pointer}
+.seg{display:flex;background:rgba(128,132,150,.16);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+.seg button{border:0;background:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:800;cursor:pointer;opacity:.75}
+.seg button.on{background:var(--sheetInk);color:var(--sheet);opacity:1}
+.sw{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:rgba(128,132,150,.45);position:relative;cursor:pointer;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.sw:checked{background:#3ddc97}.sw:checked::after{transform:translateX(18px)}
+.sw:focus-visible,.seg button:focus-visible,.btn:focus-visible{outline:2px solid #6aa8ff;outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.btn{border:0;border-radius:999px;padding:9px 16px;font-weight:800;font-size:14px;cursor:pointer;background:rgba(128,132,150,.2)}
+.btn.go{background:#5865F2;color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.note{font-size:13px;opacity:.75;line-height:1.45;margin:6px 0}
+.note.bad{color:#ff8a8a;opacity:1}
+.toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#1b1c2e;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.35);animation:fade .2s}
+</style>
+</head>
+<body class="th-call sz-m">
+<div class="bar">
+  <span class="pill" id="pill"><i></i><span id="pillT">LIVE</span></span>
+  <span class="sp"></span>
+  <button class="ic" id="bellB" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+  <button class="ic" id="setB" aria-label="Customize" title="Customize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+</div>
+<main class="app">
+  <section class="hero">
+    <div class="day" id="day">The BAC call</div>
+    <div class="clock" id="clock"></div>
+    <div class="subl" id="sub"></div>
+  </section>
+  <div class="cols two" id="cols">
+    <section class="blk" id="who"><div class="h"><b id="cnt">-</b><span id="cntT">in the call</span></div><div class="faces" id="faces"></div></section>
+    <section class="blk" id="next"><div class="h">Next</div><div class="nx" id="nxN"></div><div class="mut" id="nxIn"></div><div class="prog"><i id="nxBar"></i></div><div class="mut" id="nxWhen"></div></section>
+  </div>
+  <div class="cols" id="cols2"><section class="blk" id="today"><div class="h">Today</div><div class="chips" id="todayC"></div></section></div>
+  <footer class="foot" id="foot"><a href="tracker.html#bbstats" target="_blank" rel="noopener" id="lb">Leaderboards</a><span id="chk"></span></footer>
+</main>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shT">
+  <div class="sheetin">
+    <header><h2 id="shT">Customize</h2><button class="ic" id="shX" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="grp"><h3>Look</h3>
+      <div class="row"><span>Theme</span><div class="seg" data-k="theme"><button data-v="call">Call colors</button><button data-v="dark">Dark</button><button data-v="black">Black</button><button data-v="light">Light</button></div></div>
+      <div class="row"><span>Clock</span><div class="seg" data-k="clock"><button data-v="boxes">Boxes</button><button data-v="line">Days</button><button data-v="hours">Hours</button></div></div>
+      <div class="row"><span>Size</span><div class="seg" data-k="size"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div></div>
+    </div>
+    <div class="grp"><h3>Show</h3>
+      <label class="row">Seconds<input type="checkbox" class="sw" data-show="secs"></label>
+      <label class="row">Day number<input type="checkbox" class="sw" data-show="day"></label>
+      <label class="row">When it started<input type="checkbox" class="sw" data-show="sub"></label>
+      <label class="row">Who's in the call<input type="checkbox" class="sw" data-show="who"></label>
+      <label class="row">Next milestone<input type="checkbox" class="sw" data-show="next"></label>
+      <label class="row">Today<input type="checkbox" class="sw" data-show="today"></label>
+      <label class="row">Last checked<input type="checkbox" class="sw" data-show="chk"></label>
+    </div>
+    <div class="grp"><h3>Screen</h3>
+      <label class="row" id="wakeR">Keep the screen on<input type="checkbox" class="sw" id="wake"></label>
+      <label class="row">Hide the buttons after a few seconds<input type="checkbox" class="sw" data-opt="idle"></label>
+      <div class="btns"><button class="btn" id="fsB">Full screen</button></div>
+    </div>
+    <div class="grp" id="nG"><h3>Notifications</h3>
+      <p class="note" id="nSt"></p>
+      <div id="nOpts">
+        <label class="row">The call ends<input type="checkbox" class="sw" data-n="e"></label>
+        <label class="row">A new call starts<input type="checkbox" class="sw" data-n="n"></label>
+        <label class="row">Milestones, like 400 days<input type="checkbox" class="sw" data-n="m"></label>
+        <label class="row">Records, like the most people at once<input type="checkbox" class="sw" data-n="r"></label>
+      </div>
+      <div class="btns"><button class="btn go" id="nOn">Turn on</button><button class="btn" id="nTest" hidden>Send a test</button><button class="btn" id="nOff" hidden>Turn off</button></div>
+    </div>
+    <div class="grp" id="iG"><h3>Home screen</h3>
+      <p class="note" id="iSt"></p>
+      <div class="btns"><button class="btn go" id="iB" hidden>Add to home screen</button></div>
+    </div>
+    <p class="note">BAC: Back And Committed · <a href="tracker.html" target="_blank" rel="noopener">The tracker</a></p>
+  </div>
+</div>
+
+<script src="shared/callclock.js"></script>
+<script>
+(function () {
+  const C = window.BACCall, API = C.API, $ = id => document.getElementById(id), body = document.body;
+  const S = 1e3, MIN = 6e4, H = 36e5, D = 864e5, p2 = n => String(n).padStart(2, "0"), nf = n => Number(n).toLocaleString("en-US");
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const hms = ms => { const s = Math.max(0, Math.floor(ms / S)); return Math.floor(s / 3600) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60); };   // (never rounds up)
+  const when = (t, time) => new Date(t).toLocaleString(undefined, Object.assign({ month: "short", day: "numeric", year: "numeric" }, time ? { hour: "numeric", minute: "2-digit" } : {}));
+
+  /* ---- your layout (saved on this device) ---- */
+  const DEF = { theme: "call", clock: "boxes", size: "m", show: { secs: true, day: true, sub: true, who: true, next: true, today: true, chk: true }, idle: true, wake: false };
+  let opt = DEF;
+  try { const o = JSON.parse(localStorage.getItem("bac-live") || "null"); if (o) opt = Object.assign({}, DEF, o, { show: Object.assign({}, DEF.show, o.show) }); } catch (e) { /* */ }
+  const qs = new URLSearchParams(location.search);   // (live.html?theme=black&clock=line&size=l, for a screen you set up once)
+  for (const k of ["theme", "clock", "size"]) if (qs.get(k)) opt[k] = qs.get(k);
+  const save = () => { try { localStorage.setItem("bac-live", JSON.stringify(opt)); } catch (e) { /* */ } };
+  function applyLook() {
+    body.className = body.className.replace(/\b(th|sz)-\S+/g, "").trim() + ` th-${opt.theme} sz-${opt.size}`;
+    for (const seg of document.querySelectorAll(".seg")) for (const b of seg.children) b.classList.toggle("on", b.dataset.v === opt[seg.dataset.k]);
+    for (const el of document.querySelectorAll("[data-show]")) el.checked = !!opt.show[el.dataset.show];
+    for (const el of document.querySelectorAll("[data-opt]")) el.checked = !!opt[el.dataset.opt];
+    $("day").hidden = !opt.show.day; $("sub").hidden = !opt.show.sub; $("chk").hidden = !opt.show.chk;
+    lastKey = ""; draw(Date.now());
+    const meta = document.querySelector('meta[name="theme-color"]'); meta.content = opt.theme === "light" ? "#f3f4fa" : opt.theme === "black" ? "#000000" : "#101119";
+  }
+
+  /* ---- what the server says (/bb/live, once a minute while this is on screen) ---- */
+  let live = null, gotAt = 0, failed = false, loading = false;
+  async function load() {
+    if (loading) return; loading = true;
+    try {
+      const r = await fetch(API + "/bb/live", { cache: "no-store" }); if (!r.ok) throw new Error(r.status);
+      live = await r.json(); gotAt = Date.now(); failed = false; C.feed(live);
+    } catch (e) { failed = true; }
+    loading = false; lastKey = ""; draw(Date.now());
+  }
+  setInterval(() => { if (document.visibilityState === "visible") load(); }, 60e3);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - gotAt > 30e3) load(); if (document.visibilityState === "visible") wakeOn(); });
+
+  /* ---- drawing ---- */
+  let lastKey = "";
+  function clockHtml(st, to) {
+    const q = st.parts, secs = opt.show.secs;
+    if (opt.clock === "line") {
+      const s = Math.floor(Math.max(0, to - st.start) / S);
+      return `<div><div class="line">${nf(Math.floor(s / 86400))}<small>:</small>${p2(Math.floor(s % 86400 / 3600))}<small>:</small>${p2(Math.floor(s % 3600 / 60))}${secs ? `<small>:</small>${p2(s % 60)}` : ""}</div><div class="lab">days : hours : minutes${secs ? " : seconds" : ""}</div></div>`;
+    }
+    if (opt.clock === "hours") {
+      const s = Math.floor(Math.max(0, to - st.start) / S);
+      return `<div><div class="line">${nf(Math.floor(s / 3600))}<small>:</small>${p2(Math.floor(s % 3600 / 60))}${secs ? `<small>:</small>${p2(s % 60)}` : ""}</div><div class="lab">hours : minutes${secs ? " : seconds" : ""}</div></div>`;
+    }
+    const u = (v, l) => `<div class="u"><b>${v}</b><span>${l}</span></div>`;
+    return (q.y ? u(q.y, q.y === 1 ? "year" : "years") : "") + u(q.d, q.d === 1 ? "day" : "days") + u(p2(q.h), "hours") + u(p2(q.m), "minutes") + (secs ? u(p2(q.s), "seconds") : "");
+  }
+  function draw(now) {
+    const st = C.state(now), to = st.end ? st.end : now, key = Math.floor(now / S) + "|" + (gotAt || 0);
+    if (key === lastKey) return; lastKey = key;
+    const [c1, c2, ct] = st.colors, r = document.documentElement.style; r.setProperty("--c1", c1); r.setProperty("--c2", c2); r.setProperty("--ct", ct);
+    // status
+    const checked = st.checked, stale = checked && now - checked > 10 * MIN;
+    $("pill").className = "pill" + (st.ended ? " end" : stale ? " old" : ""); $("pillT").textContent = st.ended ? "ENDED" : "LIVE";
+    $("day").textContent = st.ended ? "The call ended" : `Day ${nf(st.parts.day)}`;   // full days in the call, like the tracker (never rounded up: 365 at one year)
+    $("clock").innerHTML = clockHtml(st, to);
+    $("sub").innerHTML = st.ended ? `It lasted <b>${esc(C.dhms(st.end - st.start))}</b> and ended ${esc(when(st.end, true))}`
+      : `Started ${esc(new Date(st.start).toLocaleString(undefined, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }))}${st.first ? "" : " (a new call)"}`;
+    // who's in it
+    const who = $("who"), L = live;
+    who.hidden = !opt.show.who || st.ended;
+    if (!who.hidden) {
+      const n = L ? L.count : null, list = L ? [...L.in].sort((a, b) => (a[3] || now) - (b[3] || now)) : [];
+      $("cnt").textContent = n == null ? "-" : nf(n); $("cntT").textContent = n === 1 ? "person in the call" : "people in the call";
+      const face = ([u, name, av, since]) => `<div class="face">${av ? `<img src="${esc(av)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av',textContent:'${esc(String(name || "?").slice(0, 1).toUpperCase())}'}))">` : `<span class="av">${esc(String(name || "?").slice(0, 1).toUpperCase())}</span>`}<div><b>${esc(name)}</b><small>${since ? "in for " + hms(now - since) : "just joined"}</small></div></div>`;
+      $("faces").innerHTML = !L ? `<div class="nobody">${failed ? "Couldn't reach the BAC server." : "Loading…"}</div>` : n === 0 ? '<div class="nobody">Nobody right now.</div>'
+        : list.map(face).join("") + (n > list.length ? `<span class="more">+${n - list.length} more</span>` : "");
+    }
+    // next milestone
+    const nx = $("next"), m = st.next;
+    nx.hidden = !opt.show.next || st.ended || !m;
+    if (!nx.hidden) {
+      const from = st.start;   // (the bar counts from the call's start, like the tracker's)
+      const pct = Math.max(0, Math.min(100, (now - from) / (m.at - from) * 100));
+      $("nxN").textContent = m.n; $("nxIn").textContent = "in " + C.dhms(m.at - now);
+      $("nxBar").style.width = pct.toFixed(2) + "%"; $("nxWhen").textContent = `${when(m.at, m.exact)} · ${Math.floor(pct * 10) / 10}%`;
+    }
+    $("cols").classList.toggle("two", !who.hidden && !nx.hidden);
+    // today
+    const td = $("today"); td.hidden = !opt.show.today || !L;
+    if (!td.hidden) {
+      const t = L.today, liveAdd = !st.ended && gotAt ? Math.max(0, now - gotAt) * (L.count || 0) : 0, avg = t.covered > MIN ? Math.floor(t.pms / t.covered * 10) / 10 : null;
+      $("todayC").innerHTML = `<span><b>${hms(t.pms + liveAdd)}</b> in the call, everyone together</span>${t.peak ? `<span><b>${nf(t.peak)}</b> most at once</span>` : ""}<span><b>${nf(t.msgs)}</b> messages</span>${avg !== null ? `<span>average <b>${avg.toLocaleString("en-US", { maximumFractionDigits: 1 })}</b> ${avg === 1 ? "person" : "people"} in the call</span>` : ""}`;
+    }
+    $("cols2").hidden = td.hidden;
+    // last checked
+    if (opt.show.chk) {
+      $("chk").className = stale || failed ? "warn" : "";
+      $("chk").textContent = failed && !gotAt ? "Can't reach the BAC server right now. The clock keeps counting."
+        : failed ? "Offline. The clock keeps counting." : !checked ? "" : stale ? `Last checked ${C.ago(checked)}. Nobody with BetterBAC is online, so this might be behind.` : `Last checked ${C.ago(checked)}`;
+    }
+  }
+  setInterval(() => draw(Date.now()), 250);
+
+  /* ---- customize ---- */
+  const sheet = $("sheet");
+  const openSheet = focus => { sheet.hidden = false; drawNotif(); drawInstall(); const el = focus && $(focus); if (el) el.scrollIntoView({ block: "start" }); };
+  $("setB").onclick = () => openSheet(); $("bellB").onclick = () => openSheet("nG"); $("shX").onclick = () => { sheet.hidden = true; };
+  sheet.addEventListener("click", e => { if (e.target === sheet) sheet.hidden = true; });
+  addEventListener("keydown", e => { if (e.key === "Escape") sheet.hidden = true; });
+  for (const seg of document.querySelectorAll(".seg")) seg.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; opt[seg.dataset.k] = b.dataset.v; save(); applyLook(); });
+  for (const el of document.querySelectorAll("[data-show]")) el.onchange = () => { opt.show = Object.assign({}, opt.show, { [el.dataset.show]: el.checked }); save(); applyLook(); };
+  for (const el of document.querySelectorAll("[data-opt]")) el.onchange = () => { opt[el.dataset.opt] = el.checked; save(); idle(); };
+  // full screen, and keeping the screen on
+  const fsOk = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  $("fsB").hidden = !fsOk;
+  $("fsB").onclick = () => { const d = document; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else { const el = d.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); sheet.hidden = true; } };
+  let lock = null;
+  async function wakeOn() { if (!opt.wake || !("wakeLock" in navigator) || lock || document.visibilityState !== "visible") return; try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); } catch (e) { /* not allowed right now */ } }
+  $("wakeR").hidden = !("wakeLock" in navigator);
+  $("wake").checked = !!opt.wake;
+  $("wake").onchange = async () => { opt.wake = $("wake").checked; save(); if (opt.wake) wakeOn(); else if (lock) { await lock.release(); lock = null; } };
+  // the buttons fade when you're not using them (so it's just the clock)
+  let idleT = 0;
+  function idle() { body.classList.remove("idle"); clearTimeout(idleT); if (opt.idle && sheet.hidden) idleT = setTimeout(() => { if (sheet.hidden) body.classList.add("idle"); }, 4000); }
+  for (const ev of ["pointermove", "pointerdown", "keydown", "touchstart"]) addEventListener(ev, idle, { passive: true });
+  function toast(t) { const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 3200); }
+
+  /* ---- the app: its service worker (offline, and notifications) and adding it to your home screen ---- */
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let reg = null, installEv = null;
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("live-sw.js", { scope: "./live.html" }).then(r => { reg = r; drawNotif(); }).catch(() => { /* */ });
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; drawInstall(); });
+  addEventListener("appinstalled", () => { installEv = null; drawInstall(); toast("Added. Open it from your home screen."); });
+  function drawInstall() {
+    const t = $("iSt"), b = $("iB");
+    b.hidden = !installEv;
+    t.textContent = standalone ? "You're using it from your home screen." : installEv ? "Add it as an app, so it's one tap away (it works offline too)."
+      : iOS ? "Tap the Share button, then Add to Home Screen. It opens like an app." : "Use your browser's Install or Add to Home screen option. It opens like an app.";
+  }
+  $("iB").onclick = async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) { /* */ } installEv = null; drawInstall(); };
+
+  /* ---- notifications (opt-in): the browser's own push, no account. What you picked is also kept where the service worker can read it ---- */
+  const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const KINDS = { e: "the call ending", n: "a new call", m: "milestones", r: "records" };
+  async function shared(patch) {   // { prefs, seen, testAt }: shared with live-sw.js
+    let st = { prefs: "", seen: [], testAt: 0 };
+    try { const c = await caches.open("bb-live-state"), r = await c.match("state"); if (r) st = Object.assign(st, await r.json()); if (patch) { st = Object.assign(st, patch); await c.put("state", new Response(JSON.stringify(st), { headers: { "Content-Type": "application/json" } })); } } catch (e) { /* */ }
+    return st;
+  }
+  const picked = () => [...document.querySelectorAll("[data-n]")].filter(x => x.checked).map(x => x.dataset.n).join("");
+  const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4), raw = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+  const post = (path, o) => fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({})) }));
+  async function currentSub() { try { const r = reg || await navigator.serviceWorker.getRegistration("./live.html"); return r ? await r.pushManager.getSubscription() : null; } catch (e) { return null; } }
+  async function drawNotif() {
+    const st = $("nSt"), on = $("nOn"), test = $("nTest"), off = $("nOff"), opts = $("nOpts");
+    const sh = await shared(), sub = canPush ? await currentSub() : null, isOn = !!(sub && sh.prefs);
+    for (const x of document.querySelectorAll("[data-n]")) x.checked = sh.prefs ? sh.prefs.includes(x.dataset.n) : true;
+    st.className = "note";
+    if (!canPush) { st.textContent = iOS && !standalone ? "On iPhone and iPad: add this page to your Home Screen first (Share, then Add to Home Screen), then open it from there and turn notifications on." : "This browser can't do notifications."; opts.hidden = true; on.hidden = test.hidden = off.hidden = true; return; }
+    if (Notification.permission === "denied") { st.textContent = "Notifications are blocked for this site. You can allow them in your browser's settings."; st.className = "note bad"; opts.hidden = true; on.hidden = test.hidden = off.hidden = true; return; }
+    opts.hidden = false;
+    st.textContent = isOn ? "On for " + listOf(Object.keys(KINDS).filter(k => sh.prefs.includes(k)).map(k => KINDS[k])) + ". Only on this device." : "Get a notification when something happens in the BAC call. Nothing else, and you can turn it off any time.";
+    on.hidden = false; on.textContent = isOn ? "Save" : "Turn on"; test.hidden = off.hidden = !isOn;
+  }
+  const listOf = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  $("nOn").onclick = async () => {
+    const prefs = picked(), btn = $("nOn"); if (!prefs) return toast("Pick at least one.");
+    btn.disabled = true;
+    try {
+      if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") { drawNotif(); return toast("Notifications weren't allowed."); }
+      const r = reg || await navigator.serviceWorker.ready, key = b64((await (await fetch(API + "/bb/push/key")).json()).key);
+      let sub = await r.pushManager.getSubscription();
+      if (sub && sub.options && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey).join() !== key.join()) { await sub.unsubscribe(); sub = null; }   // (the server's key changed)
+      if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const res = await post("/bb/push/sub", { endpoint: sub.endpoint, prefs });
+      if (!res.ok) throw new Error(res.j.error || "The BAC server said no.");
+      await shared({ prefs: res.j.prefs }); toast("Notifications are on.");
+    } catch (e) { toast(e && e.message && e.message.length < 90 ? e.message : "Couldn't turn them on. Try again in a minute."); }
+    btn.disabled = false; drawNotif();
+  };
+  $("nTest").onclick = async () => { const sub = await currentSub(); if (!sub) return drawNotif(); await shared({ testAt: Date.now() }); const r = await post("/bb/push/test", { endpoint: sub.endpoint }).catch(() => ({ ok: false, j: {} })); toast(r.ok ? "Sent. It should show up in a few seconds." : r.j.error || "Couldn't send it."); };
+  $("nOff").onclick = async () => { const sub = await currentSub(); if (sub) { await post("/bb/push/unsub", { endpoint: sub.endpoint }).catch(() => 0); await sub.unsubscribe().catch(() => 0); } await shared({ prefs: "" }); toast("Notifications are off."); drawNotif(); };
+
+  applyLook(); idle(); load(); wakeOn();
+})();
+</script>
+</body></html>

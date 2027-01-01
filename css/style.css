@@ -284,7 +284,8 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 
 /* ---- notices + admin panel ---- */
 .ntcb{max-width:420px}.ntcq{margin:6px 0 12px;padding:10px 14px;border-left:4px solid var(--pri);background:var(--bg2,#0001);border-radius:10px;font-size:14px;text-align:left;word-break:break-word;font-style:italic}
-.admb{max-width:560px;width:100%;text-align:left}.admr{padding:10px 0;border-top:1px solid #8883}.admt{margin:4px 0 8px;font-size:14px;word-break:break-word;white-space:pre-wrap}.admr button{padding:6px 10px;font-size:13px}
+.admb{max-width:560px;width:100%;text-align:left}.admundo{margin-left:4px;padding:2px 8px}.admpt{margin:2px 0;padding:3px 8px}.admpt.jump{outline:2px solid var(--warn)}.admr{padding:10px 0;border-top:1px solid #8883}.admt{margin:4px 0 8px;font-size:14px;word-break:break-word;white-space:pre-wrap}.admr button{padding:6px 10px;font-size:13px}
+.admwait{margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--warn) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);font-size:13px;line-height:1.4}.admwait .mrow{margin-top:6px;gap:6px;flex-wrap:wrap}.admr.admheld{border-color:color-mix(in srgb,var(--warn) 55%,transparent)}
 
 /* ---- settings, pause, Lurk Mode, subtitles ---- */
 .setb{max-width:440px;width:100%;text-align:left}.setb h2{margin:0}.setsec{padding:10px 0;border-top:1px solid var(--line)}.setsec>b{display:block;margin-bottom:6px}
