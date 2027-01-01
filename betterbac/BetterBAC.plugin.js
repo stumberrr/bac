@@ -2,14 +2,14 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.1.0
+ * @version 0.1.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
  */
 
 /* =====================================================================================================
-   BetterBAC  |  📞 the BAC call, right in Discord
+   BetterBAC  |  the BAC call, right in Discord
    Made to be read and changed. The parts, in order (search for the ==== lines):
       1. SETTINGS YOU CAN CHANGE      the GC, the server, how often it reports, the features (all on at first)
       2. BETTERDISCORD                the few BetterDiscord things it uses: saving, popups, CSS, web requests
@@ -228,7 +228,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.1.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.1.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -246,11 +246,11 @@ const App = {
     if (typeof j.out === "boolean") this.me.out = j.out;
     if (typeof j.msv === "number" && j.msv !== Milestones.msv) Milestones.refresh();
   },
-  tier: -1,
-  colors(now) {   // the gradient for how many days the call has lasted (100+, 200+, 300+...)
+  colorCss: "",
+  colors(now) {   // the gradient for how many days the call has lasted (100+, 200+, 300+...), in its own small stylesheet
     const c = this.callInfo(), days = Math.floor(((c.live ? now : c.end) - c.start) / DAY), G = CONFIG.GRADIENTS, k = Math.max(0, Math.min(G.length - 1, Math.floor(days / 100)));
-    if (k === this.tier) return; this.tier = k;
-    const r = document.documentElement.style; r.setProperty("--bbac-g1", G[k][0]); r.setProperty("--bbac-g2", G[k][1]); r.setProperty("--bbac-gt", G[k][2]);
+    const css = `:root{--bbac-g1:${G[k][0]};--bbac-g2:${G[k][1]};--bbac-gt:${G[k][2]}}`;
+    if (css !== this.colorCss || !document.getElementById("bd-" + NAME + "-colors") && !document.querySelector(`style[id$="${NAME}-colors"]`)) { this.colorCss = css; P.css(NAME + "-colors", css); }
   },
   tick() {   // every second: the timers, colors and milestone checks
     const now = Date.now(); this.colors(now);
@@ -298,10 +298,10 @@ const Spots = {
     const bar = head.querySelector('[class*="toolbar"]') || head;
     this.put("head", head, null, t => bar.prepend(t));
   },
-  dm() {   // the GC's row in the DM list: on the right, like Discord's own call timer
+  dm() {   // the GC's row in the DM list: on the right, in hours:minutes:seconds like Discord's own call timer
     const a = document.querySelector(`a[href="/channels/@me/${CONFIG.GC}"]`);
     if (!a || !settings.dmTimer || !App.callInfo().live) { this.drop("dm"); return; }
-    this.put("dm", a, null, t => (a.querySelector('[class*="layout"]') || a).appendChild(t));
+    this.put("dm", a, "hms", t => (a.querySelector('[class*="layout"]') || a).appendChild(t));
   },
   voice() {   // under "Voice Connected" while you're in the call
     const status = document.querySelector('[class*="rtcConnectionStatus"]');
@@ -349,8 +349,7 @@ const Milestones = {
 };
 function celebrate(m, late) {   // the popup, confetti and chime
   const box = document.createElement("div"); box.className = "bbac-pop";
-  box.innerHTML = `<div class="bbac-pop-e"></div><div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
-  box.querySelector(".bbac-pop-e").textContent = m.e || "";
+  box.innerHTML = `<div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
   box.querySelector(".bbac-pop-t").textContent = "The call hit " + m.name;
   box.querySelector(".bbac-pop-n").textContent = [m.note, late ? ago(m.at) : ""].filter(Boolean).join(" · ");
   const bye = () => { box.classList.add("bye"); setTimeout(() => box.remove(), 400); };
@@ -412,10 +411,11 @@ const Tab = {
         <div class="bbac-next"><div class="bbac-next-t"></div><div class="bbac-bar"><i></i></div><div class="bbac-row"><span class="bbac-next-a"></span><span class="bbac-next-b"></span></div></div>
         <div class="bbac-btns"></div><div class="bbac-last"></div></section>
       <section class="bbac-card bbac-add" hidden></section>
-      <section class="bbac-card"><h2>🎙️ In the call now</h2><div class="bbac-now"><div class="bbac-muted">Loading…</div></div></section>
-      <section class="bbac-card"><h2>🏆 Leaderboards</h2><div class="bbac-tabs"></div><ol class="bbac-lb"><li class="bbac-muted">Loading…</li></ol></section>
+      <section class="bbac-card"><h2>In the call now</h2><div class="bbac-now"><div class="bbac-muted">Loading…</div></div></section>
+      <section class="bbac-card"><h2>Leaderboards</h2><div class="bbac-tabs"></div><ol class="bbac-lb"><li class="bbac-muted">Loading…</li></ol></section>
       <section class="bbac-card bbac-soon">Coming soon: the year heatmap with everyone's daily stats, hall of fame, badges, activity feed, today's stats, profile cards, compare, predictions, the ring screen and ringtones.</section></div>`;
     p.querySelector(".bbac-x").onclick = () => this.close();
+    p.addEventListener("mousedown", e => { if (e.target === p) this.close(); });   // clicking outside the page closes it
     p.addEventListener("keydown", e => { if (e.key === "Escape") this.close(); });
     document.body.appendChild(p); p.tabIndex = -1; p.focus();
     this.drawButtons(); this.drawTabs(); this.tick(Date.now()); this.load(true);
@@ -425,21 +425,21 @@ const Tab = {
     const b = this.page.querySelector(".bbac-btns"); b.innerHTML = "";
     const btn = (text, fn, cls = "") => { const x = document.createElement("button"); x.className = "bbac-btn " + cls; x.textContent = text; x.onclick = fn; b.appendChild(x); return x; };
     if (Discord.gc()) {
-      btn("💬 Open the GC", () => { if (Discord.openGC()) this.close(); else P.toast("Couldn't open the GC from here. Find it in your DMs.", "warn"); });
-      btn("📞 Join the call", () => {
+      btn("Open the GC", () => { if (Discord.openGC()) this.close(); else P.toast("Couldn't open the GC from here. Find it in your DMs.", "warn"); });
+      btn("Join the call", () => {
         const r = Discord.join();
         if (r === "ok") this.close();
         else P.toast(r === "nocall" ? "There's no BAC call going right now." : r === "nobutton" ? "Couldn't find Discord's join button. Join from the GC instead." : "You're not in the GC.", "warn");
       }, "bbac-go");
     } else {
-      btn("🙋 Ask to be added to the GC", async e => {
+      btn("Ask to be added to the GC", async e => {
         const name = (Discord.person(Discord.me()) || [])[1] || (Discord.person(Discord.me()) || [])[0] || "";
         const r = await P.json(CONFIG.API + "/bb/addme", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, name }) }).catch(() => ({ ok: false }));
         if (r.ok) { e.target.textContent = "Request sent"; e.target.disabled = true; }
         else P.toast("Couldn't send that. BetterBAC needs to report once first; try again in a minute.", "warn");
       }, "bbac-go");
     }
-    btn("🌐 Tracker website", () => P.open(CONFIG.SITE + "tracker.html"));
+    btn("Tracker website", () => P.open(CONFIG.SITE + "tracker.html"));
   },
   drawTabs() {
     const T = [["time", "Call time"], ["week", "This week"], ["long", "Longest session"], ["msgs", "Messages"], ["weekMsgs", "Messages this week"], ["streak", "Streaks"]];
@@ -466,7 +466,8 @@ const Tab = {
     const w = this.who(uid), li = document.createElement("li"); if (uid === Discord.me()) li.className = "me";
     li.innerHTML = `<span class="bbac-rank"></span><img alt=""><span class="bbac-name"></span><span class="bbac-val"></span>`;
     li.querySelector(".bbac-rank").textContent = "#" + rank; li.querySelector("img").src = w.pic;
-    li.querySelector(".bbac-name").textContent = w.name + (w.plugin ? " 📞" : ""); li.querySelector(".bbac-val").textContent = value;
+    li.querySelector(".bbac-name").textContent = w.name; li.querySelector(".bbac-val").textContent = value;
+    if (w.plugin) { const d = document.createElement("i"); d.className = "bbac-has"; d.title = "Has BetterBAC"; li.querySelector(".bbac-name").appendChild(d); }
     if (extra) li.title = extra; return li;
   },
   drawBoard() {
@@ -496,7 +497,7 @@ const Tab = {
   drawAdd() {
     const box = this.page && this.page.querySelector(".bbac-add"); if (!box) return;
     if (!this.addList.length) { box.hidden = true; return; }
-    box.hidden = false; box.innerHTML = "<h2>🙋 Want to join the GC</h2>";
+    box.hidden = false; box.innerHTML = "<h2>Want to join the GC</h2>";
     for (const a of this.addList) {
       const row = document.createElement("div"); row.className = "bbac-person";
       row.innerHTML = `<img alt=""><div><b></b><span class="bbac-muted"></span></div><button class="bbac-btn bbac-go">Added ✓</button><button class="bbac-btn">Dismiss</button>`;
@@ -521,13 +522,13 @@ const Tab = {
     const nt = this.page.querySelector(".bbac-next");
     if (m && c.live) {
       nt.hidden = false; const a = l ? l.at : c.start, pc = Math.min(100, Math.max(0, (now - a) / (m.at - a) * 100));
-      this.page.querySelector(".bbac-next-t").textContent = `Next: ${m.e || ""} ${m.name} in ${dhms(m.at - now)}`;
+      this.page.querySelector(".bbac-next-t").textContent = `Next: ${m.name} in ${dhms(m.at - now)}`;
       this.page.querySelector(".bbac-bar i").style.width = pc.toFixed(2) + "%";
       this.page.querySelector(".bbac-next-a").textContent = l ? l.name : "the start";
       this.page.querySelector(".bbac-next-b").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "% · " + when(m.at, m.exact);
     } else nt.hidden = true;
     const s = App.stats, last = s && s.last;
-    this.page.querySelector(".bbac-last").textContent = last ? `Last checked ${ago(last)} · ${s.watching || 0} BetterBAC ${s.watching === 1 ? "install" : "installs"} watching` : "";
+    this.page.querySelector(".bbac-last").textContent = last ? `Last checked ${ago(last)}` + (App.me.admin ? ` · ${s.watching || 0} ${s.watching === 1 ? "install" : "installs"} watching` : "") : "";
     for (const el of this.page.querySelectorAll(".bbac-sess[data-start]")) { const st = +el.dataset.start; if (st) el.textContent = "in for " + hms(now - st); }
     if (now - App.statsAt > CONFIG.STATS_EVERY) this.load();
   },
@@ -615,7 +616,7 @@ const CSS = `
 .bbac-msg:not(.bbac-like){margin-left:8px;font-size:13px}
 .bbac-pop{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:12px;max-width:min(560px,92vw);padding:14px 16px;border-radius:16px;background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5);box-shadow:0 14px 40px rgba(0,0,0,.5);font-family:var(--font-primary,inherit);animation:bbacIn .35s ease;cursor:pointer}
 .bbac-pop.bye{opacity:0;transform:translate(-50%,-12px);transition:.35s}
-.bbac-pop-e{font-size:34px}.bbac-pop-e:empty{display:none}.bbac-pop-t{font-size:17px;color:var(--bbac-gt,#D9FFFF)}.bbac-pop-n{font-size:13px;margin-top:2px}
+.bbac-pop-t{font-size:17px;color:var(--bbac-gt,#D9FFFF)}.bbac-pop-n{font-size:13px;margin-top:2px}
 .bbac-pop-x{background:rgba(0,0,0,.3);border:0;color:#fff;border-radius:10px;width:28px;height:28px;cursor:pointer;flex:none}
 @keyframes bbacIn{from{opacity:0;transform:translate(-50%,-14px)}}
 .bbac-confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:10001}
@@ -658,6 +659,7 @@ const CSS = `
 .bbac-lb img{width:28px;height:28px;border-radius:50%}.bbac-rank{width:34px;color:var(--text-muted,#aaa);font-size:12px;font-weight:700}
 .bbac-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--header-primary,#fff);font-weight:600}
 .bbac-val{font-variant-numeric:tabular-nums;font-weight:700}
+.bbac-has{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text-positive,#23a55a);margin-left:7px;vertical-align:middle}
 .bbac-soon{font-size:13px;color:var(--text-muted,#aaa)}
 .bbac-set{color:var(--text-normal,#dbdee1);font-family:var(--font-primary,inherit)}
 .bbac-set-intro{font-size:13px;color:var(--text-muted,#aaa);margin:0 0 10px}
@@ -688,7 +690,7 @@ module.exports = class BetterBAC {
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti")) el.remove();
     Spots.unhide();
-    P.uncss(NAME);
+    P.uncss(NAME); P.uncss(NAME + "-colors");
   }
   getSettingsPanel() { return settingsPanel(); }
 };
