@@ -514,11 +514,15 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.5.2 (January 2027)
+- Ctrl+Shift+B (the shortcut to the BAC GC) is on by default, and turned on once for everyone who had 0.5.1 (`settingsV` 3).
+  Turn it off in Settings → Around Discord.
+
 ### BetterBAC 0.5.1 (January 2027)
 - **Right-click the BAC GC button:** Open the BAC GC, Join the call (when you're not in it), Open the BAC tab, Live page.
   Escape, clicking elsewhere or leaving the window closes it.
-- **Shortcut:** Ctrl+Shift+B (Cmd+Shift+B on a Mac) opens the BAC GC from anywhere in Discord. Off to start (Settings →
-  Around Discord → "Shortcut to the BAC GC").
+- **Shortcut:** Ctrl+Shift+B (Cmd+Shift+B on a Mac) opens the BAC GC from anywhere in Discord (Settings → Around Discord →
+  "Shortcut to the BAC GC"; on by default since 0.5.2).
 - **Join alerts:** Star people from their profile in the tab (Star / Starred, next to their name; the list is in Settings →
   Alerts and reminders, with Remove). While you're not in the call, a card in the top right says when someone starred joins
   the call, or unmutes or undeafens after being muted or deafened for a minute or more (quick toggles don't count), with

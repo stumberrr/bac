@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.1
+ * @version 0.5.2
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -60,7 +60,7 @@ const FEATURES = [
   ["voiceTimer", "Timer in the voice panel", "The timer under \"Voice Connected\" while you're in the call."],
   ["tab", "Back And Committed tab", "The tab under Quests with the timer, leaderboards and stats."],
   ["gcButton", "BAC GC button", "A button in Discord's top bar, next to Inbox, that takes you straight to the BAC GC. Right-click it for more."],
-  ["gcShortcut", "Shortcut to the BAC GC", "Ctrl+Shift+B (Cmd+Shift+B on a Mac) takes you to the BAC GC from anywhere in Discord.", false],
+  ["gcShortcut", "Shortcut to the BAC GC", "Ctrl+Shift+B (Cmd+Shift+B on a Mac) takes you to the BAC GC from anywhere in Discord."],
   ["joinAlerts", "Join alerts", "When someone you starred joins the BAC call, or unmutes or undeafens after a minute or more, while you're not in it. Star people from their profile in the tab."],
   ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
@@ -96,6 +96,7 @@ const P = {
 const settings = Object.assign(Object.fromEntries(FEATURES.map(f => [f[0], f[3] !== false])), P.load("settings", {}));
 const saveSettings = () => P.save("settings", settings);
 if (P.load("settingsV", 1) < 2) { settings.autoUpdate = true; P.save("settingsV", 2); if (P.load("settings", null)) saveSettings(); }   // 0.2.1: updates install without asking (the old default was to ask)
+if (P.load("settingsV", 1) < 3) { settings.gcShortcut = true; P.save("settingsV", 3); if (P.load("settings", null)) saveSettings(); }   // 0.5.2: Ctrl+Shift+B is on for everyone (0.5.1 had it off)
 
 /* ============================================ 3. READING DISCORD ============================================ */
 // Everything here only READS what your Discord app already has in memory. Nothing here sends anything to Discord,
@@ -281,7 +282,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -399,7 +400,7 @@ const picOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest(
 const nameOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest() || {}).people || {})[uid]; return p[1] || (s && s.n) || p[0] || "Someone"; };
 const joinNow = () => { const r = Discord.join(); if (r !== "ok") P.toast(r === "nocall" ? "There's no BAC call going right now." : r === "nobutton" ? "Couldn't find Discord's join button. Join from the GC instead." : "You're not in the BAC GC.", "warn"); };
 
-// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the BAC GC from anywhere in Discord (off unless you turn it on)
+// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the BAC GC from anywhere in Discord (on unless you turn it off)
 const Keys = {
   on(e) { if (!settings.gcShortcut || e.code !== "KeyB" || !e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); e.stopPropagation(); if (!Discord.gc()) return P.toast("You're not in the BAC GC.", "warn"); Discord.openGC(); },
   start() { this.fn = e => this.on(e); document.addEventListener("keydown", this.fn, true); },
