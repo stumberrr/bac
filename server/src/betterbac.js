@@ -196,7 +196,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media", "errs", "health"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -213,6 +213,19 @@ async function report(req, env, H) {
     const z = b.tz === "" ? "" : okZone(b.tz);
     if (z !== null) st.push(env.DB.prepare("INSERT INTO bb_tz (uid, self, self_at, off) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET self_at = CASE WHEN bb_tz.self IS excluded.self AND bb_tz.off = excluded.off THEN bb_tz.self_at ELSE excluded.self_at END, self = excluded.self, off = excluded.off")
       .bind(me, z || null, now, z ? 0 : 1));
+  }
+  // anonymous error counts (what broke and how often, by version) and which parts couldn't find what they need (once an hour)
+  if (b.errs && typeof b.errs === "object") {
+    const day = et(now).day; let E = {}; try { E = JSON.parse(S.errs || "{}") || {}; } catch { E = {}; } if (E.day !== day) E = { day, v: {} };
+    const v = ver || "?", m = E.v[v] = E.v[v] || {};
+    for (const [kk, n] of Object.entries(b.errs).slice(0, 20)) { const key = clean(kk, 140); if (!key) continue; if (!(key in m) && Object.keys(m).length >= 60) continue; m[key] = (m[key] || 0) + Math.min(1000, Math.max(1, Math.floor(+n) || 1)); }
+    st.push(setState(env, "errs", JSON.stringify(E)));
+  }
+  if (Array.isArray(b.health)) {
+    let Hh = {}; try { Hh = JSON.parse(S.health || "{}") || {}; } catch { Hh = {}; }
+    for (const [h, x] of Object.entries(Hh)) if (!x || now - x[1] > 48 * 36e5) delete Hh[h];
+    Hh[hash.slice(0, 16)] = [ver || "?", now, b.health.map(x => clean(x, 40)).filter(Boolean).slice(0, 20)];
+    st.push(setState(env, "health", JSON.stringify(Hh)));
   }
   // who's muted or deafened in the call (1 muted, 2 deafened, 3 both; only what Discord shows everyone in the call)
   if (b.gc && b.call && b.call.vs && typeof b.call.vs === "object") {
@@ -696,9 +709,18 @@ async function sugStamp(env, H, k, me) {   // has anything changed with your sug
     const n = await env.DB.prepare("SELECT MAX(created) AS m FROM notices WHERE user_id IN (?, ?, ?)").bind(me, "discord:" + me, (k && k.account) || me).first();
     const out = { mine: (n && n.m) || 0 };
     if (await keyIsAdmin(env, H, k)) { const s = await env.DB.prepare("SELECT id FROM suggestions WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); out.new = (s && s.id) || 0; }
-    try { const pl = await env.DB.prepare("SELECT id, uid FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); if (pl) out.poll = [pl.id, pl.uid]; } catch { /* (no polls table yet) */ }   // the newest poll (BetterBAC shows a card for a new one)
+    try { const pl = await env.DB.prepare("SELECT id, uid FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); if (pl) out.poll = [pl.id, pl.uid]; } catch { /* (no polls table yet) */ }
+    if (out.new !== undefined) { const hi = await healthInfo(env, Date.now()); out.alarm = [...hi.health.filter(x => x[2] >= 2).map(x => `${x[0]} isn't working on ${x[2]} installs (${x[1]})`), ...hi.errs.filter(x => x[2] >= 20).map(x => `${x[0]} ×${x[2]} today (${x[1]})`)]; }   // (admins: an alarm when Discord seems to have changed)   // the newest poll (BetterBAC shows a card for a new one)
     return out;
   } catch { return null; }   // (the games' tables aren't there yet: nothing to say)
+}
+async function healthInfo(env, now) {   // [[part, versions, installs]] from the last day, and [[error, version, count]] today
+  const rows = (await env.DB.prepare("SELECT k, v FROM bb_state WHERE k IN ('health', 'errs')").all()).results, get = k => { try { return JSON.parse((rows.find(r => r.k === k) || {}).v || "{}") || {}; } catch { return {}; } };
+  const Hh = get("health"), E = get("errs"), parts = new Map();
+  for (const x of Object.values(Hh)) if (x && now - x[1] < 864e5) for (const p of x[2] || []) { const c = parts.get(p) || { n: 0, v: new Set() }; c.n++; c.v.add(x[0]); parts.set(p, c); }
+  const health = [...parts].map(([p, c]) => [p, [...c.v].sort().join(", "), c.n]).sort((a, b) => b[2] - a[2]);
+  const errs = []; if (E.day === et(now).day) for (const [v, m] of Object.entries(E.v || {})) for (const [kk, n] of Object.entries(m)) errs.push([kk, v, n]);
+  return { health, errs: errs.sort((a, b) => b[2] - a[2]) };
 }
 async function keyIsAdmin(env, H, k) {   // a linked install of an admin (ADMIN_IDS), or of a BB_ADMINS Discord account whose BAC account is that same Discord
   if (!k || !k.account) return false;
@@ -913,6 +935,7 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
     else await env.DB.prepare("INSERT INTO bb_ms (call, at, e, name, note, exact) VALUES (?, ?, ?, ?, ?, ?)").bind(S.cur || FIRST_CALL, at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0).run();
     await bumpMs(env); return done();
   }
+  if (path === "/bb/admin/health" && m === "POST") return H.json(req, env, await healthInfo(env, now));
   if (path === "/bb/admin/sugnew" && m === "POST") {   // the newest suggestions from BetterBAC and every game (admins get a card in Discord for each new one)
     const rows = (await env.DB.prepare("SELECT id, created, game, name, kind, substr(text, 1, 200) AS text FROM suggestions WHERE hidden = 0 ORDER BY id DESC LIMIT 20").all()).results;
     return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, game: r.game || "ktca", name: r.name || null, kind: r.kind || null, text: r.text || "" })) });

@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.7.0
+ * @version 0.7.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -97,7 +97,7 @@ const P = {
   fetch(url, opt) { const f = BdApi.Net && BdApi.Net.fetch ? BdApi.Net.fetch.bind(BdApi.Net) : window.fetch.bind(window); return f(url, opt); },
   async json(url, opt) { const r = await P.fetch(url, opt); let j = {}; try { j = await r.json(); } catch (e) { j = {}; } return { ok: P.ok(r), status: r.status, j }; },
   ok: r => (typeof r.ok === "boolean" ? r.ok : r.status >= 200 && r.status < 300),
-  log(...a) { console.log("%c[BetterBAC]", "color:#8b8dff;font-weight:bold", ...a); },
+  log(...a) { console.log("%c[BetterBAC]", "color:#8b8dff;font-weight:bold", ...a); if (a[1] instanceof Error) Errs.add(a[0], a[1]); },
   open(url) { try { window.open(url, "_blank"); } catch (e) { /* */ } },
 };
 const settings = Object.assign(Object.fromEntries(FEATURES.map(f => [f[0], f[3] !== false])), P.load("settings", {}));
@@ -244,12 +244,14 @@ const Reporter = {
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
     const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(now); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
+    const er = Errs.take(); if (er) body.errs = er;
+    if (!this.healthAt || now - this.healthAt > HOUR) { this.healthAt = now; body.health = Health.check(); }   // (once an hour: which parts couldn't be found)
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
     if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
     try {
       const r = await P.json(CONFIG.API + "/bb/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!r.ok) Talk.back(body.talk, body.speech);
+      if (!r.ok) { Talk.back(body.talk, body.speech); Errs.back(body.errs); if (body.health) this.healthAt = 0; }
       if (r.ok && r.j && +r.j.t) { const back = Date.now(); if (back - now < 5000) this.skew = +r.j.t - (now + back) / 2; }   // (how far the server's clock is from this one: the live talking numbers line up with the server's)
       if (r.status === 429) this.status = "waiting";
       else if (!r.ok) this.status = "error: " + (r.j.error || r.status);
@@ -305,7 +307,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.7.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.7.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -346,7 +348,8 @@ const App = {
     const g = this.tierColors(now), css = `:root{--bbac-g1:${g[0]};--bbac-g2:${g[1]};--bbac-gt:${g[2]}}`;
     if (css !== this.colorCss || !document.getElementById("bd-" + NAME + "-colors") && !document.querySelector(`style[id$="${NAME}-colors"]`)) { this.colorCss = css; P.css(NAME + "-colors", css); }
   },
-  tick() {   // every second: the timers, colors and milestone checks
+  tick() { try { this.tick1(); } catch (e) { P.log("tick", e); } },   // (an error is counted, and the next second tries again)
+  tick1() {   // every second: the timers, colors and milestone checks
     const now = Date.now(); this.colors(now);
     const text = this.timerText(now), h = this.timerText(now, "hms"), tip = this.nextText(now);
     for (const el of document.querySelectorAll(".bbac-timer-text")) { const t = el.dataset.fmt === "hms" ? h : text; if (el.textContent !== t) el.textContent = t; }
@@ -354,12 +357,12 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); Alarm.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
     Ring.check();
     Tab.tick(now);
   },
   place() {   // put the timers (and the tab) where they belong; Discord redraws often, so this runs whenever the page changes
-    Spots.header(); Spots.dm(); Spots.voice(); Spots.message(); Tab.place(); TopBtn.place(); NameBadges.place(); ProfileBadges.place();
+    for (const [k, f] of [["header", () => Spots.header()], ["dm", () => Spots.dm()], ["voice", () => Spots.voice()], ["message", () => Spots.message()], ["tab", () => Tab.place()], ["top bar", () => TopBtn.place()], ["name badges", () => NameBadges.place()], ["profile badges", () => ProfileBadges.place()]]) { try { f(); } catch (e) { P.log("place " + k, e); } }   // (one part failing doesn't stop the others)
   },
 };
 // The BAC GC button: in Discord's top bar, just before Inbox (and Help). Those are found by what they are (Inbox's label, Help's
@@ -668,6 +671,25 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
   },
 };
 
+// Anonymous error counts: what broke (a short message), how many times, and which version. Never who, or anything of theirs.
+const Errs = {
+  map: {},
+  add(where, e) { const k = `${String(where || "").slice(0, 30)}: ${String((e && e.message) || e || "").replace(/\d{15,21}/g, "#").slice(0, 100)}`; this.map[k] = (this.map[k] || 0) + 1; },
+  take() { const m = this.map; this.map = {}; return Object.keys(m).length ? m : null; },
+  back(m) { for (const [k, n] of Object.entries(m || {})) this.map[k] = (this.map[k] || 0) + n; },
+};
+// Is everything still working? Discord changes its insides now and then, and parts of BetterBAC can stop finding things.
+// Once an hour the report says which parts couldn't be found (names of parts only); admins get an alarm.
+const Health = {
+  check() {
+    const bad = [];
+    for (const k of ["Dispatcher", "Users", "Channels", "Voice", "Selected", "VoiceActions", "transitionTo", "Jump", "Audio", "Media"]) if (!Discord[k]) bad.push("module: " + k);
+    if (!(BdApi.ContextMenu && BdApi.ContextMenu.patch)) bad.push("right-click menus");
+    if (settings.gcButton && document.querySelector('[aria-label="Inbox"], a[href^="https://support.discord.com"]') && !document.querySelector(".bbac-gcbtn")) bad.push("top bar button");
+    return bad;
+  },
+};
+
 // A camera showing the same picture for a minute (frozen, covered, pointed at a wall) doesn't count on the Camera leaderboard.
 // Only a camera that's already on your screen in the call is looked at: a 16x9 thumbnail every 10 seconds, and nothing of it leaves your computer.
 const CamCheck = {
@@ -726,6 +748,15 @@ const TempMute = {
     });
   },
   stop() { if (this.un) { this.un(); this.un = null; } for (const el of document.querySelectorAll(".bbac-tm")) el.remove(); },
+};
+
+const Alarm = {   // admins: a card when parts of BetterBAC stop working on 2 or more installs, or an error keeps happening (Discord may have changed)
+  tick() {
+    const a = Reporter.sug && Reporter.sug.alarm; if (!a || !App.me.admin) return;
+    const key = JSON.stringify(a), seen = P.load("alarmSeen", ""); if (seen === key) return; P.save("alarmSeen", key);
+    if (!a.length) return;
+    Notes.show({ title: "BetterBAC alarm", text: a.slice(0, 3).join(" · "), lines: a.length > 3 ? [`And ${a.length - 3} more`] : [], buttons: [["See it", () => Tab.openSide("admin")]], key: "alarm", ms: 30000 });
+  },
 };
 
 const PollAlerts = {   // a card when someone in the GC posts a poll (from the report answer: the newest poll)
@@ -2227,6 +2258,11 @@ const StatsUI = {
       if (!on) { box.hidden = true; return; }
       box.hidden = false;
       const post = (p, b = {}) => api(p, Object.assign({ key: env.key() }, b));
+      post("/bb/admin/health").then(r => {   // what's broken, and errors (anonymous: parts and messages only)
+        let hb = $(".bbs-health"); if (!hb) { hb = document.createElement("section"); hb.className = "bbs-card bbs-health"; box.prepend(hb); }
+        const h = (r.ok && r.j.health) || [], e = (r.ok && r.j.errs) || [];
+        hb.innerHTML = `<h2>Health</h2><p class="bbs-muted">Parts of BetterBAC that couldn't find what they need in Discord (installs seen in the last day), and errors today. No names: only parts, messages and versions.</p>${h.length ? `<ol class="bbs-mini">${h.map(x => `<li><span class="bbs-name">${esc(x[0])}</span><span class="bbs-val2">${esc(x[1])}</span><span class="bbs-val">${nf(x[2])} ${x[2] === 1 ? "install" : "installs"}</span></li>`).join("")}</ol>` : '<p>Everything is working on every install that reported.</p>'}${e.length ? `<h3>Errors today</h3><ol class="bbs-mini">${e.slice(0, 15).map(x => `<li><span class="bbs-name">${esc(x[0])}</span><span class="bbs-val2">${esc(x[1])}</span><span class="bbs-val">×${nf(x[2])}</span></li>`).join("")}</ol>` : "<p>No errors today.</p>"}`;
+      }).catch(() => {});
       const [inst, base, ppl, sug, live] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people"), post("/bb/admin/suggestions"), post("/bb/admin/live")]).catch(() => [{}, {}, {}, {}, {}]);
       const others = live && live.j && typeof live.j.others === "number" ? live.j.others : null;
       const vnum = v => String(v || "0").split(".").map(Number), older = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };

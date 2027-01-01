@@ -628,6 +628,15 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   routes `GET /bb/polls`, `POST /bb/polls/new`, `/bb/polls/vote`, `/bb/polls/remove` (BetterBAC key, GC members).
 - **New polls** (Settings → Alerts and reminders, on): a card when someone posts one (the report answer's `sug.poll`).
 
+### BetterBAC 0.7.1 (health and errors)
+- **Anonymous error counts**: errors inside BetterBAC are counted (a short message and where, with Discord ids blanked)
+  and sent with reports as `errs`; the server keeps today's counts by version (`errs` in `bb_state`). One part failing
+  no longer stops the others (each spot is placed on its own, and the every-second tick catches its own errors).
+- **Health**: once an hour, a report says which parts couldn't find what they need in Discord (`health`: Discord's
+  modules BetterBAC uses, right-click menus, the top bar button), kept for 2 days per install (`health` in `bb_state`).
+- Admins: a **Health** card at the top of the Admin page (`POST /bb/admin/health`), and a **BetterBAC alarm** card in
+  Discord when a part isn't working on 2 or more installs, or an error happens 20 or more times in a day.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
