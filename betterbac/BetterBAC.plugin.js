@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.5
+ * @version 0.4.6
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -262,7 +262,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -1083,11 +1083,14 @@ const StatsUI = {
     }
     function drawToday() {
       const box = $(".bbs-today"), s = ui.stats; if (!s) return;
-      const h = s.heat.find(x => x[0] === sday()) || [sday(), 0, 0, 0, 0], hours = new Map((s.today.hours || []).map(x => [x[0], x[1]]));
+      const h = s.heat.find(x => x[0] === sday()) || [sday(), 0, 0, 0, 0], hours = new Map((s.today.hours || []).map(x => [x[0], x[1]])), cov = new Map((s.today.hours || []).filter(x => x[2] != null).map(x => [x[0], x[2]]));
+      // how long BetterBAC watched each hour: counted since 0.4.6 (for the hours before that: all of it, if it watched all day so far)
+      const nowE = et(Date.now()), sinceMidnight = (nowE.h * 60 + nowE.mi) * 60e3, allDay = h[4] >= sinceMidnight * 0.98;
+      const hourAvg = i => { const c = cov.has(i) ? cov.get(i) : allDay && i < nowE.h ? HOUR : null, a = c ? avgPeople(hours.get(i) || 0, c) : null; return a === null ? "" : ` · average ${a.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${a === 1 ? "person" : "people"}`; };
       let bh = -1, bv = 0; for (const [k, v] of hours) if (v > bv) { bv = v; bh = k; }
       const mx = Math.max(1, ...hours.values()), rows = s.today.time.slice(0, 12), nowH = et(Date.now()).h;
       box.innerHTML = `<div class="bbs-chips"><span><b data-live="pms">${hms(h[1])}</b> in the call, everyone together</span>${(s.dayPeaks || []).some(x => x[0] === sday() && x[3].length) ? `<span class="bbs-peak" data-peak="today" data-tip="Click to see who was in"><b>${h[2] || 0}</b> most at once</span>` : `<span><b>${h[2] || 0}</b> most at once</span>`}<span><b>${nf(h[3] || 0)}</b> messages</span>${avgPeople(h[1], h[4]) !== null ? `<span>${avgText(h[1], h[4]).replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}</div>
-        <div class="bbs-hours">${Array.from({ length: 24 }, (_, i) => `<i${i > nowH ? ' class="later"' : ""} style="height:${Math.max(2, Math.round((hours.get(i) || 0) / mx * 40))}px" data-tip="${hourName(i)} to ${hourName((i + 1) % 24)} · ${i > nowH ? "later today" : hms(hours.get(i) || 0) + " in the call, everyone together"}"></i>`).join("")}</div>
+        <div class="bbs-hours">${Array.from({ length: 24 }, (_, i) => `<i${i > nowH ? ' class="later"' : ""} style="height:${Math.max(2, Math.round((hours.get(i) || 0) / mx * 40))}px" data-tip="${hourName(i)} to ${hourName((i + 1) % 24)} · ${i > nowH ? "later today" : hms(hours.get(i) || 0) + " in the call, everyone together" + hourAvg(i)}"></i>`).join("")}</div>
         ${rows.length ? `<ol class="bbs-mini">${rows.map(([uid, ms]) => { const m = (s.today.msgs.find(x => x[0] === uid) || [0, 0])[1]; return `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val" data-uid="${esc(uid)}" data-base="${ms}">${hms(ms)}</span><span class="bbs-val2">${nf(m)} msgs</span></li>`; }).join("")}</ol>` : '<div class="bbs-muted">Nobody yet today.</div>'}`;
     }
 
@@ -1107,7 +1110,11 @@ const StatsUI = {
       const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
       if (!s) { ol.innerHTML = '<li class="bbs-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; sum.innerHTML = ""; return; }
       const list = boardList(s), tot = (s.tot || {})[ui.period];   // everyone together, for the period
-      sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b>${nf(tot[1])}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span></div>` : "";
+      const pAvg = (() => {   // everyone's time ÷ the time BetterBAC watched, over the period's days
+        const t = sday(), from = ui.period === "day" ? t : ui.period === "week" ? addDay(t, -new Date(t + "T12:00:00Z").getUTCDay()) : ui.period === "month" ? t.slice(0, 8) + "01" : "";
+        const rows = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START); return avgText(rows.reduce((a, x) => a + (x[1] || 0), 0), rows.reduce((a, x) => a + (x[4] || 0), 0));
+      })();
+      sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b>${nf(tot[1])}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
       if (!list.length) { ol.innerHTML = '<li class="bbs-muted">Nothing here yet.</li>'; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
       const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
@@ -1143,7 +1150,7 @@ const StatsUI = {
           if (inYear && d.getUTCDate() <= 7 && i === 0 && d.getUTCMonth() !== month) { month = d.getUTCMonth(); months += `<span style="grid-column:${w + 1}">${d.toLocaleDateString(undefined, { month: "short", timeZone: "UTC" })}</span>`; }
           if (!inYear) { html += '<i class="x"></i>'; continue; }
           const v = values.get(key) || 0, lv = v ? Math.min(4, 1 + Math.floor(v / max * 3.999)) : 0;
-          html += `<i data-day="${key}" class="${key === today ? "t" : ""}${key > today || (from && key < from) ? " f" : ""}" style="${lv ? `background:rgba(${r},${g},${b},${[0, .3, .5, .75, 1][lv]})` : ""}" data-tip="${esc(dayName(key))}${v ? " · " + esc(fmt(v)) : key > today ? "" : " · nothing"}"></i>`;
+          html += `<i data-day="${key}" class="${key === today ? "t" : ""}${key > today || (from && key < from) ? " f" : ""}" style="${lv ? `background:rgba(${r},${g},${b},${[0, .3, .5, .75, 1][lv]})` : ""}" data-tip="${esc(dayName(key))}${v ? " · " + esc(fmt(v, key)) : key > today ? "" : " · nothing"}"></i>`;
         }
         html += "</div>";
       }
@@ -1258,20 +1265,21 @@ const StatsUI = {
     function drawHist() {
       const s = ui.stats, box = $(".bbs-hist"); if (!s) return;
       const t = sday(); if (!ui.hsel) ui.hsel = clampDay(t); if (!ui.hmonth) ui.hmonth = ui.hsel.slice(0, 7);
-      const vals = new Map(s.heat.map(h => [h[0], h[1]]));
+      const vals = new Map(s.heat.map(h => [h[0], h[1]])), covOf = new Map(s.heat.map(h => [h[0], h[4] || 0]));
       const nav = (label, prev, next) => `<div class="bbs-hnav"><button class="bbs-btn sm" data-hnav="-1"${prev ? "" : " disabled"} aria-label="Back">‹</button><b>${esc(label)}</b><button class="bbs-btn sm" data-hnav="1"${next ? "" : " disabled"} aria-label="Next">›</button></div>`;
       let html = `<div class="bbs-histbar"><div class="bbs-tabs">${[["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"]].map(([k, l]) => `<button data-hmode="${k}" class="${k === ui.hmode ? "on" : ""}">${l}</button>`).join("")}</div>`;
       if (ui.hmode === "year") {
         const y = +ui.hsel.slice(0, 4);
         box.innerHTML = html + nav(String(y), y > +HIST_START.slice(0, 4), y < +t.slice(0, 4)) + "</div>";
-        box.appendChild(heatGrid(vals, y, v => hms(v) + " in the call", day => { if (day < HIST_START || day > t) return; ui.hmode = "day"; ui.hsel = day; ui.hmonth = day.slice(0, 7); drawHist(); }, "#5865F2", HIST_START));
+        const covBy = new Map((s.heat || []).map(x => [x[0], x[4] || 0]));
+        box.appendChild(heatGrid(vals, y, (v, day) => hms(v) + " in the call, everyone together" + (avgText(v, covBy.get(day) || 0) ? " · " + avgText(v, covBy.get(day)) : ""), day => { if (day < HIST_START || day > t) return; ui.hmode = "day"; ui.hsel = day; ui.hmonth = day.slice(0, 7); drawHist(); }, "#5865F2", HIST_START));
       } else {
         const [y, m] = ui.hmonth.split("-").map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
         const keys = Array.from({ length: n }, (_, i) => `${ui.hmonth}-${p2(i + 1)}`), max = Math.max(1, ...keys.map(k => vals.get(k) || 0)), [pf, pt] = period();
         let g = '<div class="bbs-cal"><div class="bbs-calh">' + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => `<span>${d}</span>`).join("") + '</div><div class="bbs-calg">' + '<i class="x"></i>'.repeat(lead);
         for (const k of keys) {
           const v = vals.get(k) || 0, off = k < HIST_START || k > t, lv = v && !off ? [0, .22, .4, .62, .85][Math.min(4, 1 + Math.floor(v / max * 3.999))] : 0, on = ui.hmode !== "month" && k >= pf && k <= pt;
-          g += `<button data-hday="${k}" class="${off ? "off" : ""}${k === t ? " t" : ""}${on ? " on" : ""}"${off ? " disabled" : ""} style="${lv ? `background:rgba(88,101,242,${lv})` : ""}" data-tip="${esc(dayName(k))}${off ? (k > t ? "" : " · before BetterBAC's history") : v ? " · " + esc(hms(v)) + " in the call" : " · nothing"}">${+k.slice(8)}</button>`;
+          g += `<button data-hday="${k}" class="${off ? "off" : ""}${k === t ? " t" : ""}${on ? " on" : ""}"${off ? " disabled" : ""} style="${lv ? `background:rgba(88,101,242,${lv})` : ""}" data-tip="${esc(dayName(k))}${off ? (k > t ? "" : " · before BetterBAC's history") : v ? " · " + esc(hms(v)) + " in the call, everyone together" + (avgText(v, covOf.get(k) || 0) ? " · " + esc(avgText(v, covOf.get(k))) : "") : " · nothing"}">${+k.slice(8)}</button>`;
         }
         box.innerHTML = html + nav(monthName(ui.hmonth), ui.hmonth > HIST_START.slice(0, 7), ui.hmonth < t.slice(0, 7)) + "</div>" + g + "</div></div>";
       }

@@ -48,6 +48,8 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_gday (day TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, peak_at INTEGER, peak_list TEXT, pms INTEGER NOT NULL DEFAULT 0, msgs INTEGER NOT NULL DEFAULT 0, covered INTEGER NOT NULL DEFAULT 0)",
   // person-time for each hour of each day (the busiest hour)
   "CREATE TABLE IF NOT EXISTS bb_hour (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
+  // how long some plugin was watching in each hour (for the average number of people in the call that hour)
+  "CREATE TABLE IF NOT EXISTS bb_hcov (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
   // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
   "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
@@ -356,7 +358,8 @@ async function presence(env, now, c, call, S, opted, launch) {
   for (const [kk, ms] of hourAdd) { const [day, h] = kk.split("|"); st.push(env.DB.prepare("INSERT INTO bb_hour (day, h, ms) VALUES (?, ?, ?) ON CONFLICT(day, h) DO UPDATE SET ms = ms + excluded.ms").bind(day, +h, ms)); }
   for (const [day, ms] of dayAdd) st.push(env.DB.prepare("INSERT INTO bb_gday (day, pms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET pms = pms + excluded.pms").bind(day, ms));
   // how long some plugin was watching (so a quiet day on the heatmap can say "nobody was watching")
-  if (lastProc && now - lastProc <= GAP) for (const x of split(lastProc, now)) st.push(env.DB.prepare("INSERT INTO bb_gday (day, covered) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET covered = covered + excluded.covered").bind(x.day, x.ms));
+  if (lastProc && now - lastProc <= GAP) for (const x of split(lastProc, now)) st.push(env.DB.prepare("INSERT INTO bb_gday (day, covered) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET covered = covered + excluded.covered").bind(x.day, x.ms),
+    env.DB.prepare("INSERT INTO bb_hcov (day, h, ms) VALUES (?, ?, ?) ON CONFLICT(day, h) DO UPDATE SET ms = ms + excluded.ms").bind(x.day, x.h, x.ms));
   if (hourAdd.size) {   // the all-time busiest hours of the day
     let hrs = []; try { hrs = JSON.parse(S.hours || "[]"); } catch { hrs = []; }
     for (let i = 0; i < 24; i++) hrs[i] = hrs[i] || 0;
@@ -409,6 +412,7 @@ async function buildStats(env, now) {
   const top = m => [...m].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const gdays = (await env.DB.prepare("SELECT day, peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday ORDER BY day").all()).results;
   const hoursToday = (await env.DB.prepare("SELECT h, ms FROM bb_hour WHERE day = ?").bind(today).all()).results;
+  const covToday = new Map((await env.DB.prepare("SELECT h, ms FROM bb_hcov WHERE day = ?").bind(today).all()).results.map(r => [r.h, r.ms]));
   const calls = (await env.DB.prepare("SELECT * FROM bb_calls ORDER BY start").all()).results;
   const cur = calls.find(c => c.msg === S.cur) || null;
   const ok = r => r && !outSet.has(root(r.uid));   // (records skip anyone who opted out)
@@ -440,7 +444,7 @@ async function buildStats(env, now) {
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
     lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
-    today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms]) },
+    today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]
     inNow: inNow.map(u => [root(u), (open.find(s => s.uid === u) || {}).start || null]).filter(([u]) => !outSet.has(u)),
     heat: gdays.map(g => [g.day, g.pms, g.peak, g.msgs, g.covered]),

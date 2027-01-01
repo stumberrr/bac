@@ -514,6 +514,13 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.6 (January 2027)
+- **The average number of people in the call** now shows wherever everyone's time added up does: each hour of Today (point at a
+  bar), the leaderboards' Today / This week / This month / All time summary, and the calendar's days (History). It's everyone's
+  time ÷ the time BetterBAC was watching (rounded down, never up).
+- Server: BetterBAC now counts how long it watched each hour (`bb_hcov`, made by itself). For today's hours from before this
+  update: if BetterBAC watched all day so far, each hour counts as watched in full; otherwise those hours show no average.
+
 ### BetterBAC 0.4.5 (January 2027)
 - **Achievements get a special celebration:** every achievement (10 hours too) gets its own bigger popup in the achievement's
   color: "New achievement", its name, who got it and how many have it, with more confetti. The big numbers stay the normal one.
