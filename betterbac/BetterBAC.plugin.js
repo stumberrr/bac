@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.3
+ * @version 0.4.4
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -59,13 +59,14 @@ const FEATURES = [
   ["voiceTimer", "Timer in the voice panel", "The timer under \"Voice Connected\" while you're in the call."],
   ["tab", "Back And Committed tab", "The tab under Quests with the timer, leaderboards and stats."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
-  ["confetti", "Confetti", "Confetti with milestone popups."],
+  ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
+  ["confetti", "Confetti", "Confetti with milestone popups and celebrations."],
   ["ringScreen", "BAC ring screen", "When the BAC call rings you: who's ringing you, the call's clock, who's in it, Join and Dismiss (instead of Discord's small popup)."],
   ["ringtone", "BAC ringtones", "When the BAC call rings you, plays the ringtone you pick below instead of Discord's ring: one for everyone, or one per person."],
   ["ringTell", "Say it's me when I ring someone", "When you ring people in the BAC call, their BetterBAC can say it's you (and play the ringtone they picked for you). This goes through the BAC server, never Discord."],
   ["nameBadges", "Dots next to names in the GC", "A small dot next to Active BetterBAC Users (people who used it in the past 7 days), with their call time when you hover it."],
   ["profileBadge", "Active BetterBAC User badge", "A badge in the Discord profiles of Active BetterBAC Users. Click it to see their BetterBAC profile."],
-  ["chime", "Milestone chime", "A short sound with milestone popups."],
+  ["chime", "Milestone chime", "A short sound with milestone popups and celebrations."],
   ["hourly", "Mortimer every hour", "Each time the call reaches another hour, Mortimer says \u201cWe reached another hour in the call!\u201d Only while you're in the call."],
   ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
@@ -261,7 +262,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -308,6 +309,7 @@ const App = {
     for (const el of document.querySelectorAll(".bbac-timer")) el.title = tip;
     Milestones.check(now);
     Hourly.check(now);
+    Cheers.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -483,6 +485,61 @@ function chime() {   // a little rising chime, made here (no sound files)
     setTimeout(() => A.close(), 1500);
   } catch (e) { /* no sound */ }
 }
+
+/* Celebrations: when someone in the GC earns an achievement or hits a big number (every 1,000 messages, every day and every 100
+   hours in the call), a popup says so, with a little confetti. Only while you're in the call or looking at the GC, and only for
+   what happens while you're there (nothing saved up from before). The numbers come from the leaderboards, every 2 minutes. */
+const Cheers = {
+  snap: null, at: 0, busy: false, queue: [], showing: false,
+  here() { return Discord.inCall().includes(Discord.me()) || Discord.viewing() === CONFIG.GC; },
+  tick(now) {
+    if (!settings.cheers || !this.here()) { this.snap = null; return; }   // (off or away: start over, so nothing from while you were gone shows up)
+    if (this.busy || now - this.at < 2 * MIN) return;
+    this.at = now; this.busy = true;
+    P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok && settings.cheers && this.here()) this.look(r.j); }).catch(() => {}).then(() => { this.busy = false; });
+  },
+  numbers(s) {   // for everyone: their achievements, and how many thousands of messages, days and hundreds of hours in the call
+    const out = {}, peak = s.rec && s.rec.peak;
+    for (const [uid, p] of Object.entries(s.people || {})) {
+      const q = { t: p.t || 0, ms: p.ms || 0, bs: p.bs || 0, st: p.st || 0, p: !!p.p, crowd: !!(peak && (peak.list || []).includes(uid)) };
+      out[uid] = { b: new Set(badgesOf(q, true).map(b => b[0]).filter(id => id !== "bb")), k: Math.floor(q.ms / 1000), d: Math.floor(q.t / DAY), h: Math.floor(q.t / (100 * HOUR)), n: p.n || p.u || "Someone", a: p.a || "" };
+    }
+    return out;
+  },
+  look(s) {
+    const now = this.numbers(s), was = this.snap; this.snap = now;
+    if (!was) return;
+    const crowd = [];
+    for (const [uid, n] of Object.entries(now)) {
+      const o = was[uid]; if (!o) continue;   // (someone new: their whole history isn't news)
+      const got = [...n.b].filter(id => !o.b.has(id)).map(id => BADGES.find(b => b[0] === id)).filter(Boolean), fam = f => got.filter(b => b[1] === f);
+      const ach = list => list.length ? "New achievement: " + list.map(b => b[2]).join(", ") : "", lines = [];
+      if (fam("c").length) crowd.push(uid);
+      if (n.k > o.k && n.k - o.k <= 3) lines.push([`${n.n} has sent ${nf(n.k * 1000)} messages in the GC`, ach(fam("m"))]);
+      if (n.d > o.d && n.d - o.d <= 1) lines.push([`${n.n} has spent ${nf(n.d)} ${n.d === 1 ? "day" : "days"} in the call`, [n.h > o.h ? `That's ${nf(n.h * 100)} hours` : "", ach(fam("h"))].filter(Boolean).join(" · ")]);
+      else if ((n.h > o.h && n.h - o.h <= 1) || fam("h").length) { const hrs = fam("h").length ? Math.max(...fam("h").map(b => b[5] / HOUR)) : n.h * 100; lines.push([`${n.n} has spent ${nf(hrs)} hours in the call`, ach(fam("h"))]); }
+      for (const b of fam("l")) lines.push([`${n.n} has been in the call for ${nf(b[5] / HOUR)} hours straight`, ach([b])]);
+      for (const b of fam("s")) lines.push([`${n.n} is on a ${nf(b[5])}-day streak`, ach([b])]);
+      if (lines.length) this.queue.push({ uid, pic: n.a, t: lines[0][0], sub: [lines[0][1], ...lines.slice(1).map(l => l[0])].filter(Boolean).join(" · ") });
+    }
+    if (crowd.length) { const who = crowd.map(u => now[u].n); this.queue.push({ uid: null, pic: "", t: `New record: ${nf(s.rec.peak.n)} people in the call at once`, sub: (who.length > 4 ? who.slice(0, 4).join(", ") + ` and ${who.length - 4} more` : who.join(", ")) + (who.length === 1 ? " got" : " all got") + " Record crowd" }); }
+    this.next(true);
+  },
+  next(first) {   // one at a time, and not on top of a milestone popup
+    if (this.showing || !this.queue.length) return;
+    if (document.querySelector(".bbac-pop")) { setTimeout(() => this.next(first), 1500); return; }
+    const c = this.queue.shift(); this.showing = true;
+    const box = document.createElement("div"); box.className = "bbac-pop bbac-cheer";
+    box.innerHTML = `${c.pic ? `<img class="bbac-cheer-pic" alt="" src="${esc(c.pic)}">` : ""}<div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
+    box.querySelector(".bbac-pop-t").textContent = c.t; box.querySelector(".bbac-pop-n").textContent = c.sub;
+    const bye = () => { if (!box.isConnected) return; box.classList.add("bye"); setTimeout(() => { box.remove(); this.showing = false; this.next(false); }, 400); };
+    box.querySelector(".bbac-pop-x").onclick = bye;
+    box.addEventListener("click", e => { if (e.target.closest(".bbac-pop-x")) return; if (c.uid) Tab.profile(c.uid); else Tab.open(); });
+    document.body.appendChild(box); setTimeout(bye, 8000);
+    if (settings.confetti && !matchMedia("(prefers-reduced-motion: reduce)").matches) confetti(2600);
+    if (first && settings.chime) chime();
+  },
+};
 
 /* Mortimer, every hour: each time the call clock passes another hour while you're in the call, Mortimer says "We reached another
    hour in the call!" (Stumberr made the line with ElevenLabs; it's on the BAC site, in betterbac/sounds). On until you turn it off. */
@@ -1687,12 +1744,12 @@ const SettingsPage = {
     };
     const sw = (on, fn) => { const i = document.createElement("input"); i.type = "checkbox"; i.className = "bbs-sw"; i.checked = !!on; i.onchange = () => fn(i.checked, i); return i; };
     const feat = Object.fromEntries(FEATURES.map(([k, l, d]) => [k, [l, d]])), rows = {};
-    const dim = () => { for (const [k, up] of Object.entries(SUBS)) if (rows[k]) rows[k].classList.toggle("off", !settings[up]); if (this.rings) this.rings.classList.toggle("off", !settings.ringtone); };
+    const dim = () => { for (const [k, up] of Object.entries(SUBS)) if (rows[k]) rows[k].classList.toggle("off", !settings[up] && !(up === "milestones" && settings.cheers)); if (this.rings) this.rings.classList.toggle("off", !settings.ringtone); };
     const toggles = (c, keys) => { for (const k of keys) { const [l, d] = feat[k]; rows[k] = row(c, l, d, sw(settings[k], on => { settings[k] = on; saveSettings(); App.place(); dim(); }), SUBS[k] ? "sub" : ""); } };
     box.appendChild(h("p", "bbs-sintro", "BetterBAC reads what your Discord already shows about the BAC GC and tells the BAC server (never Discord). Turn off anything you don't want."));
     toggles(card("Timers", "Wherever Discord shows its own call timer, Discord's stays and BetterBAC's stays out."), ["headerTimer", "jumpStart", "dmTimer", "msgTimer", "voiceTimer"]);
     const ring = card("When the call rings you"); toggles(ring, ["ringScreen", "ringtone"]); this.rings = h("div", "bbs-rings"); ring.appendChild(this.rings); this.drawRings(); toggles(ring, ["ringTell"]);
-    toggles(card("Milestones"), ["milestones", "confetti", "chime"]);
+    toggles(card("Milestones and celebrations"), ["milestones", "cheers", "confetti", "chime"]);
     const snd = card("Sounds"); toggles(snd, ["hourly"]);
     const sv = document.createElement("input"); sv.type = "range"; sv.min = 0; sv.max = 100; sv.value = settings.soundVolume ?? 80; sv.className = "bbs-vol"; sv.setAttribute("aria-label", "Sounds volume");
     sv.onchange = () => { settings.soundVolume = +sv.value; saveSettings(); };
@@ -1789,6 +1846,7 @@ const CSS = `
 .bbac-voice:not(.bbac-like){display:flex;margin:2px 10px 6px;font-size:13px}
 .bbac-msg:not(.bbac-like){margin-left:8px;font-size:13px}
 .bbac-pop{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:12px;max-width:min(560px,92vw);padding:14px 16px;border-radius:16px;background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5);box-shadow:0 14px 40px rgba(0,0,0,.5);font-family:var(--font-primary,inherit);animation:bbacIn .35s ease;cursor:pointer}
+.bbac-cheer{cursor:pointer}.bbac-cheer-pic{width:40px;height:40px;border-radius:50%;flex:none;object-fit:cover;background:rgba(0,0,0,.25)}
 .bbac-pop.bye{opacity:0;transform:translate(-50%,-12px);transition:.35s}
 .bbac-pop-t{font-size:17px;color:var(--bbac-gt,#D9FFFF)}.bbac-pop-n{font-size:13px;margin-top:2px}
 .bbac-pop-x{background:rgba(0,0,0,.3);border:0;color:#fff;border-radius:10px;width:28px;height:28px;cursor:pointer;flex:none}

@@ -514,6 +514,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.4 (January 2027)
+- **Celebrations** (Settings → Milestones and celebrations → Celebrate each other, on): a popup when someone in the GC earns an
+  achievement or hits a big number: every 1,000 messages, every day in the call (and it says the hours when that's also a
+  hundred), every 100 hours, a 12/24/72-hour session, a 7/30/100/365-day streak, and a new record crowd (one popup for everyone
+  in it). Only while you're in the call or looking at the GC, and only for what happens while you're there: it checks the
+  leaderboards every 2 minutes and compares. Clicking one opens that person's profile. It uses the confetti and chime settings,
+  and waits for a milestone popup to finish.
+
 ### BetterBAC 0.4.3 (January 2027)
 - The Jump to the start button shows "Jump to Call Start" when you point at it, in Discord's own tooltip (like Pinned Messages).
 
