@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.3.1
+ * @version 0.3.2
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -171,7 +171,7 @@ const ago = ms => { const s = Math.floor((Date.now() - ms) / SEC); return s < 60
 /* ============================================== 5. THE REPORTER ============================================== */
 // Tells the BAC server what this Discord sees. Never talks to Discord.
 const Reporter = {
-  key: null, queue: [], dels: [], ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", timer: 0, soon: 0,
+  key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", timer: 0, soon: 0,
   init() {
     this.key = P.load("key", null);
     if (!/^[0-9a-f]{64}$/.test(this.key || "")) { this.key = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); P.save("key", this.key); }
@@ -225,6 +225,18 @@ const Reporter = {
       const m = e.message; if (!m.id || !m.author || ![0, 19].includes(m.type)) return;
       this.queue.push([String(m.id), String(m.author.id)]); if (this.queue.length >= 100) this.soonish(1000);
     });
+    Discord.on("LOAD_MESSAGES_SUCCESS", e => {   // the GC's messages loaded: count the recent ones nobody with BetterBAC saw come in (the server skips ones it has)
+      if (!isGC(e.channelId) || !Array.isArray(e.messages)) return;
+      const since = Date.now() - 6 * HOUR + 60e3, cur = App.callInfo(); let n = 0;
+      for (const m of e.messages) {
+        if (!m || !/^\d{17,20}$/.test(String(m.id))) continue;
+        if (m.call && m.call.ended_timestamp && String(m.id) === cur.msg && cur.live) this.ended = { msg: String(m.id), at: Date.parse(m.call.ended_timestamp) };   // (the exact end, if it ended while nobody watched)
+        const at = snowAt(String(m.id));
+        if (!m.author || ![0, 19].includes(m.type) || at < since || at > this.startedAt || this.sent.has(String(m.id))) continue;   // (after this started, they came in live)
+        this.sent.add(String(m.id)); this.queue.push([String(m.id), String(m.author.id)]); n++;
+      }
+      if (n || this.ended) this.soonish(3000);
+    });
     Discord.on("MESSAGE_DELETE", e => { if (isGC(e.channelId) && e.id) this.dels.push(String(e.id)); });
     Discord.on("MESSAGE_DELETE_BULK", e => { if (isGC(e.channelId) && Array.isArray(e.ids)) this.dels.push(...e.ids.map(String)); });
     Discord.on("MESSAGE_UPDATE", e => {   // Discord changes the "started a call" message when the call ends: that's the exact end time
@@ -240,7 +252,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.3.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.3.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -1093,7 +1105,7 @@ const StatsUI = {
     const closeModal = () => { $(".bbs-modal").hidden = true; if (env.solo && env.onClose) env.onClose(); };
     async function openProfile(uid) {
       modal('<div class="bbs-muted">Loading…</div>');
-      const r = await api("/bb/person?uid=" + uid).catch(() => ({ ok: false }));
+      const [r] = await Promise.all([api("/bb/person?uid=" + uid).catch(() => ({ ok: false })), ui.stats ? null : ui.loadP]);   // (the ranks need the leaderboards)
       if (!r.ok) return modal('<div class="bbs-muted">Couldn\'t load that profile.</div>');
       const d = r.j; if (d.out) return modal('<div class="bbs-muted">This person isn\'t on the leaderboards.</div>');
       ui.profile = d;
@@ -1101,10 +1113,13 @@ const StatsUI = {
       const rank = k => { const l = (s && s.lb[k]) || [], i = l.findIndex(x => x[0] === d.uid); return i >= 0 ? `#${i + 1} of ${l.length}` : "-"; };
       const week = ((s && s.lb.week) || []).find(x => x[0] === d.uid);
       const today = sday();
-      let recent = 0, recentM = 0; for (let i = 0; i < 14; i++) { const k = addDay(today, -i), row = d.days.find(x => x[0] === k); if (row) { recent += row[1]; recentM += row[3]; } }
-      const pace = recent / 14, paceM = recentM / 14, lines = [];
-      const nh = HOUR_STEPS.find(h => h * HOUR > d.tms); if (nh && pace > 0) lines.push(`${nf(nh)} hours on ${when(Date.now() + (nh * HOUR - d.tms) / pace * DAY)}`);
-      const nm = MSG_STEPS.find(m => m > d.msgs); if (nm && paceM > 0) lines.push(`${nf(nm)} messages on ${when(Date.now() + (nm - d.msgs) / paceM * DAY)}`);
+      const from = addDay(today, -13), [fy, fm, fd] = from.split("-").map(Number), fromMs = etToUtc(fy, fm, fd, 0, 0, 0, 0);
+      const since = Math.max(fromMs, d.first && isFinite(d.first) ? d.first : fromMs), span = Math.max(HOUR, Date.now() - since) / DAY;   // days BetterBAC has been seeing them (2 weeks at most)
+      let recent = 0, recentM = 0; for (const row of d.days) if (row[0] >= from) { recent += row[1]; recentM += row[3]; }
+      const pace = recent / span, paceM = recentM / span, lines = [], soon = t => t - Date.now() < 5 * 365 * DAY;
+      const nh = HOUR_STEPS.find(h => h * HOUR > d.tms), th = nh && pace > 0 ? Date.now() + (nh * HOUR - d.tms) / pace * DAY : 0; if (th && soon(th)) lines.push(`${nf(nh)} hours on ${when(th)}`);
+      const nm = MSG_STEPS.find(m => m > d.msgs), tm = nm && paceM > 0 ? Date.now() + (nm - d.msgs) / paceM * DAY : 0; if (tm && soon(tm)) lines.push(`${nf(nm)} messages on ${when(tm)}`);
+      const paceWhen = since > fromMs ? "since " + when(since) : "over the last 2 weeks";
       const w = who(d.uid), all = badgesOf(pp, true);
       const years = [...new Set(d.days.map(x => +x[0].slice(0, 4)).concat([+today.slice(0, 4)]))].sort();
       modal(`<div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
@@ -1116,7 +1131,7 @@ const StatsUI = {
           <div data-goboard="streak|" data-tip="See the streaks leaderboard"><span>Streak now</span><b>${d.streak} ${d.streak === 1 ? "day" : "days"}</b><small>best ${d.bestStreak}</small></div>
           <div><span>Days in the call</span><b>${nf(d.days.filter(x => x[1] > 0).length)}</b><small>since ${d.first && isFinite(d.first) ? esc(when(d.first)) : "-"}</small></div>
         </div>
-        ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day over the last 2 weeks): ${lines.map(esc).join(", ")}.</p>` : ""}
+        ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day ${esc(paceWhen)}): ${lines.map(esc).join(", ")}.</p>` : ""}
         <h3>Every day</h3>${years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-pyear="${y}" class="${y === +today.slice(0, 4) ? "on" : ""}">${y}</button>`).join("")}</div>` : ""}<div class="bbs-pheat"></div><div class="bbs-pday bbs-muted"></div>
         ${d.sessions.length ? `<h3>Longest sessions</h3><ol class="bbs-mini">${d.sessions.slice(0, 5).map(x => `<li><span class="bbs-name">${esc(when(x[0], true))}</span><span class="bbs-val">${hms(x[2])}</span></li>`).join("")}</ol>` : ""}
         <div class="bbs-btns left"><button class="bbs-btn go" data-pcard>Copy card</button><select class="bbs-sel" data-cmp><option value="">Compare with someone</option>${Object.keys(people()).filter(u => u !== d.uid).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}">${esc(who(u).name)}</option>`).join("")}</select></div>`);
@@ -1177,14 +1192,18 @@ const StatsUI = {
       if (!on) { box.hidden = true; return; }
       box.hidden = false;
       const post = (p, b = {}) => api(p, Object.assign({ key: env.key() }, b));
-      const [inst, base, ppl, sug] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people"), post("/bb/admin/suggestions")]).catch(() => [{}, {}, {}, {}]);
+      const [inst, base, ppl, sug, live] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people"), post("/bb/admin/suggestions"), post("/bb/admin/live")]).catch(() => [{}, {}, {}, {}, {}]);
+      const others = live && live.j && typeof live.j.others === "number" ? live.j.others : null;
+      const vnum = v => String(v || "0").split(".").map(Number), older = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+      const ins = (inst.j && inst.j.installs) || [], vers = {}; for (const i of ins) if (i.active) vers[i.ver || "?"] = (vers[i.ver || "?"] || 0) + 1;
       const lock = !!(base.j && base.j.lock), everyone = (ppl.j && ppl.j.people) || [], nm = uid => { const p = everyone.find(x => x.uid === uid); return esc(p ? (p.gname || p.name || uid) : uid); };
       const c = call(), ms = msList();
       const sl = (sug.j && sug.j.list) || [], sNew = sl.filter(x => !x.sent.length).length;
       box.innerHTML = `<h2>Admin</h2>
+        ${others === null ? "" : `<div class="bbs-live${others ? " on" : ""}"><i></i><span>${others ? `${others} other ${others === 1 ? "person's BetterBAC is" : "people's BetterBACs are"} running right now, so tracking keeps going if you close Discord.` : "Only your BetterBAC is running right now. If you close Discord, tracking pauses until someone else opens theirs."}</span></div>`}
         <details${sNew ? " open" : ""}><summary>Suggestions${sNew ? ` (${sNew} new)` : ""}</summary>${sl.length ? `<ol class="bbs-mini">${sl.map(x => `<li class="bbs-sugi" data-sid="${x.id}"><div style="flex:1"><div class="bbs-muted">${x.sent.length ? "" : "<b>New</b> · "}#${x.id} · ${esc(x.name || "?")} · ${esc(x.kind)} · ${esc(ago(x.at))}</div><div>${esc(x.text)}</div>
           <div class="bbs-btns left">${["fixed", "added", "thanks", "declined"].map(k => `<button class="bbs-btn sm" data-sadm="${k}">${x.sent.includes(k) ? "Sent: " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<input class="bbs-in sm" data-sreply placeholder="Or write a reply"><button class="bbs-btn sm" data-sadm="custom">Send</button><button class="bbs-btn sm" data-sadm="hide">Hide</button></div></div></li>`).join("")}</ol>` : '<p class="bbs-muted">None yet.</p>'}</details>
-        <details open><summary>Who has BetterBAC</summary><ol class="bbs-mini">${((inst.j && inst.j.installs) || []).map(i => `<li>${avatar(i.uid)}<span class="bbs-name">${esc(i.name || i.uid)} <small>v${esc(i.ver || "?")}${i.linked ? " · linked" : ""}${i.blocked ? " · blocked" : ""}</small></span><span class="bbs-val2">${i.active ? "used in the last 2 days" : "not lately"}</span><button class="bbs-btn sm" data-block="${esc(i.uid)}" data-b="${i.blocked ? 0 : 1}">${i.blocked ? "Unblock" : "Block"}</button></li>`).join("")}</ol></details>
+        <details open><summary>Who has BetterBAC</summary><p class="bbs-muted">Versions used in the last 2 days: ${Object.entries(vers).sort((a, b) => (older(a[0], b[0]) ? 1 : -1)).map(([v, n]) => `${esc(v)} (${n})`).join(" · ") || "none"}. Newest: ${esc(App.version)}.</p><ol class="bbs-mini">${ins.map(i => `<li>${avatar(i.uid)}<span class="bbs-name">${esc(i.name || i.uid)} <small class="${older(i.ver, App.version) ? "bbs-old" : ""}">v${esc(i.ver || "?")}${older(i.ver, App.version) ? " (old)" : ""}${i.linked ? " · linked" : ""}${i.blocked ? " · blocked" : ""}</small></span><span class="bbs-val2">${i.active ? "used in the last 2 days" : "not lately"}</span><button class="bbs-btn sm" data-block="${esc(i.uid)}" data-b="${i.blocked ? 0 : 1}">${i.blocked ? "Unblock" : "Block"}</button></li>`).join("")}</ol></details>
         <details ${lock ? "" : "open"}><summary>Messages from before BetterBAC</summary>${lock ? '<p class="bbs-muted">Locked for good. Everyone new starts from 0, and merging still adds accounts together.</p>' : `<p class="bbs-muted">One line per person: their user ID, a space, then their count from Discord search (from: @them in the GC). Save right after looking it up; only messages after the save get added.</p><textarea class="bbs-in" data-f="counts" placeholder="838770130129256489 12345">${esc(form.counts)}</textarea><div class="bbs-btns left"><button class="bbs-btn go sm" data-act="msgsave">Save counts</button><button class="bbs-btn sm warn" data-act="msglock">Lock for good</button></div>`}
           <ol class="bbs-mini">${((base.j && base.j.rows) || []).map(r => `<li><span class="bbs-name">${nm(r.uid)} <small>${esc(r.uid)}</small></span><span class="bbs-val">${nf(r.typed)}</span><span class="bbs-val2">${esc(when(r.at))}</span></li>`).join("")}</ol></details>
         <details><summary>Merge accounts</summary><p class="bbs-muted">Count an old account as a new one. Their time, messages and records add together.</p><div class="bbs-btns left"><input class="bbs-in" data-f="from" placeholder="old account's user ID" value="${esc(form.from)}"><input class="bbs-in" data-f="to" placeholder="new account's user ID" value="${esc(form.to)}"><button class="bbs-btn go sm" data-act="merge">Merge</button></div>
@@ -1290,7 +1309,7 @@ const StatsUI = {
       if (row) { row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
     }
     ui.goBoard = goBoard;
-    drawButtons(); ui.load(true); ui.tick(Date.now());   // (load first: it marks when it started, so the clock doesn't start a second one)
+    drawButtons(); ui.loadP = ui.load(true); ui.tick(Date.now());   // (load first: it marks when it started, so the clock doesn't start a second one)
     return ui;
   },
 };
@@ -1616,7 +1635,8 @@ const CSS = `
 .bbs .f-h{--fc:59,165,92;--ft:#95e3ae}.bbs .f-l{--fc:26,188,156;--ft:#86e6d2}.bbs .f-s{--fc:240,136,62;--ft:#ffc491}.bbs .f-m{--fc:88,101,242;--ft:#b9c0ff}.bbs .f-c{--fc:235,69,158;--ft:#ffa3d4}.bbs .f-b{--fc:35,165,90;--ft:#95e3ae}
 .bbs .bbs-badge[class*=" f-"]{background:rgba(var(--fc),.17);color:var(--ft);box-shadow:inset 0 0 0 1px rgba(var(--fc),.38)}.bbs .bbs-badge[class*=" f-"]:hover{background:rgba(var(--fc),.27);color:#fff}
 .bbs .bbs-acht.got[class*=" f-"]{box-shadow:inset 0 0 0 1.5px rgba(var(--fc),.75)}.bbs .bbs-acht[class*=" f-"] .bbs-achbar>i{background:rgb(var(--fc))}.bbs-sugt{width:100%;min-height:80px;resize:vertical;margin:6px 0}.bbs-sugi{align-items:flex-start}.bbs-reply{margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--bbs-accent-bg);font-size:13px}.bbs-in.sm{padding:5px 8px;font-size:12px;min-width:160px}
-.bbs.bbs-solo>section{display:none}.bbs.bbs-nohero>.bbs-hero,.bbs.bbs-noms>.bbs-mssec{display:none}
+.bbs.bbs-solo>section{display:none}
+.bbs-live{display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bbs-card2);border-radius:10px;padding:8px 10px;margin:4px 0 10px}.bbs-live i{flex:none;width:9px;height:9px;border-radius:50%;background:#f0b232}.bbs-live.on i{background:var(--text-positive,#23a55a)}.bbs-old{color:#f0b232}.bbs.bbs-nohero>.bbs-hero,.bbs.bbs-noms>.bbs-mssec{display:none}
 .bbs-grid>div[data-goboard]{cursor:pointer;transition:filter .1s}.bbs-grid>div[data-goboard]:hover{filter:brightness(1.18)}
 @keyframes bbsFlash{0%,60%{box-shadow:inset 0 0 0 2px var(--bbs-accent);background:var(--bbs-accent-bg)}100%{}}.bbs-lb li.flash{animation:bbsFlash 2.2s ease-out}.bbac-solo{position:fixed;top:0;left:0;z-index:10001}
 .bbs-tip{position:fixed;left:0;top:0;z-index:1010;pointer-events:none;background:var(--background-floating,#111214);color:var(--text-normal,#f2f3f5);font-size:12.5px;font-weight:600;line-height:1.3;padding:6px 9px;border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;max-width:340px}.bbs-tip[hidden]{display:none}
@@ -1697,7 +1717,9 @@ module.exports = class BetterBAC {
     Milestones.refresh();
     Ring.hook(); Ring.watchMyRings(); RingPool.load();
     App.tickT = setInterval(() => App.tick(), 1000);
-    App.obs = new MutationObserver(() => { if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
+    App.obs = new MutationObserver(recs => {
+      if (settings.tab && !document.querySelector(".bbac-nav")) for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('a[href="/quest-home"]') || n.querySelector('a[href="/quest-home"]'))) { try { Tab.place(); } catch (e) { P.log(e); } break; }   // (the DM list just showed up: no waiting)
+      if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
     App.place(); App.tick();
     Reporter.soonish(4000);

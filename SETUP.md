@@ -500,3 +500,16 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   call, the call ending), merged in `/stamps/news` (`bbNews` in server/src/stamps.js). Message marks are new feed items ("msgs").
 - Fixed: the tracker threw an error on load within a day of a milestone (the party ran before the fireworks existed), which
   also broke its Celebrate button.
+
+### BetterBAC 0.3.2 (January 2027)
+- **Sessions:** someone missing from a report and back within 6 minutes (a blip, a reconnect) continues the same session, and the
+  time in between counts (the server reopens their last session instead of starting a new one). Longest session was short before.
+- **At this pace** is per day of the time BetterBAC has actually been seeing someone (2 weeks at most), and skips anything more
+  than 5 years away.
+- **Catch-up:** when Discord loads the GC's messages (someone opens it), messages from the last 6 hours that came in before this
+  BetterBAC started are counted (the server skips ones it has). The call's exact end time is read from the call message too.
+- **Admin:** the Admin part says whether someone else's BetterBAC is running right now (`/bb/admin/live`: just a count, no names
+  or history), and which versions people use (old ones marked).
+- **BAC News:** who had the most messages each of the last 3 days (25+ messages). Not time: lots of people tie at 24 hours.
+- The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
+- The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.

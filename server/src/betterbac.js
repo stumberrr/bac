@@ -309,8 +309,15 @@ async function presence(env, now, c, call, S, opted, launch) {
       env.DB.prepare("UPDATE bb_people SET best_at = CASE WHEN ? > best THEN ? ELSE best_at END, best = MAX(best, ?) WHERE uid = ?").bind(ms, s.start, ms, uid));
   };
   for (const uid of set) {
-    const s = open.get(uid), p = pp.get(uid) || { tms: 0, streak: 0, best_streak: 0, last_day: null, first_call: null };
+    let s = open.get(uid); const p = pp.get(uid) || { tms: 0, streak: 0, best_streak: 0, last_day: null, first_call: null };
     if (!pp.has(uid)) st.push(env.DB.prepare("INSERT OR IGNORE INTO bb_people (uid, first) VALUES (?, ?)").bind(uid, now));
+    if (!s) {   // back within a few minutes of their last session (a blip, a reconnect, a report that missed them)? it's the same session, and the time in between counts
+      const prev = await env.DB.prepare("SELECT id, start, end FROM bb_sessions WHERE uid = ? ORDER BY end DESC LIMIT 1").bind(uid).first();
+      if (prev && now - prev.end <= GAP) {
+        st.push(env.DB.prepare("DELETE FROM bb_sessions WHERE id = ?").bind(prev.id), env.DB.prepare("INSERT OR REPLACE INTO bb_sess (uid, start, last) VALUES (?, ?, ?)").bind(uid, prev.start, prev.end));
+        s = { uid, start: prev.start, last: prev.end };
+      }
+    }
     if (!s || now - s.last > GAP) {   // a new session starts now (the time since we last saw them isn't counted)
       if (s) close(uid, s);
       st.push(env.DB.prepare("INSERT OR REPLACE INTO bb_sess (uid, start, last) VALUES (?, ?, ?)").bind(uid, now, now));
@@ -718,6 +725,11 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
     if (!Number.isInteger(+b.id)) return H.fail(req, env, 400, "Bad id.");
     await env.DB.prepare("UPDATE bb_feed SET hidden = ? WHERE id = ?").bind(b.hidden === false ? 0 : 1, +b.id).run();
     return done();
+  }
+  if (path === "/bb/admin/live" && m === "POST") {   // is anyone besides you tracking right now? (just how many: no names, no history)
+    const me = b.key ? await keyOf(env, b.key) : null, uid = me ? me.uid : (user && user.discord_id) || "";
+    const r = await env.DB.prepare("SELECT COUNT(DISTINCT uid) n FROM bb_keys WHERE blocked = 0 AND last > ? AND uid != ?").bind(now - 6 * 60e3, uid).first();
+    return H.json(req, env, { others: (r && r.n) || 0 });
   }
   if (path === "/bb/admin/installs" && m === "POST") {   // who has BetterBAC, and whether they've used it in the last 2 days (no exact times)
     const keys = (await env.DB.prepare("SELECT uid, created, last, ver, blocked, account FROM bb_keys ORDER BY last DESC").all()).results;

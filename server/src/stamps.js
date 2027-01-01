@@ -188,7 +188,17 @@ async function bbNews(env) {
       if (text) out.push({ id: "bb" + f.id, at: f.at, game: "bb", kind: "bb_" + f.kind, name: who, text });
     }
     for (const m of ms) out.push({ id: "bbm" + m.id, at: m.at, game: "bb", kind: "bb_ms", name: "", text: `The BAC call hit ${m.name}` });
-    return out.slice(0, 10);
+    // who had the most messages each of the last 3 days (not time: lots of people tie at 24 hours)
+    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+    const days = [1, 2, 3].map(i => fmt.format(new Date(Date.now() - i * 864e5)));
+    const tops = (await env.DB.prepare("SELECT d.day, d.msgs, p.name, p.gname FROM bb_day d JOIN bb_people p ON p.uid = d.uid WHERE d.day IN (?, ?, ?) AND d.msgs > 0 AND p.out = 0 AND p.merged IS NULL ORDER BY d.day, d.msgs DESC").bind(...days).all()).results;
+    for (const day of days) {
+      const rows = tops.filter(r => r.day === day); if (!rows.length || rows[0].msgs < 25) continue;
+      const names = rows.filter(r => r.msgs === rows[0].msgs).slice(0, 2).map(r => r.gname || r.name || "Someone").join(" and ");
+      const [y, mo, dd] = day.split("-").map(Number), wd = new Date(Date.UTC(y, mo - 1, dd, 12)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+      out.push({ id: "bbd" + day, at: Date.UTC(y, mo - 1, dd + 1, 5), game: "bb", kind: "bb_topmsgs", name: names, text: `${names} had the most messages in the BAC GC on ${wd} (${nf(rows[0].msgs)})` });
+    }
+    return out.sort((a, b) => b.at - a.at).slice(0, 12);
   } catch (e) { return []; }   // (before BetterBAC's tables exist)
 }
 

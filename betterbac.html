@@ -77,7 +77,7 @@ a{color:#b9bbff}
 <script>
 (function () {
   try { const c = BACCall.colors(Date.now()), r = document.documentElement.style; r.setProperty("--c1", c[0]); r.setProperty("--c2", c[1]); r.setProperty("--ct", c[2]); } catch (e) { /* default colors */ }
-  fetch("betterbac/BetterBAC.plugin.js", { cache: "no-store" }).then(r => r.text()).then(t => { const v = (/@version\s+([\d.]+)/.exec(t) || [])[1]; if (v) document.getElementById("ver").textContent = "Version " + v; }).catch(() => {});
+  fetch("betterbac/BetterBAC.plugin.js?t=" + Date.now(), { cache: "no-store" }).then(r => r.text()).then(t => { const v = (/@version\s+([\d.]+)/.exec(t) || [])[1]; if (v) { document.getElementById("ver").textContent = "Version " + v; for (const a of document.querySelectorAll('a[href^="betterbac/BetterBAC.plugin.js"]')) a.href = "betterbac/BetterBAC.plugin.js?v=" + v; } }   // (the newest, even right after an update: no stale copy from the browser or GitHub's cache)).catch(() => {});
 })();
 </script>
 </body></html>
