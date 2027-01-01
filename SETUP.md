@@ -514,6 +514,11 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.5.3 (January 2027)
+- Ctrl+Shift+B takes the place of Discord's own Ctrl+Shift+B (the soundboard) cleanly: BetterBAC listens on the window in
+  the capture phase (before anything else in the page) and stops the keys there (keydown, keypress and keyup), so the
+  soundboard doesn't open too. With the shortcut off, Discord's soundboard shortcut works as usual.
+
 ### BetterBAC 0.5.2 (January 2027)
 - Ctrl+Shift+B (the shortcut to the BAC GC) is on by default, and turned on once for everyone who had 0.5.1 (`settingsV` 3).
   Turn it off in Settings → Around Discord.

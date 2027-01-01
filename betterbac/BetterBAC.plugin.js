@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.2
+ * @version 0.5.3
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -60,7 +60,7 @@ const FEATURES = [
   ["voiceTimer", "Timer in the voice panel", "The timer under \"Voice Connected\" while you're in the call."],
   ["tab", "Back And Committed tab", "The tab under Quests with the timer, leaderboards and stats."],
   ["gcButton", "BAC GC button", "A button in Discord's top bar, next to Inbox, that takes you straight to the BAC GC. Right-click it for more."],
-  ["gcShortcut", "Shortcut to the BAC GC", "Ctrl+Shift+B (Cmd+Shift+B on a Mac) takes you to the BAC GC from anywhere in Discord."],
+  ["gcShortcut", "Shortcut to the BAC GC", "Ctrl+Shift+B (Cmd+Shift+B on a Mac) takes you to the BAC GC from anywhere in Discord, in place of Discord's soundboard shortcut."],
   ["joinAlerts", "Join alerts", "When someone you starred joins the BAC call, or unmutes or undeafens after a minute or more, while you're not in it. Star people from their profile in the tab."],
   ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
@@ -282,7 +282,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -400,11 +400,20 @@ const picOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest(
 const nameOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest() || {}).people || {})[uid]; return p[1] || (s && s.n) || p[0] || "Someone"; };
 const joinNow = () => { const r = Discord.join(); if (r !== "ok") P.toast(r === "nocall" ? "There's no BAC call going right now." : r === "nobutton" ? "Couldn't find Discord's join button. Join from the GC instead." : "You're not in the BAC GC.", "warn"); };
 
-// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the BAC GC from anywhere in Discord (on unless you turn it off)
+// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the BAC GC from anywhere in Discord (on unless you turn it off). It takes the place of
+// Discord's own Ctrl+Shift+B (the soundboard): BetterBAC sees the keys first (on the window, before anything else in the page)
+// and Discord never gets them, so the soundboard doesn't open too. Turned off, Discord's shortcut works as it always did.
 const Keys = {
-  on(e) { if (!settings.gcShortcut || e.code !== "KeyB" || !e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); e.stopPropagation(); if (!Discord.gc()) return P.toast("You're not in the BAC GC.", "warn"); Discord.openGC(); },
-  start() { this.fn = e => this.on(e); document.addEventListener("keydown", this.fn, true); },
-  stop() { if (this.fn) document.removeEventListener("keydown", this.fn, true); },
+  mine(e) { return settings.gcShortcut && e.code === "KeyB" && e.shiftKey && !e.altKey && (e.ctrlKey || e.metaKey); },
+  on(e) {
+    if (!this.mine(e)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type !== "keydown" || e.repeat) return;   // (the key coming back up, or held down: just kept from Discord)
+    if (!Discord.gc()) return P.toast("You're not in the BAC GC.", "warn");
+    Discord.openGC();
+  },
+  start() { this.fn = e => this.on(e); for (const t of ["keydown", "keypress", "keyup"]) window.addEventListener(t, this.fn, true); },
+  stop() { if (this.fn) for (const t of ["keydown", "keypress", "keyup"]) window.removeEventListener(t, this.fn, true); },
 };
 
 // Join alerts: people you starred. When they join the call, or unmute/undeafen after a minute or more of being muted or
