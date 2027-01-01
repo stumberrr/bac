@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.3
+ * @version 0.6.4
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -237,7 +237,7 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
-    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
+    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(now); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
     if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
@@ -299,7 +299,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -401,7 +401,7 @@ const TopBtn = {
 // call sees), only while you're in the BAC call. Nothing about what's said: only when the ring is on. Sent with each report;
 // the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
 const Talk = {
-  on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {},
+  on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {}, known: {},
   NOISE: 90e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 90 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
@@ -419,12 +419,13 @@ const Talk = {
     if (d) { this.acc[u] = (this.acc[u] || 0) + d; this.log.push([u, t, t + d]); }
     if (c) c.e = now;
   },
-  end(u, now) { if (!this.on[u]) return; this.part(u, now); delete this.on[u]; delete this.run[u]; },
+  end(u, now) { if (!this.on[u]) return; this.part(u, now); delete this.on[u]; delete this.run[u]; const c = this.sp[u]; if (c) c.br = (c.br || 0) + 1; },   // (br: the pauses in it; real talking has lots, a stuck mic has none)
   finish(u) {   // a speech is over: the longest one since the last report is sent (noise never counts)
     const c = this.sp[u]; delete this.sp[u]; if (!c || c.noise) return;
     const ms = c.e - c.s; if (ms < 3000 || ms > this.LONG) return;
     if (!this.best[u] || ms > this.best[u][0]) this.best[u] = [ms, c.s];
     if (!this.done[u] || ms > this.done[u][0]) this.done[u] = [ms, c.s];   // (kept here too: the leaderboard shows it before the server has it)
+    if (ms > (this.known[u] || 0)) Reporter.soonish(2000);   // (a new best: tell the server now, not at the next report)
   },
   effect(e) {   // a soundboard sound: Discord lights their ring while it plays, but that's not talking (sounds are 5 seconds at most)
     if (!e || !e.soundId || !this.here()) return; const u = String(e.userId || ""); if (!u) return;
@@ -448,7 +449,15 @@ const Talk = {
     return out;
   },
   talking(now) { const out = new Set(); if (!this.here()) return out; for (const [u, t] of Object.entries(this.on)) if (now - (this.run[u] || t) <= this.NOISE) out.add(u); return out; },
-  takeBest() { const b = this.best; this.best = {}; return Object.keys(b).length ? b : null; },
+  takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): not while the ring's been on 20 seconds straight, and only with a pause every 20 seconds or so
+    const b = this.best; this.best = {};
+    for (const [u, c] of Object.entries(this.sp)) {
+      if (c.noise || (this.on[u] && now - (this.run[u] || now) > 20e3)) continue;
+      const ms = (this.on[u] ? now : c.e) - c.s; if (ms < 3000 || ms > this.LONG || (c.br || 0) < Math.floor(ms / 20e3)) continue;
+      if (!b[u] || ms > b[u][0]) b[u] = [ms, c.s];
+    }
+    return Object.keys(b).length ? b : null;
+  },
   back(t, sp) {   // (the report didn't go through: next time)
     for (const [u, ms] of Object.entries(t || {})) this.acc[u] = (this.acc[u] || 0) + ms;
     for (const [u, v] of Object.entries(sp || {})) if (!this.best[u] || v[0] > this.best[u][0]) this.best[u] = v;
@@ -581,11 +590,11 @@ const Away = {
 // what's been seen once isn't said again (the first check only remembers what's there).
 const Passes = {   // every leaderboard as it is right now (the server's numbers + what this install saw since), every 5 seconds
   at: 0, sAt: 0, busy: false, s: null, prev: null, day: null, said: {}, snd: 0, shown: [],
-  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks" },
+  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks", duos: "Best duos" },
   PER: { day: " today", week: " this week", month: " this month", all: "" },
   tick(now) {
     if ((!settings.passAlerts && !settings.top3Alerts) || !Reporter.okAt || !Discord.gc()) { this.prev = null; return; }
-    if (!this.busy && now - this.sAt >= 60e3) { this.busy = true; this.sAt = now; P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) this.s = r.j; }).catch(() => {}).then(() => { this.busy = false; }); }
+    if (!this.busy && now - this.sAt >= 60e3) { this.busy = true; this.sAt = now; P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) { this.s = r.j; Talk.known = Object.fromEntries(((r.j.lb || {}).speech || []).map(x => [x[0], x[1]])); } }).catch(() => {}).then(() => { this.busy = false; }); }
     if (!this.s || now - this.at < 5000) return; this.at = now;
     try { this.look(this.s, now); } catch (e) { P.log("passes", e); }
   },
@@ -607,38 +616,40 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
       if (add) for (const [u, v] of Object.entries(add)) if (!vals.has(u) && v > 0 && ok(u)) vals.set(u, v);
       out[key] = [...vals].sort((a, b) => b[1] - a[1]).map(x => x[0]);
     }
+    const fl = Discord.voiceFlags() || {}, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];   // best duos: pairs ("a&b"), counting up while both are in, unmuted and undeafened
+    out["duos|"] = (s.duos || []).map(([a, b, ms]) => [a + "&" + b, ms + (both(a, b) ? Math.max(0, now - ref) : 0)]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
     return out;
   },
   label(key) { const [m, p] = key.split("|"); return this.M[m] + (p ? this.PER[p] : ""); },
   cool(k, now, ms) { if (this.said[k] && now - this.said[k] < ms) return false; this.said[k] = now; return true; },   // (two people close together swapping back and forth: once in a while, not every time)
-  open(key, u) { const [m, p] = key.split("|"); Tab.openSide("boards"); setTimeout(() => { const s = Tab.sideUi; if (s && s.goBoard) s.goBoard(m, p || "all", u); }, 700); },
+  open(key, u) { const [m, p] = key.split("|"); Tab.openSide("boards"); setTimeout(() => { const s = Tab.sideUi; if (s && s.goBoard) s.goBoard(m, p || "all", u.split("&")[0]); }, 700); },
   look(s, now) {
     const me = Discord.me(), cur = this.boards(s, now);
     if (!this.prev || this.day !== s.day) { this.prev = cur; this.day = s.day; return; }   // (the first look, or a new day: only remember)
     const prev = this.prev; this.prev = cur;
-    const cards = [];
+    const cards = [], mineOf = x => x === me || x.split("&").includes(me), nm = x => x.split("&").map(nameOf).join(" & "), pic = x => picOf(x.split("&").find(u => u !== me) || x), other = x => nameOf(x.split("&").find(u => u !== me));
     for (const key of Object.keys(cur)) {
       const a = prev[key] || [], b = cur[key] || []; if (!a.length || !b.length) continue;
       const ra = new Map(a.map((u, i) => [u, i])), rb = new Map(b.map((u, i) => [u, i])), r = u => (ra.has(u) ? ra.get(u) : 1e9), label = this.label(key);
-      // you, at any spot: up or down
-      if (settings.passAlerts && rb.has(me) && r(me) !== rb.get(me)) {
-        const at = rb.get(me), up = at < r(me), who = b.filter(u => u !== me && (up ? r(u) < r(me) && rb.get(u) > at : r(u) > r(me) && rb.get(u) < at));
-        if (who.length && this.cool(`${key}|me|${who[0]}`, now, 15 * MIN)) {
-          const more = who.length > 1 ? ` and ${who.length - 1} more` : "";
-          cards.push({ u: who[0], key, good: up, title: up ? `You passed ${nameOf(who[0])}${more} on ${label}` : `${nameOf(who[0])}${more} passed you on ${label}`, text: `You're #${at + 1} now.` });
-        }
+      // you (or a pair with you in it), at any spot: up or down
+      if (settings.passAlerts) for (const m of b.filter(mineOf)) {
+        if (r(m) === rb.get(m)) continue;
+        const at = rb.get(m), up = at < r(m), who = b.filter(u => !mineOf(u) && (up ? r(u) < r(m) && rb.get(u) > at : r(u) > r(m) && rb.get(u) < at));
+        if (!who.length || !this.cool(`${key}|${m}|${who[0]}`, now, 15 * MIN)) continue;
+        const more = who.length > 1 ? ` and ${who.length - 1} more` : "", you = m === me ? "You" : `You and ${other(m)}`, youO = m === me ? "you" : `you and ${other(m)}`;
+        cards.push({ u: who[0], p: pic(who[0]), key, good: up, title: up ? `${you} passed ${nm(who[0])}${more} on ${label}` : `${nm(who[0])}${more} passed ${youO} on ${label}`, text: `${m === me ? "You're" : "You two are"} #${at + 1} now.` });
       }
-      // everyone: two people in the top 10 switching places
+      // everyone: two in the top 10 switching places
       if (settings.top3Alerts) for (const u of b.slice(0, 10)) {
-        if (u === me) continue; const i = rb.get(u);
-        const v = a.find(x => x !== me && x !== u && r(x) < 10 && r(x) < r(u) && rb.get(x) > i);   // (they were above u, now below)
-        if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ u, key, title: `${nameOf(u)} passed ${nameOf(v)} on ${label}`, text: `${nameOf(u)} is #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
+        if (mineOf(u)) continue; const i = rb.get(u);
+        const v = a.find(x => !mineOf(x) && x !== u && r(x) < 10 && r(x) < r(u) && rb.get(x) > i);   // (they were above u, now below)
+        if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ u, p: pic(u), key, title: `${nm(u)} passed ${nm(v)} on ${label}`, text: `${nm(u)} ${u.includes("&") ? "are" : "is"} #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
       }
     }
     if (!cards.length) return;
     this.shown = this.shown.filter(x => now - x < MIN);
     const room = Math.max(0, 4 - this.shown.length), mine = cards.filter(c => c.good !== undefined), rest = cards.filter(c => c.good === undefined), pick = [...mine, ...rest].slice(0, room);   // (at most 4 cards a minute: yours first)
-    for (const c of pick) { this.shown.push(now); Notes.show({ pic: picOf(c.u), title: c.title, text: c.text, buttons: [["See it", () => this.open(c.key, c.u)]], key: "pass:" + c.key + c.u, ms: 15000 }); }
+    for (const c of pick) { this.shown.push(now); Notes.show({ pic: c.p, title: c.title, text: c.text, buttons: [["See it", () => this.open(c.key, c.u)]], key: "pass:" + c.key + c.u, ms: 15000 }); }
     if (cards.length > pick.length && room) Notes.show({ title: `And ${cards.length - pick.length} more leaderboard ${cards.length - pick.length === 1 ? "change" : "changes"}`, text: "They're on the Leaderboards page.", buttons: [["See it", () => Tab.openSide("boards")]], key: "pass+", ms: 15000 });
     const m = pick.find(c => c.good !== undefined);
     if (m && settings.passSounds !== false && now - this.snd > 15000) { this.snd = now; Clips.play(m.good ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {}); }   // (a good sound up, a bad one down)

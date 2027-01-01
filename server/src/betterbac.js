@@ -55,6 +55,7 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_tz (uid TEXT PRIMARY KEY, self TEXT, self_at INTEGER, off INTEGER NOT NULL DEFAULT 0, admin TEXT, admin_at INTEGER)",
   // talking (Discord's speaking light): everyone's for each New York day, as {uid: ms} (all time is in bb_state 'talk')
   "CREATE TABLE IF NOT EXISTS bb_talkday (day TEXT PRIMARY KEY, data TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS bb_speech (uid TEXT PRIMARY KEY, ms INTEGER NOT NULL, at INTEGER NOT NULL)",   // each person's longest speech (one row each: two reports at once can't undo each other)
   // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
   "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
@@ -241,21 +242,17 @@ async function report(req, env, H) {
    isn't added twice. That's the one that sent it last; another takes over once that one has been quiet for 3 minutes. */
 async function talkNews(env, now, b, k, S, opted, me) {
   if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
+  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 60 * 60e3 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // each person's longest speech since its last report (or one still going)
+  if (sps.length) await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
   let T = {}; try { T = JSON.parse(S.talk || "{}") || {}; } catch { T = {}; }
   const lead = T.lead || {}, mine = lead.k === k.hash;
   const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)
   for (const [u, v] of Object.entries(b.talk).slice(0, 40)) { const ms = Math.floor(+v); if (SNOW.test(u) && ms > 0 && !opted.has(u)) add.push([u, Math.min(ms, cap)]); }
-  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 30 * 60e3 && at <= now && !opted.has(u)) sps.push([u, ms, at]); }   // each person's longest speech since its last report
   const ver = x => String(x || "0").split(".").map(n => parseInt(n, 10) || 0), newer = (x, y) => { const a = ver(x), c = ver(y); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (c[i] || 0)) return (a[i] || 0) > (c[i] || 0); return false; };
   const steal = (lead.lm > 0 && !(+b.lm > 0)) || newer(b.v, lead.v);   // (a newer BetterBAC counts better: soundboards, noise; and one that hears everyone beats one with someone muted)
-  if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD && !steal) {   // another BetterBAC is counting talking: from this one, only its longest speeches (the longest is the longest, whoever saw it)
-    let ch = false; T.best = T.best || {}; for (const [u, ms, at] of sps) if (!T.best[u] || ms > T.best[u][0]) { T.best[u] = [ms, at]; ch = true; }
-    if (ch) await setState(env, "talk", JSON.stringify(T)).run();
-    return;
-  }
-  if (!add.length && !sps.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
-  T.lead = { k: k.hash, at: now, lm: Math.max(0, Math.floor(+b.lm || 0)), v: String(b.v || "").slice(0, 16) }; T.all = T.all || {}; T.best = T.best || {};
-  for (const [u, ms, at] of sps) if (!T.best[u] || ms > T.best[u][0]) T.best[u] = [ms, at];
+  if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD && !steal) return;   // (another BetterBAC is counting talking)
+  if (!add.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
+  T.lead = { k: k.hash, at: now, lm: Math.max(0, Math.floor(+b.lm || 0)), v: String(b.v || "").slice(0, 16) }; T.all = T.all || {};
   const st = [], day = et(now).day;
   if (add.length) {
     const row = await env.DB.prepare("SELECT data FROM bb_talkday WHERE day = ?").bind(day).first();
@@ -482,7 +479,9 @@ async function buildStats(env, now) {
   let TK = {}; try { TK = JSON.parse(S.talk || "{}") || {}; } catch { TK = {}; }
   const talkAll = new Map(), talkToday = new Map(), talkWeek = new Map(), talkMonth = new Map();
   for (const [u, ms] of Object.entries(TK.all || {})) add(talkAll, u, ms);
-  const speech = new Map(); for (const [u, v] of Object.entries(TK.best || {})) { const r = root(u); if (!outSet.has(r) && (!speech.has(r) || v[0] > speech.get(r)[0])) speech.set(r, v); }   // longest speech: each person's best
+  const speech = new Map(), spk = (u, v) => { const r = root(u); if (!outSet.has(r) && (!speech.has(r) || v[0] > speech.get(r)[0])) speech.set(r, v); };   // longest speech: each person's best
+  for (const [u, v] of Object.entries(TK.best || {})) spk(u, v);   // (the first ones were kept here)
+  for (const r of (await env.DB.prepare("SELECT uid, ms, at FROM bb_speech").all()).results) spk(r.uid, [r.ms, r.at]);
   for (const r of (await env.DB.prepare("SELECT day, data FROM bb_talkday WHERE day >= ?").bind(weekFrom < monthFrom ? weekFrom : monthFrom).all()).results) {
     let d = {}; try { d = JSON.parse(r.data) || {}; } catch { d = {}; }
     for (const [u, ms] of Object.entries(d)) { if (r.day === today) add(talkToday, u, ms); if (r.day >= weekFrom) add(talkWeek, u, ms); if (r.day >= monthFrom) add(talkMonth, u, ms); }

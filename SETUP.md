@@ -588,6 +588,13 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - A **Call buddies** page in the BAC tab: the top 15 duos, and anyone's call buddies (pick a person) with the share of
   their call time and who's in the call with them right now.
 
+### BetterBAC 0.6.4
+- Longest speech is saved for real: each person's best is its own row in `bb_speech` (new table, made by the deploy),
+  written with "only if longer", from every BetterBAC in the call, so reports landing together can't undo each other.
+  Speeches still going are sent too (not while the ring's been on 20 seconds straight, and only with about a pause
+  every 20 seconds), so reloading Discord doesn't lose them; a new best is sent right away instead of at the next report.
+- Pass alerts include Best duos ("E & F passed you and X on Best duos", and top 10 switches for everyone).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
