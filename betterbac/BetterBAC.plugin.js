@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.7.5
+ * @version 0.7.7
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -120,7 +120,7 @@ const Discord = {
     this.VoiceActions = find(F.byKeys("selectVoiceChannel"), { searchExports: true }) || find(F.byKeys("selectVoiceChannel"));
     this.transitionTo = find(F.byStrings("transitionTo - Transitioning to"), { searchExports: true });
     this.Jump = find(F.byKeys("jumpToMessage"), { searchExports: true }) || find(F.byKeys("jumpToMessage"));
-    this.Audio = find(F.byKeys("toggleLocalMute"), { searchExports: true }) || find(F.byKeys("toggleLocalMute")); this.Media = store("MediaEngineStore");   // (temp mute: Discord's own "Mute" for one person, just for you)
+    this.Audio = find(F.byKeys("toggleLocalMute"), { searchExports: true }) || find(F.byKeys("toggleLocalMute")); this.Media = store("MediaEngineStore"); this.Speaking = store("SpeakingStore");   // (temp mute: Discord's own "Mute" for one person, just for you)
   },
   jumpTo(msg) {   // a message in the GC, the way a message link goes there (only when you click the button)
     if (!msg) return false;
@@ -159,7 +159,7 @@ const Discord = {
   },
   media() {   // who's screen sharing (1) or has a camera on (2), and 4 when this install can see their camera hasn't changed for a minute
     const out = {};
-    for (const [u, v] of Object.entries(this.voiceStates())) { if (!v) continue; const s = v.selfStream || v.self_stream, c = v.selfVideo || v.self_video, f = (s ? 1 : 0) | (c ? 2 : 0) | (c && !s && CamCheck.still(String(u)) ? 4 : 0); if (f) out[String(u)] = f; }
+    for (const [u, v] of Object.entries(this.voiceStates())) { if (!v) continue; const s = v.selfStream || v.self_stream, c = v.selfVideo || v.self_video, f = (s ? 1 : 0) | (c ? 2 : 0) | (c && CamCheck.still(String(u)) ? 4 : 0); if (f) out[String(u)] = f; }
     return out;
   },
   myVoice() { try { return this.Selected.getVoiceChannelId(); } catch (e) { return null; } },
@@ -308,7 +308,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.7.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.7.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -360,6 +360,7 @@ const App = {
     Hourly.check(now);
     Cheers.tick(now);
     Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); WheelAlerts.tick(now); Alarm.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
+    if (Talk.here()) { Talk.keep(now); if (!Talk.wasHere || now - (Talk.seedAt || 0) > 30e3) { Talk.seedAt = now; Talk.seed(now, false); } } Talk.wasHere = Talk.here();
     Ring.check();
     Tab.tick(now);
   },
@@ -413,7 +414,22 @@ const TopBtn = {
 // the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
 const Talk = {
   on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {}, known: {},
-  load() { const s = P.load("speechDone", null); if (s && s.day === et(Date.now()).day && s.done) { this.done = s.done; this.best = Object.assign({}, s.done); } },   // (after a reload: today's speeches again, and sent again in case the server missed them)
+  load() {
+    const s = P.load("speechDone", null); if (s && s.day === et(Date.now()).day && s.done) { this.done = s.done; this.best = Object.assign({}, s.done); }   // (after a reload: today's speeches again, and sent again in case the server missed them)
+    const l = P.load("speechLive", null), now = Date.now();   // speeches that were going on when Discord reloaded (within 30 seconds): they carry on if that person is still talking
+    if (l && l.sp && now - l.at < 30e3) for (const [u, c] of Object.entries(l.sp)) if (c && !c.noise) this.sp[u] = Object.assign({}, c, { e: l.at });
+    this.seed(now, true);
+  },
+  seed(now, bridge) {   // who's talking right now (Discord only says when it changes, so after a reload or joining the call it's asked)
+    if (!this.here() || !Discord.Speaking) return;
+    for (const u of Discord.inCall()) {
+      let on = false; try { on = !!Discord.Speaking.isSpeaking(u); } catch (e) { on = false; }
+      if (!on || this.on[u] || this.sb[u] > now) continue;
+      this.on[u] = this.run[u] = now;
+      const c = this.sp[u]; if (c && (bridge || now - c.e <= this.GAP)) c.e = now; else { this.finish(u); this.sp[u] = { s: now, e: now, noise: false }; }   // (a reload in the middle of a speech: the speech goes on)
+    }
+  },
+  keep(now) { if (now - (this.keptAt || 0) < 3000) return; this.keptAt = now; const sp = {}; for (const [u, c] of Object.entries(this.sp)) if (!c.noise) sp[u] = { s: c.s, e: this.on[u] ? now : c.e, br: c.br || 0 }; P.save("speechLive", { at: now, sp }); },   // (every few seconds: what's going on, for a reload)
   NOISE: 5 * MIN, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 5 minutes straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
@@ -634,7 +650,7 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     const md = Discord.media() || {};
     for (const [m, ok] of [["stream", f => f & 1], ["cam", f => (f & 2) && !(f & 4)]]) { const vals = new Map(((s.lb || {})[m] || []).map(x => [String(x[0]), x[1] + (on && live.has(String(x[0])) && ok(md[x[0]] || 0) ? Math.max(0, now - ref) : 0)])); out[m + "|"] = [...vals].sort((a, b) => b[1] - a[1]).map(x => x[0]); }
     const fl = Discord.voiceFlags() || {}, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];   // best duos: pairs ("a&b"), counting up while both are in, unmuted and undeafened
-    out["duos|"] = (s.duos || []).map(([a, b, ms]) => [a + "&" + b, ms + (both(a, b) ? Math.max(0, now - ref) : 0)]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
+    out["duos|"] = (s.duos || []).map(([a, b, ms]) => [a + "&" + b, ms]).sort((x, y) => y[1] - x[1]).map(x => x[0]);   // (the server's numbers only: pairs in the call all count up together, so only real changes show)
     return out;
   },
   label(key) { const [m, p] = key.split("|"); return this.M[m] + (p ? this.PER[p] : ""); },
@@ -658,16 +674,17 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
         const at = rb.get(m), up = at < r(m), who = b.filter(u => !mineOf(u) && (up ? r(u) < r(m) && rb.get(u) > at : r(u) > r(m) && rb.get(u) < at));
         if (!who.length || !this.cool(`${key}|${m}|${who[0]}`, now, 15 * MIN)) continue;
         const more = who.length > 1 ? ` and ${who.length - 1} more` : "", you = m === me ? "You" : `You and ${other(m)}`, youO = m === me ? "you" : `you and ${other(m)}`;
-        cards.push({ u: who[0], p: pic(who[0]), key, good: up, title: up ? `${you} passed ${nm(who[0])}${more} on ${label}` : `${nm(who[0])}${more} passed ${youO} on ${label}`, text: `${m === me ? "You're" : "You two are"} #${at + 1} now.` });
+        cards.push({ grp: `${bm}|${m}|${who[0]}|${up}`, pr: ["day", "week", "month", "all"].indexOf(per), u: who[0], p: pic(who[0]), key, good: up, title: up ? `${you} passed ${nm(who[0])}${more} on ${label}` : `${nm(who[0])}${more} passed ${youO} on ${label}`, text: `${m === me ? "You're" : "You two are"} #${at + 1} now.` });
       }
       // everyone: two in the top 10 switching places
       if (settings.top3Alerts && PP.others[per]) for (const u of b.slice(0, 10)) {
         if (mineOf(u)) continue; const i = rb.get(u);
         const v = a.find(x => !mineOf(x) && x !== u && r(x) < 10 && r(x) < r(u) && rb.get(x) > i);   // (they were above u, now below)
-        if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ u, p: pic(u), key, title: `${nm(u)} passed ${nm(v)} on ${label}`, text: `${nm(u)} ${u.includes("&") ? "are" : "is"} #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
+        if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ grp: `${bm}|${u}|${v}`, pr: ["day", "week", "month", "all"].indexOf(per), u, p: pic(u), key, title: `${nm(u)} passed ${nm(v)} on ${label}`, text: `${nm(u)} ${u.includes("&") ? "are" : "is"} #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
       }
     }
     if (!cards.length) return;
+    { const by = new Map(); for (const c of cards) { const o = by.get(c.grp); if (!o || c.pr > o.pr) by.set(c.grp, c); } cards.length = 0; cards.push(...by.values()); }   // (the same pass on today, this week, this month and all time: one card, the longest)
     this.shown = this.shown.filter(x => now - x < MIN);
     const room = Math.max(0, 4 - this.shown.length), mine = cards.filter(c => c.good !== undefined), rest = cards.filter(c => c.good === undefined), pick = [...mine, ...rest].slice(0, room);   // (at most 4 cards a minute: yours first)
     for (const c of pick) { this.shown.push(now); Notes.show({ pic: c.p, title: c.title, text: c.text, buttons: [["See it", () => this.open(c.key, c.u)]], key: "pass:" + c.key + c.u, ms: 15000 }); }
@@ -699,23 +716,42 @@ const Health = {
 // A camera showing the same picture for a minute (frozen, covered, pointed at a wall) doesn't count on the Camera leaderboard.
 // Only a camera that's already on your screen in the call is looked at: a 16x9 thumbnail every 10 seconds, and nothing of it leaves your computer.
 const CamCheck = {
-  last: {}, diffs: {}, at: 0, cv: null,
+  last: {}, diffs: {}, dark: {}, at: 0, cv: null,
+  names(u) {   // what a tile's label could say for someone: their name in the GC, display name, username
+    const p = Discord.person(u) || [], ch = (() => { try { return Discord.Channels && Discord.Channels.getChannel(CONFIG.GC); } catch (e) { return null; } })(), nick = ch && ch.nicks && ch.nicks[u];
+    return [nick, p[1], p[0]].filter(Boolean).map(s => String(s).trim());
+  },
+  tiles() {   // [video, uid] for each camera on the screen: the tile's own id if Discord has one, or its name label matched to someone in the call (screen shares, marked LIVE, are left out)
+    const people = Discord.inCall().map(u => [String(u), this.names(u)]), out = [];
+    for (const v of document.querySelectorAll("video")) {
+      let el = v, uid = null, live = false;
+      for (let i = 0; i < 9 && el && !uid; i++) {
+        el = el.parentElement; if (!el || el === document.body) break;
+        const id = el.getAttribute("data-selenium-video-tile") || el.getAttribute("data-user-id"); if (id && /^\d{15,21}$/.test(id)) { uid = id; break; }
+        const txt = (el.innerText || "").trim(); if (!txt || txt.length > 300) continue;
+        const lines = txt.split("\n").map(s => s.trim()).filter(Boolean); if (lines.some(l => /^LIVE$/i.test(l))) live = true;
+        const m = people.filter(([, ns]) => ns.some(n => lines.includes(n))); if (m.length === 1) uid = m[0][0]; else if (m.length > 1) break;
+      }
+      if (uid && !live) out.push([v, uid]);
+    }
+    return out;
+  },
   tick(now) {
     if (now - this.at < 10e3) return; this.at = now;
     const seen = new Set();
-    for (const v of document.querySelectorAll("video")) {
-      const tile = v.closest("[data-selenium-video-tile]"); if (!tile || v.readyState < 2 || !v.videoWidth) continue;
-      const u = String(tile.getAttribute("data-selenium-video-tile") || ""); if (!/^\d{15,21}$/.test(u) || seen.has(u)) continue; seen.add(u);
+    for (const [v, u] of this.tiles()) {
+      if (seen.has(u) || v.readyState < 2 || !v.videoWidth) continue; seen.add(u);
       try {
         const c = this.cv || (this.cv = document.createElement("canvas")); c.width = 16; c.height = 9;
         const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, 16, 9);
         const px = g.getImageData(0, 0, 16, 9).data, prev = this.last[u]; this.last[u] = px;
+        let lum = 0; for (let i = 0; i < px.length; i += 4) lum += px[i] + px[i + 1] + px[i + 2]; this.dark[u] = (this.dark[u] || []).concat(lum / 432 < 12).slice(-6);   // (almost black: covered, or a camera that sends nothing)
         if (prev) { let d = 0; for (let i = 0; i < px.length; i += 4) d += Math.abs(px[i] - prev[i]) + Math.abs(px[i + 1] - prev[i + 1]) + Math.abs(px[i + 2] - prev[i + 2]); this.diffs[u] = (this.diffs[u] || []).concat(d / 432).slice(-6); }
       } catch (e) { /* (can't look at this one) */ }
     }
-    for (const u of Object.keys(this.last)) if (!seen.has(u)) { delete this.last[u]; delete this.diffs[u]; }
+    for (const u of Object.keys(this.last)) if (!seen.has(u)) { delete this.last[u]; delete this.diffs[u]; delete this.dark[u]; }
   },
-  still(u) { const l = this.diffs[u]; return !!(l && l.length >= 6 && l.every(d => d < 2)); },
+  still(u) { const l = this.diffs[u], k = this.dark[u]; return !!((l && l.length >= 6 && l.every(d => d < 2)) || (k && k.length >= 6 && k.every(Boolean))); },   // (the same picture for a minute, or black for a minute)
 };
 
 // Temp mute: Discord's own right-click "Mute" (just for you), with a timer that unmutes them again, even after a restart.
@@ -1734,7 +1770,7 @@ const StatsUI = {
       const now = Date.now(), live = liveSet(), fl = flagsNow(), ref = s.proc || s.at, on = call().live, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];
       return (s.duos || []).map(([a, b, ms]) => [a, b, ms + (both(a, b) ? Math.max(0, now - ref) : 0), ms, both(a, b)]).sort((x, y) => y[2] - x[2]);
     }
-    const duoRow = (d, i) => `<li class="bbs-duo"><span class="bbs-rank">#${i + 1}</span><span class="bbs-duoav">${avatar(d[0])}${avatar(d[1])}</span><span class="bbs-name"><span data-p="${esc(d[0])}">${esc(who(d[0]).name)}</span> &amp; <span data-p="${esc(d[1])}">${esc(who(d[1]).name)}</span></span><span class="bbs-val${d[4] ? " bbs-up" : ""}" data-duo="${esc(d[0])}|${esc(d[1])}" data-dbase="${d[3]}">${hms(d[2])}</span></li>`;
+    const duoRow = (d, i) => `<li class="bbs-duo${env.me && (d[0] === env.me() || d[1] === env.me()) ? " me" : ""}"><span class="bbs-rank">#${i + 1}</span><span class="bbs-duoav">${avatar(d[0])}${avatar(d[1])}</span><span class="bbs-name"><span data-p="${esc(d[0])}">${esc(who(d[0]).name)}</span> &amp; <span data-p="${esc(d[1])}">${esc(who(d[1]).name)}</span></span><span class="bbs-val${d[4] ? " bbs-up" : ""}" data-duo="${esc(d[0])}|${esc(d[1])}" data-dbase="${d[3]}">${hms(d[2])}</span></li>`;
     function trivia() {   // today's question: {q, opts, a (the right option), note}
       const s = ui.stats, day = sday(), saved = P.load("trivia", null); if (saved && saved.day === day && saved.q) return saved;
       if (!s) return null;
@@ -3045,7 +3081,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-passgrid{margin:4px 0 12px 4px;display:flex;flex-direction:column;gap:4px}.bbs-pgl{font-size:13px;opacity:.85;margin-top:4px}.bbs-pgr{display:flex;flex-wrap:wrap;gap:4px 14px}.bbs-pcb{font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.bbs-wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px}.bbs-wheelw{position:relative;width:min(100%,420px);aspect-ratio:1}.bbs-wheel{width:100%;height:100%}.bbs-wptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.bbs-wres{font-size:18px;min-height:26px;text-align:center}.bbs-wspin{min-width:160px;justify-content:center;font-size:16px}.bbs-wnames{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bbs-wn{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:12px;background:color-mix(in srgb,var(--wc) 30%,transparent);border:1px solid var(--wc);font-size:13px}.bbs-wn a{cursor:pointer;opacity:.7;font-size:11px}.bbs-wn a:hover{opacity:1}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-passgrid{margin:4px 0 12px 4px;display:flex;flex-direction:column;gap:4px}.bbs-pgl{font-size:13px;opacity:.85;margin-top:4px}.bbs-pgr{display:flex;flex-wrap:wrap;gap:4px 14px}.bbs-pcb{font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.bbs-wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px}.bbs-wheelw{position:relative;width:min(100%,420px);aspect-ratio:1}.bbs-wheel{width:100%;height:100%}.bbs-wptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.bbs-wres{font-size:18px;min-height:26px;text-align:center}.bbs-wspin{min-width:160px;justify-content:center;font-size:16px}.bbs-wnames{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bbs-wn{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:12px;background:color-mix(in srgb,var(--wc) 30%,transparent);border:1px solid var(--wc);font-size:13px}.bbs-wn a{cursor:pointer;opacity:.7;font-size:11px}.bbs-wn a:hover{opacity:1}.bbs-duo.me{background:rgba(88,101,242,.18)!important;box-shadow:inset 3px 0 0 #5865f2;border-radius:8px}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}

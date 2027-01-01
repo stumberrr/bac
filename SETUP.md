@@ -666,6 +666,16 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Declined suggestions: 50/50 "that is just so funny" or "Mortimer said no, I can't join the show" (cut from BAC 3:
   `betterbac/sounds/mortimer-cant-join.mp3`).
 
+### BetterBAC 0.7.6 and 0.7.7
+- Camera leaderboard: the frozen check now finds camera tiles by the name on the tile (Discord doesn't mark them with an
+  id anymore), skips screen shares (marked LIVE), and also counts a camera that's black for a minute as not counting.
+  The server remembers a camera any BetterBAC saw frozen or black for 3 minutes (`camstill` in `bb_state`), so an install
+  that can't see the camera doesn't count it back in.
+- Speeches carry on through a Discord reload (what was going on is kept every few seconds, `speechLive`), and BetterBAC
+  asks Discord who's talking right now when it starts, when you join the call, and every 30 seconds (`SpeakingStore`).
+- Best duos you're part of are highlighted. Pass cards: the same pass on several periods at once is one card (the longest:
+  all time reads without a period), and Best duos passes use the server's numbers only (no more pairs swapping back and forth).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

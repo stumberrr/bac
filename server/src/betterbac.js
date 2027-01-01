@@ -197,7 +197,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media", "errs", "health"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media", "errs", "health", "camstill"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -236,6 +236,12 @@ async function report(req, env, H) {
     const md = {}; for (const [u, f] of Object.entries((b.call.md && typeof b.call.md === "object" ? b.call.md : {})).slice(0, 40)) if (SNOW.test(u) && +f > 0 && +f < 8) md[u] = +f;   // who's screen sharing (1) or has a camera on (2; 4: the picture hasn't changed for a minute)
     const mj = JSON.stringify(md); if (mj !== (S.md || "{}")) st.push(setState(env, "md", mj));
     S.mdNow = mj;
+    // a camera any BetterBAC saw frozen or black stays "not counting" for 3 minutes, whoever reports next (not every install has the camera on screen)
+    let cs = {}; try { cs = JSON.parse(S.camstill || "{}") || {}; } catch { cs = {}; } let csCh = false;
+    for (const u of Object.keys(cs)) if (cs[u] < now) { delete cs[u]; csCh = true; }
+    for (const [u, f] of Object.entries(md)) if ((f & 4) && (!cs[u] || cs[u] - now < 2 * 60e3)) { cs[u] = now + 3 * 60e3; csCh = true; }
+    if (csCh) st.push(setState(env, "camstill", JSON.stringify(cs)));
+    S.camstillNow = cs;
   }
   // who's in the GC right now (only someone in the GC can see that)
   if (b.gc && Array.isArray(b.members)) {
@@ -454,7 +460,8 @@ async function presence(env, now, c, call, S, opted, launch) {
     }
     // screen sharing and cameras (a camera with the same picture for a minute doesn't count), at both ends of the stretch
     let mw = {}, mn = {}; try { mw = JSON.parse(S.md || "{}") || {}; } catch { mw = {}; } try { mn = JSON.parse(S.mdNow || S.md || "{}") || {}; } catch { mn = {}; }
-    const strm = set.filter(u => prev.has(u) && (mw[u] & 1) && (mn[u] & 1)), cams = set.filter(u => prev.has(u) && (mw[u] & 2) && !(mw[u] & 4) && (mn[u] & 2) && !(mn[u] & 4));
+    let cst = S.camstillNow; if (!cst) { try { cst = JSON.parse(S.camstill || "{}") || {}; } catch { cst = {}; } }
+    const strm = set.filter(u => prev.has(u) && (mw[u] & 1) && (mn[u] & 1)), cams = set.filter(u => prev.has(u) && (mw[u] & 2) && !(mw[u] & 4) && (mn[u] & 2) && !(mn[u] & 4) && !(cst[u] > now));
     if (strm.length || cams.length) {
       let MD = {}; try { MD = JSON.parse(S.media || "{}") || {}; } catch { MD = {}; } MD.s = MD.s || {}; MD.c = MD.c || {};
       for (const u of strm) MD.s[u] = (MD.s[u] || 0) + dt; for (const u of cams) MD.c[u] = (MD.c[u] || 0) + dt;
