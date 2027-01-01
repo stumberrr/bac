@@ -77,9 +77,9 @@ body.idle .bar .ic,body.idle .pill{opacity:0}body.idle{cursor:none}
 .face div{min-width:0;display:flex;flex-direction:column;line-height:1.15}
 .face b{font-size:calc(14px*var(--k));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .face small{font-size:calc(12px*var(--k));color:var(--mut);font-variant-numeric:tabular-nums}
-.tv{display:grid;gap:calc(14px*var(--k));width:100%;animation:tvIn .6s ease}
+.tv{display:grid;gap:calc(14px*var(--k));width:min(100%,calc(1120px*var(--k)));animation:tvIn .6s ease}
 .tv h2{margin:0 0 calc(4px*var(--k));font-size:calc(30px*var(--k));letter-spacing:.01em;text-align:center}
-.tv .cols{margin:0}body.tvon .hero,body.tvon #cols,body.tvon #cols2{display:none!important}.tvl{list-style:none;margin:calc(10px*var(--k)) 0 0;padding:0;display:grid;gap:calc(8px*var(--k))}
+.tv .cols{margin:0;width:100%}@media(min-width:820px){.tv .cols.two{grid-template-columns:1fr 1fr}}body.tvon .hero,body.tvon #cols,body.tvon #cols2{display:none!important}.tvl{list-style:none;margin:calc(10px*var(--k)) 0 0;padding:0;display:grid;gap:calc(8px*var(--k))}
 .tvl li{display:flex;align-items:center;gap:calc(10px*var(--k));font-size:calc(18px*var(--k));min-width:0}
 .tvl .r{width:1.6em;text-align:right;color:var(--mut);font-weight:800;font-variant-numeric:tabular-nums;flex:none}
 .tvl img,.tvl .ini{width:calc(32px*var(--k));height:calc(32px*var(--k));border-radius:50%;flex:none;object-fit:cover}
@@ -252,13 +252,13 @@ label.row{cursor:pointer}
   }
   const person = uid => (stats && stats.people && stats.people[uid]) || {};
   const face = uid => { const p = person(uid), n = p.n || "?"; return p.a ? `<img src="${esc(p.a)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ini',textContent:'${esc(n.slice(0, 1).toUpperCase()).replace(/'/g, "")}'}))">` : `<span class="ini">${esc(n.slice(0, 1).toUpperCase())}</span>`; };
-  const top = (list, fmt, empty) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v">${fmt(v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
+  const top = (list, fmt, empty, ticks) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v"${ticks ? ` data-tuid="${esc(uid)}" data-base="${+v || 0}"` : ""}>${fmt(v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
   const day = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   function tvHtml(k) {
     if (!stats) return `<p class="subl" style="text-align:center">Loading the leaderboards…</p>`;
     const n = v => nf(v);
-    if (k === "today") return `<h2>Today</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.today && stats.today.time, hms, "Nobody yet today.")}</section><section class="blk"><div class="h">Messages</div>${top(stats.today && stats.today.msgs, n, "No messages yet today.")}</section></div>`;
-    if (k === "week") return `<h2>This week</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.lb && stats.lb.week, hms, "Nobody yet this week.")}</section><section class="blk"><div class="h">Messages</div>${top(stats.lb && stats.lb.weekMsgs, n, "No messages yet this week.")}</section></div>`;
+    if (k === "today") return `<h2>Today</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.today && stats.today.time, hms, "Nobody yet today.", true)}</section><section class="blk"><div class="h">Messages</div>${top(stats.today && stats.today.msgs, n, "No messages yet today.")}</section></div>`;
+    if (k === "week") return `<h2>This week</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.lb && stats.lb.week, hms, "Nobody yet this week.", true)}</section><section class="blk"><div class="h">Messages</div>${top(stats.lb && stats.lb.weekMsgs, n, "No messages yet this week.")}</section></div>`;
     const r = stats.rec || {}, items = [];
     if (r.peak) items.push(["Most people at once", r.peak.n + " people", "", when(r.peak.at, true)]);
     if (r.long) items.push(["Longest session", hms(r.long.ms), person(r.long.uid).n || "", (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true), r.long.end ? null : r.long]);
@@ -301,6 +301,13 @@ label.row{cursor:pointer}
     for (const el of document.querySelectorAll("#tv [data-long]")) {   // TV mode: a longest session that's still going keeps counting while they're in the call
       const still = live && !st.ended && stats && live.in.some(x => x[0] === el.dataset.long), t = hms(+el.dataset.base + (still ? Math.max(0, now - (stats.proc || stats.at || now)) : 0));
       if (el.textContent !== t) el.textContent = t;
+    }
+    if (stats && live) {   // TV mode: call time keeps counting for whoever's in the call (the server's number + the time since it counted; never goes back)
+      const ref = stats.proc || stats.at || now, here = new Set(st.ended ? [] : live.in.map(x => x[0]));
+      for (const el of document.querySelectorAll("#tv [data-tuid]")) {
+        const v = Math.max(+(el.dataset.shown || 0), +el.dataset.base + (here.has(el.dataset.tuid) ? Math.max(0, now - ref) : 0)), t = hms(v);
+        el.dataset.shown = v; if (el.textContent !== t) el.textContent = t;
+      }
     }
     const [c1, c2, ct] = st.colors, r = document.documentElement.style; r.setProperty("--c1", c1); r.setProperty("--c2", c2); r.setProperty("--ct", ct);
     // status
