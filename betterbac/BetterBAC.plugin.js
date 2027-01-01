@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.3.0
+ * @version 0.3.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -240,7 +240,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.3.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.3.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -254,6 +254,7 @@ const App = {
   },
   nextText(now = Date.now()) { const m = Milestones.next(now), c = this.callInfo(); return (c.live ? "" : "The call ended. ") + (m && c.live ? `Next: ${m.name} in ${dhms(m.at - now)}` : ""); },
   async loadMe() {   // opted out? linked to a BAC account? admin?
+    if (!Reporter.okAt) return;   // (the server doesn't know this install until its first report)
     try { const r = await P.json(CONFIG.API + "/bb/me?key=" + Reporter.key); if (r.ok) { const was = this.me.admin; this.me = r.j; if (was !== this.me.admin) Tab.redraw(); } } catch (e) { /* later */ }
   },
   async link() {   // opens the BAC site to link this install to your BAC account, then watches for it
@@ -458,13 +459,31 @@ const RINGTONES = {   // name: [label, how long one loop is (s), notes: [start (
   pulse: ["Soft pulse", 1.5, [[0, 660, .18, "sine"], [.3, 660, .18, "sine"]]],
   rise: ["Rising", 2.2, [[0, 392, .16, "sine"], [.16, 493.88, .16, "sine"], [.32, 587.33, .16, "sine"], [.48, 783.99, .4, "sine"]]],
 };
-const RING_CHOICES = () => Object.entries(RINGTONES).map(([k, v]) => [k, v[0]]).concat([["custom", "Your own sound file"], ["discord", "Discord's own ring"]]);
+// BAC sounds: clips from the BAC site, listed in betterbac/ringtones.json (add more there, no BetterBAC update needed)
+const RingPool = {
+  list: P.load("ringPool", []), bytes: new Map(),
+  async load() { try { const r = await P.json(CONFIG.SITE + "betterbac/ringtones.json?t=" + Math.floor(Date.now() / 36e5)); if (r.ok && Array.isArray(r.j.list)) { this.list = r.j.list.filter(x => Array.isArray(x) && x.length >= 3); P.save("ringPool", this.list); } } catch (e) { /* the last list we had */ } },
+  find(id) { return this.list.find(x => "bac:" + x[0] === id); },
+  async get(id) {   // the sound file's bytes (kept while Discord is open)
+    const it = this.find(id); if (!it) return null;
+    const url = CONFIG.SITE + it[2]; if (this.bytes.has(url)) return this.bytes.get(url);
+    let buf = null;
+    try { const r = await P.fetch(url); if (P.ok(r)) buf = await r.arrayBuffer(); } catch (e) { buf = null; }
+    if (!buf) { try { const r = await fetch(url); if (r.ok) buf = await r.arrayBuffer(); } catch (e) { buf = null; } }
+    if (buf) this.bytes.set(url, buf); return buf;
+  },
+};
+const RING_CHOICES = () => [   // [group, [[value, name], ...]]
+  ["Made by BetterBAC", Object.entries(RINGTONES).map(([k, v]) => [k, v[0]])],
+  ["BAC sounds", RingPool.list.map(x => ["bac:" + x[0], x[1]])],
+  ["Other", [["custom", "Your own sound file"], ["discord", "Discord's own ring"]]],
+];
 const RingFiles = {   // your own sound files, kept apart from the settings (so the settings file stays small): "general" or a user id
   get(k) { try { return BdApi.Data.load(NAME + " ringtones", k) || null; } catch (e) { return null; } },
   set(k, v) { try { BdApi.Data.save(NAME + " ringtones", k, v); } catch (e) { /* */ } },
 };
 const Ring = {
-  on: false, quiet: false, from: null, startAt: 0, ctx: null, gain: null, loopT: 0, audio: null, box: null, sound: null, muted: [], recent: [],
+  on: false, quiet: false, from: null, startAt: 0, playId: 0, ctx: null, gain: null, loopT: 0, audio: null, box: null, sound: null, muted: [], recent: [],
   ringingMe() {   // is the BAC call ringing me right now (and I'm not in it)?
     const c = Discord.call(), me = Discord.me();
     return !!(c && me && c.ringing.includes(me)) && Discord.myVoice() !== CONFIG.GC;
@@ -488,7 +507,7 @@ const Ring = {
     clearTimeout(this.maxT); this.maxT = setTimeout(() => this.dismiss(), 75e3);   // Discord stops ringing after about a minute anyway
   },
   async ask() {
-    if (!this.on || this.from || !Reporter.key) return;
+    if (!this.on || this.from || !Reporter.key || !Reporter.okAt) return;
     try {
       const r = await P.json(CONFIG.API + "/bb/ring?key=" + Reporter.key);
       if (!this.on || this.from || !r.ok || !r.j.from || r.j.at < this.startAt - 15e3) return;
@@ -543,10 +562,21 @@ const Ring = {
   },
   // ---- the sound ----
   play(name, file) {
-    const vol = Math.max(0, Math.min(1, (settings.ringVolume ?? 70) / 100));
-    if (name === "custom") {
-      const src = RingFiles.get(file || "general"); if (!src) return this.play("bac");
-      const a = new Audio(src); a.__bbac = true; a.loop = true; a.volume = vol; a.play().catch(() => {}); this.audio = a; return;
+    const vol = Math.max(0, Math.min(1, (settings.ringVolume ?? 70) / 100)), id = ++this.playId;
+    if (name === "custom" || String(name).startsWith("bac:")) {   // a sound file: yours, or one of the BAC sounds
+      const bytes = name === "custom" ? async () => { const src = RingFiles.get(file || "general"); if (!src) return null; const bin = atob(String(src).split(",")[1] || ""); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8.buffer; } : () => RingPool.get(name);
+      (async () => {
+        try {
+          const buf = await bytes(); if (id !== this.playId) return;
+          if (!buf) { this.play("bac"); return; }
+          const ctx = new (window.AudioContext || window.webkitAudioContext)(), ab = await ctx.decodeAudioData(buf.slice(0));
+          if (id !== this.playId) { ctx.close(); return; }
+          this.ctx = ctx; this.gain = ctx.createGain(); this.gain.gain.value = vol; this.gain.connect(ctx.destination);
+          const loop = () => { if (this.ctx !== ctx) return; const src = ctx.createBufferSource(); src.buffer = ab; src.connect(this.gain); src.start(); this.loopT = setTimeout(loop, Math.max(2500, ab.duration * 1000 + 900)); };   // again and again, with a little gap
+          loop();
+        } catch (e) { P.log("ringtone file", e); if (id === this.playId) this.play("bac"); }
+      })();
+      return;
     }
     const tone = RINGTONES[name] || RINGTONES.bac;
     try {
@@ -561,7 +591,7 @@ const Ring = {
     } catch (e) { P.log("ringtone", e); }
   },
   silence() {
-    clearTimeout(this.loopT); this.loopT = 0;
+    this.playId = (this.playId || 0) + 1; clearTimeout(this.loopT); this.loopT = 0;
     if (this.ctx) { try { this.ctx.close(); } catch (e) { /* */ } this.ctx = null; }
     if (this.audio) { try { this.audio.pause(); } catch (e) { /* */ } this.audio = null; }
   },
@@ -650,13 +680,21 @@ const ProfileBadges = {   // the badge in Discord profiles
   place() {
     if (!settings.profileBadge) { for (const b of document.querySelectorAll(".bbac-pbadge")) b.remove(); return; }
     People.refresh();
-    // profiles with Discord badges: ours goes in the same row, as a copy of theirs (same size and spacing)
-    const rows = new Set();
-    for (const img of document.querySelectorAll('img[src*="/badge-icons/"]')) { const r = img.closest('[role="group"], [class*="badgeList"], [class*="badges"]'); if (r && !r.closest(".bbac-page,.bbs")) rows.add(r); }
+    // profiles with Discord badges: ours goes in with theirs, as a copy of one of theirs (same size and spacing). That's the
+    // row on the profile (before the "+1" when some are hidden) and the "their badges" list you get by clicking it.
+    const rows = new Set(), known = '[role="group"], [class*="badgeList"], [class*="badges"], [class*="Badges"], [class*="grid"], [class*="Grid"]';
+    for (const img of document.querySelectorAll('img[src*="/badge-icons/"]')) {
+      let top = img;
+      for (let i = 0; i < 4 && top.parentElement && !top.parentElement.matches(known) && top.parentElement.querySelectorAll('img[src*="/badge-icons/"]').length === 1; i++) top = top.parentElement;
+      const row = top.parentElement; if (row && !row.closest(".bbac-page,.bbs,.bbac-solo,.bbac-side")) rows.add(row);
+    }
+    const avatarUid = el => { const img = el && el.querySelector('img[src*="/avatars/"]'); const m = img && /\/avatars\/(\d+)\//.exec(img.src); return m ? m[1] : null; };
     for (const row of rows) {
       if (row.querySelector(".bbac-pbadge")) continue;
-      const uid = reactUid(row); if (!uid || !People.active(uid)) continue;
-      row.appendChild(this.make(uid, row));
+      const dlg = row.closest('[role="dialog"]'), uid = reactUid(row) || avatarUid(dlg);
+      if (!uid || !People.active(uid)) continue;
+      const b = this.make(uid, row), more = [...row.children].find(c => !c.querySelector("img") && /^\+\s?\d+$/.test(c.textContent.trim()));
+      if (more) row.insertBefore(b, more); else row.appendChild(b);
     }
     // profiles with no Discord badges: ours goes right after their name
     for (const pr of document.querySelectorAll('[class*="userPopout"], [class*="userProfile"], [class*="user-profile"]')) {
@@ -668,10 +706,13 @@ const ProfileBadges = {   // the badge in Discord profiles
     }
   },
   make(uid, row) {
-    let b; const sample = row && row.querySelector('img[src*="/badge-icons/"]');
+    let b; const sample = row && [...row.querySelectorAll('img[src*="/badge-icons/"]')].pop();   // (the last one: the first is often the one Discord has picked)
     if (sample) {
       let top = sample; while (top.parentElement && top.parentElement !== row) top = top.parentElement;
       b = top.cloneNode(true); b.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
+      for (const x of [b, ...b.querySelectorAll("[class]")]) for (const c of [...x.classList]) if (/selected|active/i.test(c)) x.classList.remove(c);   // (not the one Discord has picked)
+      for (const x of [b, ...b.querySelectorAll("[aria-selected],[aria-pressed]")]) { x.removeAttribute("aria-selected"); x.removeAttribute("aria-pressed"); }
+      for (const t of b.querySelectorAll("*")) if (!t.children.length && /\S/.test(t.textContent) && !t.closest("svg")) t.textContent = "Active BetterBAC User";   // (a tile that says its badge's name)
       for (const a of [b, ...b.querySelectorAll("a")]) if (a.tagName === "A") { a.removeAttribute("href"); a.removeAttribute("target"); }
       const img = b.querySelector("img"); img.src = this.icon(); img.alt = "Active BetterBAC User"; img.setAttribute("aria-label", "Active BetterBAC User");
     } else { b = document.createElement("span"); b.className = "bbac-pbadge-lone"; b.innerHTML = `<img src="${this.icon()}" alt="Active BetterBAC User" width="18" height="18">`; }
@@ -724,7 +765,7 @@ const dayName = (day, long) => { const [y, m, d] = day.split("-").map(Number); r
 const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {} };
-    root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo");
+    root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
     root.innerHTML = `
       <section class="bbs-card bbs-hero">
         <div class="bbs-day"></div>
@@ -740,7 +781,7 @@ const StatsUI = {
       <section class="bbs-card"><h2>Achievements</h2><div class="bbs-ach"><div class="bbs-muted">Loading…</div></div></section>
       <section class="bbs-card"><h2>History</h2><div class="bbs-hist"></div><div class="bbs-hsum"></div></section>
       <section class="bbs-card"><h2>Hall of fame</h2><div class="bbs-fame"></div></section>
-      <section class="bbs-card"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
+      <section class="bbs-card bbs-mssec"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       <section class="bbs-card"><h2>Activity</h2><ol class="bbs-feed"></ol></section>
       <section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section>
       <section class="bbs-card bbs-admin" hidden></section>
@@ -775,7 +816,7 @@ const StatsUI = {
       const s = people()[uid] || {}, rec = ui.stats && ui.stats.rec;
       return { uid, t: s.t || 0, nt: s.nt || 0, ms: s.ms || 0, bs: s.bs || 0, st: s.st || 0, cs: s.cs || 0, d: s.d || 0, f: s.f || null, p: !!s.p, crowd: !!(rec && rec.peak && rec.peak.list.includes(uid)) };
     };
-    const badgeHtml = (list, big) => list.map(b => `<span class="bbs-badge${big ? " big" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}">${esc(b[2])}</span>`).join("");
+    const badgeHtml = (list, big) => list.map(b => `<span class="bbs-badge f-${b[1]}${big ? " big" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}">${esc(b[2])}</span>`).join("");
     const avatar = (uid, cls = "") => `<img class="bbs-av ${cls}" src="${esc(who(uid).pic)}" alt="" loading="lazy">`;
     const nameLink = uid => `<button class="bbs-who" data-p="${esc(uid)}">${esc(who(uid).name)}</button>`;
 
@@ -847,7 +888,8 @@ const StatsUI = {
       if (!list.length) { ol.innerHTML = '<li class="bbs-muted">Nothing here yet.</li>'; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
       const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
-      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[1]}" data-kind="${ui.metric}"` : ""}>${fmt(x[1])}</span></li>`).join("");
+      const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
+      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}${x[0] === fl ? " flash" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[1]}" data-kind="${ui.metric}"` : ""}>${fmt(x[1])}</span></li>`).join("");
       tickTimes(Date.now());
     }
     function tickTimes(now) {   // call time keeps counting for whoever's in the call: the server's number + the time since it was counted
@@ -908,6 +950,7 @@ const StatsUI = {
       if (kind === "ms") return `The call hit ${esc(d && d.name)}`;
       if (kind === "peak") return `New record: ${d.n} people in the call at once` + (d.list && d.list.length ? ` (${d.list.map(nameLink).join(", ")})` : "");
       if (kind === "hours") return `${n} passed ${nf(d.n)} hours in the call`;
+      if (kind === "msgs") return `${n} passed ${nf(d.n)} messages`;
       if (kind === "streak") return `${n} is on a ${d.n}-day streak`;
       if (kind === "first") return `${n} joined the call for the first time`;
       if (kind === "newcall") return "A new call started";
@@ -940,7 +983,7 @@ const StatsUI = {
       const me = meP();
       box.innerHTML = (me ? "" : '<div class="bbs-muted bbs-hint">Click one to see what it takes and who has it.</div>') + ACH_FAMILIES.map(([f, name, val, say]) => `<div class="bbs-achf"><h3>${esc(name)}</h3><div class="bbs-achl">${BADGES.filter(b => b[1] === f).map(b => {
         const got = me && b[4](me), v = me ? val(me) : 0, w = me ? Math.min(100, Math.floor(v / b[5] * 100)) : 0;
-        return `<button class="bbs-acht${got ? " got" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}"><b>${esc(b[2])}</b>${me ? `<i class="bbs-achbar"><i style="width:${w}%"></i></i><small>${got ? "Earned" : f === "c" ? "Not yet" : esc(say(Math.min(v, b[5]))) + " of " + esc(say(b[5]))}</small>` : ""}</button>`; }).join("")}</div></div>`).join("");
+        return `<button class="bbs-acht f-${f}${got ? " got" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}"><b>${esc(b[2])}</b>${me ? `<i class="bbs-achbar"><i style="width:${w}%"></i></i><small>${got ? "Earned" : f === "c" ? "Not yet" : esc(say(Math.min(v, b[5]))) + " of " + esc(say(b[5]))}</small>` : ""}</button>`; }).join("")}</div></div>`).join("");
     }
     function openAch(id) {
       const b = BADGES.find(x => x[0] === id); if (!b) return;
@@ -1010,6 +1053,7 @@ const StatsUI = {
     /* ---- suggestions (from Discord: they go to the BAC admins, and their replies show up here) ---- */
     async function drawSug() {
       const sec = $(".bbs-sugs"); if (!env.key || !env.key()) { sec.hidden = true; return; }
+      if (env.ready && !env.ready()) { sec.hidden = true; clearTimeout(ui.sugT); ui.sugT = setTimeout(drawSug, 5000); return; }   // (until this install has reported once, the server doesn't know it yet)
       sec.hidden = false;
       const box = $(".bbs-sugbox");
       if (!box.dataset.ready) {
@@ -1065,17 +1109,17 @@ const StatsUI = {
       const years = [...new Set(d.days.map(x => +x[0].slice(0, 4)).concat([+today.slice(0, 4)]))].sort();
       modal(`<div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
         <div class="bbs-grid">
-          <div><span>Call time</span><b data-uid="${esc(d.uid)}" data-base="${d.tms}">${hms(d.tms)}</b><small>${rank("time")}</small></div>
-          <div><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
-          <div><span>Messages</span><b>${nf(d.msgs)}</b><small>${rank("msgs")}</small></div>
-          <div><span>Longest session</span><b>${hms(d.best)}</b><small>${rank("long")}</small></div>
-          <div><span>Streak now</span><b>${d.streak} ${d.streak === 1 ? "day" : "days"}</b><small>best ${d.bestStreak}</small></div>
+          <div data-goboard="time|all" data-tip="See the call time leaderboard"><span>Call time</span><b data-uid="${esc(d.uid)}" data-base="${d.tms}">${hms(d.tms)}</b><small>${rank("time")}</small></div>
+          <div data-goboard="time|week" data-tip="See this week's leaderboard"><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
+          <div data-goboard="msgs|all" data-tip="See the messages leaderboard"><span>Messages</span><b>${nf(d.msgs)}</b><small>${rank("msgs")}</small></div>
+          <div data-goboard="long|" data-tip="See the longest session leaderboard"><span>Longest session</span><b>${hms(d.best)}</b><small>${rank("long")}</small></div>
+          <div data-goboard="streak|" data-tip="See the streaks leaderboard"><span>Streak now</span><b>${d.streak} ${d.streak === 1 ? "day" : "days"}</b><small>best ${d.bestStreak}</small></div>
           <div><span>Days in the call</span><b>${nf(d.days.filter(x => x[1] > 0).length)}</b><small>since ${d.first && isFinite(d.first) ? esc(when(d.first)) : "-"}</small></div>
         </div>
         ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day over the last 2 weeks): ${lines.map(esc).join(", ")}.</p>` : ""}
         <h3>Every day</h3>${years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-pyear="${y}" class="${y === +today.slice(0, 4) ? "on" : ""}">${y}</button>`).join("")}</div>` : ""}<div class="bbs-pheat"></div><div class="bbs-pday bbs-muted"></div>
         ${d.sessions.length ? `<h3>Longest sessions</h3><ol class="bbs-mini">${d.sessions.slice(0, 5).map(x => `<li><span class="bbs-name">${esc(when(x[0], true))}</span><span class="bbs-val">${hms(x[2])}</span></li>`).join("")}</ol>` : ""}
-        <div class="bbs-btns left"><button class="bbs-btn go" data-pcard>Copy card</button><select class="bbs-sel" data-cmp><option value="">Compare with…</option>${Object.keys(people()).filter(u => u !== d.uid).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}">${esc(who(u).name)}</option>`).join("")}</select></div>`);
+        <div class="bbs-btns left"><button class="bbs-btn go" data-pcard>Copy card</button><select class="bbs-sel" data-cmp><option value="">Compare with someone</option>${Object.keys(people()).filter(u => u !== d.uid).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}">${esc(who(u).name)}</option>`).join("")}</select></div>`);
       drawPHeat(+today.slice(0, 4));
       tickTimes(Date.now());
     }
@@ -1211,6 +1255,7 @@ const StatsUI = {
       const o = t.closest("[data-open]"); if (o) return env.open(CONFIG.SITE + o.dataset.open);
       const add = t.closest("[data-add]"); if (add) return (async () => { await api("/bb/addme/done", { key: env.key(), uid: add.dataset.add, status: add.dataset.st }); ui.addList = (ui.addList || []).filter(x => x.uid !== add.dataset.add); drawAdd(ui.addList); })();
       const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm]"); if (a) return adminAct(a);
+      const gb = t.closest("[data-goboard]"); if (gb) { const [m, pe] = gb.dataset.goboard.split("|"); return goBoard(m, pe, ui.profile && ui.profile.uid); }
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
@@ -1225,6 +1270,7 @@ const StatsUI = {
       if (r.ok) ui.stats = r.j;
       if (env.addme) { try { ui.addList = await env.addme(); } catch (e) { ui.addList = []; } drawAdd(ui.addList); }
       drawNow(); drawToday(); drawBoard(); drawAch(); drawHist(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); if (!ui.sugAt || Date.now() - ui.sugAt > 5 * MIN) { ui.sugAt = Date.now(); drawSug(); } ui.tick(Date.now());
+      if (ui.pendingBoard && ui.stats) { const pb = ui.pendingBoard; ui.pendingBoard = null; goBoard(...pb); }
     };
     ui.tick = now => {
       tickHero(now); tickTimes(now);
@@ -1233,7 +1279,18 @@ const StatsUI = {
     };
     ui.redraw = () => { drawButtons(); drawAdmin(); drawLinks(); };
     ui.openProfile = openProfile; ui.closeModal = closeModal;
-    drawButtons(); ui.tick(Date.now()); ui.load(true);
+    function goBoard(metric, period, uid) {   // from a profile: that leaderboard, scrolled to, with their row lit up
+      if (env.solo) { if (env.openTab) return env.openTab(metric, period, uid); return closeModal(); }
+      closeModal(); ui.metric = metric; if (period) ui.period = period;
+      if (!ui.stats) { ui.pendingBoard = [metric, period, uid]; return; }
+      drawBoard();
+      const sec = $(".bbs-lb").closest("section"); if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      ui.flash = uid ? { uid, until: Date.now() + 2200 } : null;
+      const row = uid && [...$$(".bbs-lb li[data-p]")].find(li => li.dataset.p === uid);
+      if (row) { row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
+    }
+    ui.goBoard = goBoard;
+    drawButtons(); ui.load(true); ui.tick(Date.now());   // (load first: it marks when it started, so the clock doesn't start a second one)
     return ui;
   },
 };
@@ -1241,7 +1298,7 @@ const addDay = (day, n) => { const [y, m, d] = day.split("-").map(Number); retur
 
 // The Discord side of the tab: the item under Quests, the page around StatsUI, and what StatsUI needs from Discord.
 const Tab = {
-  page: null, ui: null,
+  page: null, ui: null, side: null, sideUi: null,
   place() {   // the item under Quests (a copy of Discord's own item, so it looks the same)
     if (!settings.tab) { for (const el of document.querySelectorAll(".bbac-nav")) el.remove(); return; }
     if (document.querySelector(".bbac-nav")) return;
@@ -1258,9 +1315,68 @@ const Tab = {
     if (label) label.textContent = "Back And Committed";
     const svg = copy.querySelector("svg");
     if (svg) { const w = svg.getAttribute("width") || 24, h = svg.getAttribute("height") || 24; svg.outerHTML = `<svg class="bbac-nav-ic" width="${w}" height="${h}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg>`; }
-    const go = e => { e.preventDefault(); e.stopPropagation(); this.open(); };
+    const go = e => { e.preventDefault(); e.stopPropagation(); this.openSide(); };
     copy.addEventListener("click", go, true); copy.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
     item.insertAdjacentElement("afterend", copy);
+    if (this.side) this.select(true);   // (Discord redrew the list while the page was open)
+  },
+  // The page: it shows in the big area to the right of the DM list, where Friends, Nitro Home and Shop show, and goes away
+  // when you go anywhere else in Discord. (The timers open the same thing as a popup instead.)
+  area() {
+    const mine = document.querySelector(".bbac-nav"); if (!mine) return null;
+    const side = mine.closest('[class*="sidebar"]');
+    let area = side && side.nextElementSibling;
+    if (!area || area.getBoundingClientRect().width < 300) area = document.querySelector('[class*="page_"]');
+    return area && area.getBoundingClientRect().width >= 300 ? area : null;
+  },
+  openSide() {
+    if (this.side && this.side.isConnected) return;
+    const area = this.area(); if (!area) return this.open();   // (couldn't find that area: the popup instead)
+    this.closeSide(true);
+    const sp = document.createElement("div"); sp.className = "bbac-side"; this.side = sp; this.sideArea = area; this.sidePath = location.pathname;
+    let bg = ""; for (let el = area; el && !bg; el = el.parentElement) { const c = getComputedStyle(el).backgroundColor; if (c && c !== "transparent" && !/rgba\(.*,\s*0\)$/.test(c)) bg = c; }
+    if (bg) sp.style.background = bg;   // the same background as Discord's own pages
+    sp.innerHTML = `<header class="bbac-sidetop"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg><h1>Back And Committed</h1><span class="bbac-sub">BetterBAC ${App.version}</span></header><div class="bbac-sidebody"><div class="bbac-sidein"></div></div>`;
+    if (getComputedStyle(area).position === "static") { area.style.position = "relative"; this.areaPos = true; }
+    area.appendChild(sp);
+    this.select(true);
+    this.sideUi = StatsUI.mount(sp.querySelector(".bbac-sidein"), this.env());
+    this.offNav = e => {   // clicking anything that goes somewhere else in Discord closes the page
+      const t = e.target; if (!t || !t.closest || t.closest(".bbac-side,.bbac-nav,.bbac-solo,.bbac-page,.bbac-ring")) return;
+      if (t.closest('a[href], [role="treeitem"], [data-list-item-id]')) this.closeSide();
+    };
+    document.addEventListener("click", this.offNav, true);
+  },
+  closeSide(quiet) {
+    const had = !!this.side;
+    if (this.side) this.side.remove();
+    this.side = null; this.sideUi = null;
+    if (this.areaPos && this.sideArea) this.sideArea.style.position = "";
+    this.areaPos = false; this.sideArea = null;
+    if (this.offNav) { document.removeEventListener("click", this.offNav, true); this.offNav = null; }
+    if (had && !quiet) { const path = this.sidePath; setTimeout(() => this.select(false, location.pathname === path), 60); } else this.select(false, false);
+  },
+  select(on, restore) {   // our item looks selected while the page is open, and the one that was selected doesn't
+    const mine = document.querySelector(".bbac-nav");
+    const at = (root, p) => p.reduce((e, i) => e && e.children[i], root), pathOf = (root, el) => { const p = []; while (el && el !== root) { p.unshift([...el.parentElement.children].indexOf(el)); el = el.parentElement; } return p; };
+    if (on) {
+      if (!mine || this.selWas) return;
+      const cur = [...mine.parentElement.children].find(el => el !== mine && (/selected/i.test(el.className) || el.querySelector('[class*="elected"]')));
+      if (!cur) return;
+      this.selWas = [];
+      for (const el of [cur, ...cur.querySelectorAll("*")]) for (const c of [...el.classList].filter(c => /selected/i.test(c))) {
+        el.classList.remove(c); const twin = at(mine, pathOf(cur, el)); if (twin) twin.classList.add(c); this.selWas.push([el, c, twin]);
+      }
+      const a = cur.querySelector('[aria-current="page"]'); if (a) { a.removeAttribute("aria-current"); this.selWas.push([a, "aria-current"]); }
+    } else {
+      const was = this.selWas || []; this.selWas = null;
+      const otherSelected = mine && [...mine.parentElement.children].some(el => el !== mine && !was.some(w => el.contains(w[0])) && (/selected/i.test(el.className) || el.querySelector('[class*="elected"]')));
+      for (const [el, c, twin] of was) {
+        if (c === "aria-current") { if (restore && !otherSelected && el.isConnected) el.setAttribute("aria-current", "page"); continue; }
+        if (twin) twin.classList.remove(c);
+        if (restore && !otherSelected && el.isConnected) el.classList.add(c);
+      }
+    }
   },
   open() {
     if (this.page) return;
@@ -1273,6 +1389,7 @@ const Tab = {
     this.ui = StatsUI.mount(p.querySelector(".bbac-body"), this.env());
   },
   profile(uid) {   // just someone's BetterBAC profile, on top of whatever's open (the Discord profile badge and the dots open this)
+    if (this.side && this.sideUi) return this.sideUi.openProfile(uid);
     if (this.page && this.ui) return this.ui.openProfile(uid);
     if (this.solo) this.solo.remove();
     const p = document.createElement("div"); p.className = "bbac-solo"; this.solo = p; document.body.appendChild(p);
@@ -1280,13 +1397,13 @@ const Tab = {
     const close = () => { p.remove(); if (this.solo === p) { this.solo = null; this.soloUi = null; } document.removeEventListener("keydown", onKey, true); };
     document.addEventListener("keydown", onKey, true);
     p.addEventListener("mousedown", e => e.stopPropagation());   // so Discord doesn't take clicks in it as clicks outside its profile
-    this.soloUi = StatsUI.mount(p, Object.assign(this.env(), { solo: true, onClose: close }));
+    this.soloUi = StatsUI.mount(p, Object.assign(this.env(), { solo: true, onClose: close, openTab: (m, pe, u) => { close(); this.openSide(); const ui = this.sideUi || this.ui; if (ui) ui.goBoard(m, pe, u); } }));
     this.soloUi.openProfile(uid);
   },
   env() {   // what StatsUI needs from Discord
     return {
       api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
-      me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key,
+      me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
       addme: async () => { if (!Discord.gc() || !Reporter.okAt) return []; const r = await P.json(CONFIG.API + "/bb/addme/list?key=" + Reporter.key); return r.ok ? r.j.list || [] : []; },
@@ -1305,8 +1422,11 @@ const Tab = {
     };
   },
   close() { if (this.page) { this.page.remove(); this.page = null; this.ui = null; } },
-  tick(now) { if (this.ui) this.ui.tick(now); if (this.soloUi) this.soloUi.tick(now); },
-  redraw() { if (this.ui) this.ui.redraw(); },
+  tick(now) {
+    if (this.ui) this.ui.tick(now); if (this.soloUi) this.soloUi.tick(now);
+    if (this.side) { if (!this.side.isConnected || location.pathname !== this.sidePath) this.closeSide(); else if (this.sideUi) this.sideUi.tick(now); }   // (went somewhere else some other way)
+  },
+  redraw() { if (this.ui) this.ui.redraw(); if (this.sideUi) this.sideUi.redraw(); },
 };
 
 /* ================================================= 9. UPDATES ================================================= */
@@ -1377,7 +1497,9 @@ function settingsPanel() {
   const rbox = h("div", "bbac-set-rings"); root.appendChild(rbox);
   const ringRow = (label, sub, value, onPick, fileKey, onRemove) => {
     const row = h("div", "bbac-set-row bbac-set-ring"), t = h("div"); t.appendChild(h("b", null, label)); if (sub) t.appendChild(h("div", "bbac-set-desc", sub));
-    const sel = document.createElement("select"); sel.className = "bbac-set-sel"; for (const [k, l] of RING_CHOICES()) sel.add(new Option(l, k)); sel.value = value || "bac";
+    const sel = document.createElement("select"); sel.className = "bbac-set-sel";
+    for (const [g, list] of RING_CHOICES()) { if (!list.length) continue; const og = document.createElement("optgroup"); og.label = g; for (const [k, l] of list) og.appendChild(new Option(l, k)); sel.appendChild(og); }
+    sel.value = value || "bac"; if (sel.value !== (value || "bac")) sel.value = "bac";   // (a BAC sound that isn't on the list anymore)
     const tryB = h("button", "bbac-btn", "Try it"), file = document.createElement("input"); file.type = "file"; file.accept = "audio/*"; file.hidden = true;
     const fileB = h("button", "bbac-btn", RingFiles.get(fileKey) ? "Change file" : "Pick a file"); fileB.hidden = sel.value !== "custom";
     sel.onchange = () => { onPick(sel.value); fileB.hidden = sel.value !== "custom"; if (sel.value === "custom" && !RingFiles.get(fileKey)) file.click(); };
@@ -1390,13 +1512,13 @@ function settingsPanel() {
   };
   const drawRings = () => {
     rbox.innerHTML = "";
-    const head = h("div", "bbac-set-row bbac-set-ring"), ht = h("div"); ht.appendChild(h("b", null, "Ringtones")); ht.appendChild(h("div", "bbac-set-desc", "For when the BAC call rings you. Pick one for everyone, and one for certain people if you like (that works when they have BetterBAC)."));
+    const head = h("div", "bbac-set-row bbac-set-ring"), ht = h("div"); ht.appendChild(h("b", null, "Ringtones")); ht.appendChild(h("div", "bbac-set-desc", "For when the BAC call rings you: one made by BetterBAC, a BAC sound, or your own sound file. Pick one for everyone, and one for certain people if you like (that works when they have BetterBAC)."));
     const vol = document.createElement("input"); vol.type = "range"; vol.min = 0; vol.max = 100; vol.value = settings.ringVolume ?? 70; vol.title = "Volume"; vol.className = "bbac-set-vol"; vol.onchange = () => { settings.ringVolume = +vol.value; saveSettings(); };
     const hc = h("div", "bbac-set-ringc"); hc.appendChild(h("span", "bbac-set-desc", "Volume")); hc.appendChild(vol); head.appendChild(ht); head.appendChild(hc); rbox.appendChild(head);
     rbox.appendChild(ringRow("Everyone", "Anyone you didn't pick one for, and people without BetterBAC.", settings.ringSound, v => { settings.ringSound = v; saveSettings(); }, "general"));
     const per = settings.ringFor || {}, name = uid => { const p = Discord.person(uid) || []; return p[1] || p[0] || uid; };
     for (const uid of Object.keys(per)) rbox.appendChild(ringRow(name(uid), null, per[uid], v => { settings.ringFor = Object.assign({}, settings.ringFor, { [uid]: v }); saveSettings(); }, uid, () => { const n = Object.assign({}, settings.ringFor); delete n[uid]; settings.ringFor = n; RingFiles.set(uid, null); saveSettings(); drawRings(); }));
-    const add = document.createElement("select"); add.className = "bbac-set-sel"; add.add(new Option("Add a ringtone for someone…", ""));
+    const add = document.createElement("select"); add.className = "bbac-set-sel"; add.add(new Option("Add a ringtone for someone", ""));
     for (const uid of Discord.members().filter(u => u !== Discord.me() && !(uid => per[uid])(u)).sort((x, y) => name(x).localeCompare(name(y)))) add.add(new Option(name(uid), uid));
     add.onchange = () => { if (!add.value) return; settings.ringFor = Object.assign({}, settings.ringFor, { [add.value]: "chime" }); saveSettings(); drawRings(); };
     const ar = h("div", "bbac-set-row bbac-set-ring"); ar.appendChild(h("div")); const ac = h("div", "bbac-set-ringc"); ac.appendChild(add); ar.appendChild(ac); rbox.appendChild(ar);
@@ -1451,6 +1573,10 @@ const CSS = `
 .bbac-top h1{margin:0;font-size:24px;color:var(--header-primary,#fff)}.bbac-sub{font-size:12px;color:var(--text-muted,#aaa)}
 .bbac-x{background:var(--background-secondary,#2b2d31);border:0;color:var(--interactive-normal,#ccc);width:36px;height:36px;border-radius:10px;font-size:16px;cursor:pointer}
 .bbac-body{margin-top:4px}
+.bbac-side{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--background-primary,#313338);color:var(--text-normal,#dbdee1);font-family:var(--font-primary,inherit)}
+.bbac-sidetop{flex:none;height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--background-modifier-accent,rgba(255,255,255,.08));color:var(--interactive-normal,#b5bac1)}
+.bbac-sidetop h1{margin:0;font-size:16px;font-weight:600;color:var(--header-primary,#fff)}.bbac-sidetop .bbac-sub{margin-left:2px}
+.bbac-sidebody{flex:1;overflow:auto;padding:16px 20px 28px}.bbac-sidein{max-width:1060px;margin:0 auto}
 .bbs{--bbs-accent:#5865F2;--bbs-accent-bg:rgba(88,101,242,.13)}
 .bbs{--bbs-card:var(--background-secondary,#2b2d31);--bbs-card2:var(--background-primary,#313338);--bbs-ink:var(--text-normal,#dbdee1);--bbs-head:var(--header-primary,#f2f3f5);--bbs-muted:var(--text-muted,#949ba4);color:var(--bbs-ink);font-family:var(--font-primary,inherit)}
 .bbs-card{background:var(--bbs-card);border-radius:14px;padding:14px;margin-top:12px}
@@ -1486,8 +1612,13 @@ const CSS = `
 .bbs-calg i.x{visibility:hidden}.bbs-calg button{font:inherit;font-size:13px;font-weight:600;aspect-ratio:1.5;border:0;border-radius:9px;background:rgba(255,255,255,.06);color:var(--bbs-ink);cursor:pointer;font-variant-numeric:tabular-nums}
 .bbs-calg button:hover{filter:brightness(1.3)}.bbs-calg button.t{outline:2px solid rgba(255,255,255,.7);outline-offset:-2px}.bbs-calg button.on{box-shadow:0 0 0 2px #fff}.bbs-calg button.off{opacity:.3;cursor:default;filter:none}
 .bbs-hsum{margin-top:10px}.bbs-bac{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--bbs-muted);margin:2px 0 4px}.bbs-bac img{width:20px;height:20px;border-radius:50%}.bbs-bac b{color:var(--bbs-ink)}
-.bbs-badge{cursor:pointer}.bbs-sugt{width:100%;min-height:80px;resize:vertical;margin:6px 0}.bbs-sugi{align-items:flex-start}.bbs-reply{margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--bbs-accent-bg);font-size:13px}.bbs-in.sm{padding:5px 8px;font-size:12px;min-width:160px}
-.bbs.bbs-solo>section{display:none}.bbac-solo{position:fixed;top:0;left:0;z-index:10001}
+.bbs-badge{cursor:pointer}
+.bbs .f-h{--fc:59,165,92;--ft:#95e3ae}.bbs .f-l{--fc:26,188,156;--ft:#86e6d2}.bbs .f-s{--fc:240,136,62;--ft:#ffc491}.bbs .f-m{--fc:88,101,242;--ft:#b9c0ff}.bbs .f-c{--fc:235,69,158;--ft:#ffa3d4}.bbs .f-b{--fc:35,165,90;--ft:#95e3ae}
+.bbs .bbs-badge[class*=" f-"]{background:rgba(var(--fc),.17);color:var(--ft);box-shadow:inset 0 0 0 1px rgba(var(--fc),.38)}.bbs .bbs-badge[class*=" f-"]:hover{background:rgba(var(--fc),.27);color:#fff}
+.bbs .bbs-acht.got[class*=" f-"]{box-shadow:inset 0 0 0 1.5px rgba(var(--fc),.75)}.bbs .bbs-acht[class*=" f-"] .bbs-achbar>i{background:rgb(var(--fc))}.bbs-sugt{width:100%;min-height:80px;resize:vertical;margin:6px 0}.bbs-sugi{align-items:flex-start}.bbs-reply{margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--bbs-accent-bg);font-size:13px}.bbs-in.sm{padding:5px 8px;font-size:12px;min-width:160px}
+.bbs.bbs-solo>section{display:none}.bbs.bbs-nohero>.bbs-hero,.bbs.bbs-noms>.bbs-mssec{display:none}
+.bbs-grid>div[data-goboard]{cursor:pointer;transition:filter .1s}.bbs-grid>div[data-goboard]:hover{filter:brightness(1.18)}
+@keyframes bbsFlash{0%,60%{box-shadow:inset 0 0 0 2px var(--bbs-accent);background:var(--bbs-accent-bg)}100%{}}.bbs-lb li.flash{animation:bbsFlash 2.2s ease-out}.bbac-solo{position:fixed;top:0;left:0;z-index:10001}
 .bbs-tip{position:fixed;left:0;top:0;z-index:1010;pointer-events:none;background:var(--background-floating,#111214);color:var(--text-normal,#f2f3f5);font-size:12.5px;font-weight:600;line-height:1.3;padding:6px 9px;border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;max-width:340px}.bbs-tip[hidden]{display:none}
 .bbs-hm-col i[data-day]:hover{outline:1.5px solid rgba(255,255,255,.65)}
 .bbs-peak{cursor:pointer}.bbs-chips .bbs-peak{box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}.bbs-chips .bbs-peak:hover,.bbs-fame-i.bbs-peak:hover{filter:brightness(1.2)}
@@ -1529,7 +1660,7 @@ const CSS = `
 .bbs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:14px}
 .bbs-grid div{background:var(--bbs-card);border-radius:12px;padding:10px}.bbs-grid span{font-size:12px;color:var(--bbs-muted)}.bbs-grid b{display:block;font-size:20px;color:var(--bbs-head);font-variant-numeric:tabular-nums}.bbs-grid small{color:var(--bbs-muted)}
 .bbs-pday{margin-top:6px}
-.bbs-sel,.bbs-in{font:inherit;font-size:13px;background:var(--bbs-card);color:var(--bbs-ink);border:1px solid var(--background-modifier-accent,rgba(255,255,255,.15));border-radius:10px;padding:7px 10px}
+.bbs-sel{min-width:200px;height:36px}.bbs-sel,.bbs-in{font:inherit;font-size:13px;background:var(--bbs-card);color:var(--bbs-ink);border:1px solid var(--background-modifier-accent,rgba(255,255,255,.15));border-radius:10px;padding:7px 10px}
 .bbs-in{flex:1 1 160px;min-width:0}textarea.bbs-in{width:100%;min-height:80px;font-family:var(--font-code,Consolas,monospace)}
 .bbs-cmp{width:100%;border-collapse:collapse;margin-top:8px}.bbs-cmp th,.bbs-cmp td{padding:8px;text-align:center;border-bottom:1px solid var(--background-modifier-accent,rgba(255,255,255,.08))}.bbs-cmp th{cursor:pointer;color:var(--bbs-head)}.bbs-cmp td:first-child{text-align:left;color:var(--bbs-muted)}.bbs-cmp td.win{color:var(--bbs-head);font-weight:800}
 .bbs-admin details{background:var(--bbs-card2);border-radius:12px;padding:8px 12px;margin-top:8px}.bbs-admin summary{cursor:pointer;font-weight:700;color:var(--bbs-head)}.bbs-admin .bbs-mini li{cursor:default}
@@ -1564,7 +1695,7 @@ module.exports = class BetterBAC {
     Discord.init(); Reporter.init(); Reporter.listen();
     if (!Discord.Dispatcher || !Discord.Users) P.toast("BetterBAC couldn't find parts of Discord it needs. It may need an update.", "warn");
     Milestones.refresh();
-    Ring.hook(); Ring.watchMyRings();
+    Ring.hook(); Ring.watchMyRings(); RingPool.load();
     App.tickT = setInterval(() => App.tick(), 1000);
     App.obs = new MutationObserver(() => { if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
@@ -1577,7 +1708,7 @@ module.exports = class BetterBAC {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
     clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); Discord.offAll(); Updater.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
-    Tab.close(); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
+    Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
     for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo")) el.remove();
     Spots.unhide();
     P.uncss(NAME); P.uncss(NAME + "-colors");

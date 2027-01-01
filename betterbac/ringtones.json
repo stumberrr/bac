@@ -1,0 +1,25 @@
+{
+  "note": "BAC ringtones BetterBAC offers. Each line: [id, name shown, file on the BAC site]. To add one (like a Mortimer line), put the mp3 in the repo (betterbac/ringtones/ is a good place) and add a line here. Keep ids the same once people might have picked them.",
+  "list": [
+    ["committed", "Committed", "poly/sfx/vo-committed.mp3"],
+    ["guarantee", "Guarantee", "poly/sfx/vo-guarantee.mp3"],
+    ["wedidit", "We did it", "poly/sfx/vo-wedidit.mp3"],
+    ["hooray", "Hooray", "poly/sfx/vo-hooray.mp3"],
+    ["readysetgo", "Ready, set, go", "poly/sfx/vo-readysetgo.mp3"],
+    ["heylook", "Hey, look", "poly/sfx/vo-heylook.mp3"],
+    ["lookwhat", "Look what", "poly/sfx/vo-lookwhat.mp3"],
+    ["sofunny", "So funny", "poly/sfx/vo-sofunny.mp3"],
+    ["enjoyshow", "Enjoy the show", "poly/sfx/vo-enjoyshow.mp3"],
+    ["bagelcracker", "Bagel cracker", "poly/sfx/vo-bagelcracker.mp3"],
+    ["ohhh", "Ohhh", "poly/sfx/vo-ohhh.mp3"],
+    ["sadnews", "Sad news", "poly/sfx/vo-sadnews.mp3"],
+    ["fiddle", "Fiddle", "poly/sfx/vo-fiddle.mp3"],
+    ["runback", "Run back", "poly/sfx/vo-runback.mp3"],
+    ["seeyou", "See you", "poly/sfx/vo-seeyou.mp3"],
+    ["watching", "Watching", "poly/sfx/vo-watching.mp3"],
+    ["nothing", "Nothing", "poly/sfx/vo-nothing.mp3"],
+    ["bridge", "Bridge", "poly/sfx/vo-bridge.mp3"],
+    ["approved", "Stumberr: approved", "audio/stumberr-approved.mp3"],
+    ["stumguarantee", "Stumberr: guarantee", "audio/stumberr-guarantee.mp3"]
+  ]
+}

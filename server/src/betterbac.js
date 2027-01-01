@@ -19,6 +19,7 @@ const STATS_EVERY = 60e3;      // rebuild the leaderboards at most once a minute
 const MSG_WINDOW = 6 * 36e5;   // only count messages sent in the last 6 hours (no making up old ones)
 const HOURS_FEED = [10, 50, 100, 250, 500, 1000, 2000, 3000, 5000, 7500, 10000];   // "passed 100 hours" moments
 const STREAK_FEED = [7, 30, 50, 100, 200, 365, 500, 730, 1000];                     // "a 30-day streak" moments
+const MSG_FEED = [1000, 5000, 10000, 25000, 50000, 100000];                           // "passed 10,000 messages" moments
 const BB_ADMINS = ["838770130129256489"];   // Discord accounts whose linked BetterBAC installs get the admin tools (ADMIN_IDS accounts do too)
 const SNOW = /^\d{17,20}$/;
 const snowAt = id => Number((BigInt(id) >> 22n) + 1420070400000n);   // the moment a Discord id was made
@@ -225,6 +226,13 @@ async function countMessages(env, now, b, opted) {
       st.push(env.DB.prepare("INSERT INTO bb_people (uid, first, last, tmsgs) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET tmsgs = tmsgs + excluded.tmsgs, last = excluded.last").bind(uid, now, now, n));
     }
     for (const [day, n] of gd) st.push(env.DB.prepare("INSERT INTO bb_gday (day, msgs) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET msgs = msgs + excluded.msgs").bind(day, n));
+    // someone passing 1,000 / 10,000 / ... messages (their count from before BetterBAC included) goes in the activity feed
+    const addN = new Map(); for (const [kk, n] of per) { const u = kk.split("|")[0]; addN.set(u, (addN.get(u) || 0) + n); }
+    if (addN.size) {
+      const uids = [...addN.keys()], q = inList(uids.length);
+      const before = new Map((await env.DB.prepare(`SELECT p.uid, p.tmsgs + COALESCE((SELECT SUM(b.adj) FROM bb_msgbase b WHERE b.uid = p.uid), 0) AS t FROM bb_people p WHERE p.uid IN (${q})`).bind(...uids).all()).results.map(r => [r.uid, r.t || 0]));
+      for (const [u, n] of addN) { const t0 = before.get(u) || 0; for (const mk of MSG_FEED) if (t0 < mk && t0 + n >= mk) st.push(feedStmt(env, now, "msgs", u, { n: mk })); }
+    }
     if (st.length) await env.DB.batch(st);
   }
   const del = Array.isArray(b.del) ? [...new Set(b.del.map(String).filter(x => SNOW.test(x)))].slice(0, 500) : [];

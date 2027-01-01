@@ -68,6 +68,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 .callbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-top:16px;padding:12px 16px;border-radius:18px;background:linear-gradient(90deg,var(--cb1,#000),var(--cb2,#3533CD));color:#fff;text-decoration:none;box-shadow:0 10px 30px #0007;text-shadow:0 1px 3px rgba(0,0,0,.55)}.callbar:hover{filter:brightness(1.12)}
 .cbl{display:inline-flex;align-items:center;gap:6px;background:#0d2a1f;color:#3ddc97;border-radius:999px;padding:3px 9px;font-weight:800;font-size:11px;letter-spacing:.08em}.cbl i{width:7px;height:7px;border-radius:50%;background:#3ddc97;animation:cbp 1.6s infinite}
 @keyframes cbp{0%{box-shadow:0 0 0 0 #3ddc9799}70%{box-shadow:0 0 0 9px #3ddc9700}100%{box-shadow:0 0 0 0 #3ddc9700}}@media (prefers-reduced-motion:reduce){.cbl i{animation:none}}
+.cbl.end{background:#2a2d3d;color:#c9ccdb}.cbc{font-size:11px;opacity:.85;font-variant-numeric:tabular-nums}
 .cbt{font-weight:800;font-size:16px}.cbt b{font-variant-numeric:tabular-nums;color:var(--cbt,#D9FFFF)}.cbn{color:#fff;font-size:13px;flex:1 1 220px;font-variant-numeric:tabular-nums}.cbg{font-weight:800;font-size:13px;background:rgba(0,0,0,.3);border-radius:999px;padding:6px 12px;text-shadow:none}.cbl{text-shadow:none}
 .strip{display:flex;gap:10px;align-items:stretch;margin-top:16px;flex-wrap:wrap}.strip #news{flex:1 1 320px;min-width:0}
 .bbl{flex:0 0 auto;display:inline-flex;align-items:center;font-weight:800;font-size:13px;border-radius:12px;background:#2a2d3d;color:#f2f3f7;padding:8px 14px;text-decoration:none;box-shadow:inset 0 0 0 1px #ffffff1a}.bbl:hover{filter:brightness(1.2)}
@@ -92,7 +93,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
 </style>
 <link rel="stylesheet" href="shared/social.css"><link rel="stylesheet" href="shared/stamps.css"><link rel="stylesheet" href="shared/scroll.css"><script src="shared/app.js"></script></head><body><div class="wrap">
 <header><div class="logo">BAC</div><div><h1>Back And Committed</h1><div class="sub">Pick a game</div></div><span class="sp"></span><span class="acct" id="acct" hidden></span><button class="frb" id="frb" hidden aria-label="Friends">👥 Friends<i id="frn" hidden></i></button><button class="frb" id="adm" hidden aria-label="Player activity (admins)">🛠 Activity</button><button class="frb" id="wnb" aria-label="What’s new in every game">📰 What’s new<i class="dot" id="wnd" hidden></i></button><button class="frb" id="stb" aria-label="Stamp Book">📮 Stamps <span class="bs-count" data-bs-count></span><i class="dot" data-bs-dot hidden></i></button></header>
-<a class="callbar" href="tracker.html" id="callbar"><span class="cbl"><i></i>LIVE</span><span class="cbt">The call <b id="cbt">0:00:00:00</b></span><span class="cbn" id="cbn"></span><span class="cbg">Milestones ›</span></a>
+<a class="callbar" href="tracker.html" id="callbar"><span class="cbl" id="cbl"><i></i>LIVE</span><span class="cbt"><span id="cbw">The call</span> <b id="cbt">0:00:00:00</b></span><span class="cbn" id="cbn"></span><span class="cbc" id="cbc"></span><span class="cbg">Stats and milestones ›</span></a>
 <div class="strip"><div id="news" hidden></div><button class="bgl" id="bgl" title="The daily golden bagel hunt">🥯 <span id="bgn">Golden bagel hunt</span></button><a class="bbl" href="betterbac.html" title="The BetterDiscord plugin for the BAC call">BetterBAC for Discord</a></div>
 <div class="games">
  <a class="game" href="call.html" id="g1"><span class="tag upd" id="t1" hidden>Updated</span><div class="art a1"><span class="pt"><img src="img/callers/mortimer.png" alt=""></span><span class="big">Keep the Call Alive</span></div>
@@ -241,12 +242,15 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   // 📞 the live call bar at the top (shared/callclock.js, tracker.html)
   (function () {
     var C = window.BACCall, t = document.getElementById("cbt"), n = document.getElementById("cbn"); if (!C || !t) return;
-    var bar = document.getElementById("callbar"), tier = "";
-    function tick() {
-      var now = Date.now(), x = C.next(now), col = C.colors(now); t.textContent = C.dhms(now - C.START); n.textContent = x ? "Next: " + x.n + " in " + C.dhms(x.at - now) : "";
+    var bar = document.getElementById("callbar"), lbl = document.getElementById("cbl"), w = document.getElementById("cbw"), ck = document.getElementById("cbc"), tier = "";
+    function tick() {   // BetterBAC tells the server if the call ended (the clock stops) or a new one started (it counts that one)
+      var now = Date.now(), st = C.state(now), col = st.colors;
+      if (st.ended) { w.textContent = "The call ended after"; t.textContent = C.dhms(st.end - st.start); n.textContent = "It ended " + new Date(st.end).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); if (!lbl.classList.contains("end")) { lbl.textContent = "ENDED"; lbl.classList.add("end"); } }
+      else { w.textContent = st.first ? "The call" : "The new call"; t.textContent = C.dhms(now - st.start); n.textContent = st.next ? "Next: " + st.next.n + " in " + C.dhms(st.next.at - now) : ""; if (lbl.classList.contains("end")) { lbl.innerHTML = "<i></i>LIVE"; lbl.classList.remove("end"); } }
+      ck.textContent = st.checked ? "Last checked " + C.ago(st.checked) : "";
       if (col.join() !== tier) { tier = col.join(); bar.style.setProperty("--cb1", col[0]); bar.style.setProperty("--cb2", col[1]); bar.style.setProperty("--cbt", col[2]); }   // the call-day gradient (a new one every 100 days)
     }
-    tick(); setInterval(tick, 1000);
+    C.watch(tick); tick(); setInterval(tick, 1000);
   })();
 </script>
 <script src="shared/newyear.js"></script>

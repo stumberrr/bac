@@ -483,3 +483,20 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - **BAC account on profiles:** `/bb/person` has `bac: {name, avatar}` when someone linked and their BAC account is public.
 - **The BetterBAC stamp** (`bac_betterbac`, `extra: 1` so it isn't needed for the all-stamps one): given on linking, and by the
   stamp book's own check (`x.bb`: a linked, unblocked install) for anyone linked before it existed.
+
+### BetterBAC 0.3.1 and the website (January 2027)
+- The tab item opens a page **beside the DM list** (in the same area as Friends / Nitro Home: `Tab.openSide`, placed in the
+  sidebar's next sibling). Going anywhere else in Discord closes it. The timers still open the popup (`Tab.open`).
+- Badges have a color per kind (`f-h`, `f-m`, ...). A profile's numbers open that leaderboard, scrolled to them (`goBoard`).
+- **Ringtones:** "BAC sounds" come from `betterbac/ringtones.json` (id, name, file on the site). Add a sound (like a Mortimer
+  line): put the mp3 in the repo (betterbac/ringtones/ is a good place) and add a line there. No plugin update needed. Sound
+  files (those and your own) play through Web Audio, fetched with BetterDiscord's fetch.
+- The Active BetterBAC User badge goes before Discord's "+1", and into Discord's "their badges" list too.
+- **The website:** `shared/callclock.js` asks `/bb/status` every minute (`BACCall.state()`): if the call ended, the clock stops
+  there; if a new call started, it counts that one; and it says when someone last checked. The hub bar and tracker use it.
+  The tracker loads the plugin file and shows its page (StatsUI) without its clock and milestones (`noHero`, `noMs`).
+  Logged in with a Discord-linked BAC account, `/me` gives your Discord id, so your row and achievements are yours.
+- **BAC News** gets BetterBAC headlines from `bb_feed` (records, milestones, 100+ hours, 30+ day streaks, 5,000+ messages, a new
+  call, the call ending), merged in `/stamps/news` (`bbNews` in server/src/stamps.js). Message marks are new feed items ("msgs").
+- Fixed: the tracker threw an error on load within a day of a milestone (the party ran before the fireworks existed), which
+  also broke its Celebrate button.

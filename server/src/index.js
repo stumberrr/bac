@@ -1664,7 +1664,7 @@ export default {
         const c = await env.DB.prepare("SELECT " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();
         const ids = (await env.DB.prepare("SELECT id, provider, email, picture FROM identities WHERE user_id = ? ORDER BY id").bind(user.id).all()).results;
         return json(req, env, { user: { id: user.id, name: user.name, avatar: avUrl(url.origin, user.id, user.avatar), avatarCustom: String(user.avatar || "").startsWith("custom:"), public: !!user.public, admin: isAdmin(env, user.id), nameCustom: !!user.name_custom, needName: !user.name_custom && !user.discord_id,
-          discord: user.discord_id ? { name: user.discord_name || "", display: user.discord_display || "" } : null }, identities: ids.map(i => ({ id: i.id, provider: i.provider, email: i.email || "", picture: i.picture || "" })), cloud: meta(c) || null });
+          discord: user.discord_id ? { name: user.discord_name || "", display: user.discord_display || "", id: user.discord_id } : null }, identities: ids.map(i => ({ id: i.id, provider: i.provider, email: i.email || "", picture: i.picture || "" })), cloud: meta(c) || null });
       }
       if (path === "/save" && m === "GET") {
         const c = await env.DB.prepare("SELECT data, " + META_COLS + " FROM saves WHERE user_id = ?").bind(user.id).first();

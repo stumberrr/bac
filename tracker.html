@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Call: live · BAC</title>
-<meta name="description" content="How long the BAC Discord call has been going, live, and the milestones coming up.">
+<meta name="description" content="How long the BAC Discord call has been going, live: the milestones coming up, the leaderboards, achievements and history.">
 <meta name="theme-color" content="#14151d">
 <link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png">
 <style>
@@ -64,11 +64,16 @@ h2{margin:0 0 4px;font-size:18px}
 .party.show{display:block}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-height:1.5}
 #fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:50}
+.live.end{background:#2a2d3d;color:#c9ccdb}.live.end i{display:none}.chk{color:var(--muted);font-size:12px;margin-top:2px}
+/* the stats from BetterBAC (the same page as the Back And Committed tab in Discord), in this page's colors */
+#bbstats{--background-secondary:#1f212d;--background-primary:#2a2d3d;--text-normal:#f2f3f7;--header-primary:#fff;--text-muted:#9aa0ba;--interactive-normal:#c9ccdb;--interactive-active:#fff;--background-modifier-accent:rgba(255,255,255,.1);--background-modifier-selected:rgba(255,255,255,.14);--background-floating:#0f1017;--font-primary:Nunito,system-ui,sans-serif;--font-code:Consolas,monospace}
+#bbstats .bbs-card{border-radius:22px;padding:18px;box-shadow:0 10px 30px #0007;margin-top:16px}#bbstats .bbs-card h2{font-size:18px;margin:0 0 8px}
+.bbt{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f1017;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;box-shadow:0 8px 24px #0009}
 @media (prefers-reduced-motion:reduce){.live i{animation:none}}
 </style>
 <link rel="stylesheet" href="shared/scroll.css"><script src="shared/app.js"></script>
 </head><body><div class="wrap">
-<header><a class="back" href="index.html">‹ BAC</a><div><h1>📞 The Call</h1><div class="sub">The BAC Discord call, counted live since January 1, 2026 at midnight EST</div></div><span class="sp"></span><span class="live"><i></i>LIVE</span></header>
+<header><a class="back" href="index.html">‹ BAC</a><div><h1>📞 The Call</h1><div class="sub" id="sub">The BAC Discord call, counted live since January 1, 2026 at midnight EST</div></div><span class="sp"></span><div style="text-align:right"><span class="live" id="live"><i></i>LIVE</span><div class="chk" id="chk"></div></div></header>
 <div class="party" id="party"></div>
 <section class="card hero">
   <div class="day" id="day">Day 1</div>
@@ -80,9 +85,10 @@ h2{margin:0 0 4px;font-size:18px}
   <section class="card next"><h2>🔜 Next milestone</h2><div class="nm" id="nn"></div><div class="big" id="nl"></div><div class="muted" id="nd"></div><div class="bar"><i id="nb"></i></div><div class="row"><span id="np"></span><span id="nq"></span></div></section>
   <section class="card"><h2>🏆 The world record</h2><div class="muted">The longest call on record lasted 35,640 hours (it ended April 10, 2025). We're chasing it.</div><div class="bar"><i id="wb"></i></div><div class="row"><span id="wp"></span><span id="wd"></span></div></section>
 </div>
+<div id="bbstats"></div>
 <section class="card"><h2>🤯 While the call's been going…</h2><div class="stats" id="stats"></div></section>
 <section class="card"><h2>🗺️ Milestones</h2><div class="tabs" id="tabs"><button data-f="all" class="on">All</button><button data-f="up">Coming up</button><button data-f="done">Reached</button></div><ul class="ms" id="ms"></ul></section>
-<div class="foot">Counting from when the call started, assuming we're still on it.<br>Times are in your time zone. · <a href="betterbac.html" style="color:#b9bbff">BetterBAC: this in Discord</a></div>
+<div class="foot">Counted live. People with BetterBAC in Discord tell this page who's in the call, and if it ends.<br>Times are in your time zone. · <a href="betterbac.html" style="color:#b9bbff">BetterBAC: this in Discord</a></div>
 </div>
 <canvas id="fx"></canvas>
 <script src="shared/callclock.js"></script>
@@ -111,11 +117,11 @@ h2{margin:0 0 4px;font-size:18px}
   let filt = "all";
   $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; filt = b.dataset.f; [...$("tabs").children].forEach(x => x.classList.toggle("on", x === b)); list(); };
   function list() {
-    const now = Date.now(), nx = C.next(now); let out = "", said = false;
-    for (const m of C.MS) {
+    const now = Date.now(), st = C.state(now), nx = st.next; let out = "", said = false;
+    for (const m of st.ms) {
       const done = m.at <= now;
       if (filt === "up" && done || filt === "done" && !done) continue;
-      if (!done && !said && filt === "all") { out += `<li class="now" style="padding:0">NOW · DAY ${C.parts(now).day}</li>`; said = true; }
+      if (!done && !said && filt === "all") { out += `<li class="now" style="padding:0">${st.ended ? "THE CALL ENDED" : "NOW · DAY " + st.parts.day}</li>`; said = true; }
       const right = done ? `Reached<b>${when(m)}</b>` : `<b>${when(m)}</b>in <span data-at="${m.at}">${C.left(m.at - now)}</span>`;
       out += `<li class="${done ? "done" : "up"}${m === nx ? " nxt" : ""}"><span class="e">${m.e}</span><span class="l"><b>${m.n}</b>${m.note ? `<small>${m.note}</small>` : ""}</span><span class="w">${right}</span></li>`;
     }
@@ -127,29 +133,49 @@ h2{margin:0 0 4px;font-size:18px}
     $("party").textContent = m.e + " The call hit " + m.n; $("party").classList.add("show");
     fireworks(big ? 20000 : 8000);
   }
-  let prev = Date.now(), tier = "";
+  let prev = Date.now(), tier = "", wasEnded = null, msKey = "";
   function tick() {
-    const now = Date.now(), q = C.parts(now), t = q.ms, col = C.colors(now);
+    const now = Date.now(), st = C.state(now), q = st.parts, t = q.ms, col = st.colors;
+    if (st.ended !== wasEnded) { wasEnded = st.ended; const lv = $("live"); lv.classList.toggle("end", st.ended); lv.innerHTML = st.ended ? "ENDED" : "<i></i>LIVE"; $("yay").hidden = st.ended; }
+    $("chk").textContent = st.checked ? "Last checked " + C.ago(st.checked) : "";
+    if (!st.first) $("sub").textContent = "The BAC Discord call, counted live since " + new Date(st.start).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });
+    const k = st.ms.length + ":" + (st.ms[0] ? st.ms[0].at : 0) + ":" + st.ended; if (k !== msKey) { msKey = k; list(); }   // (the server's milestones came in, or the call ended)
     if (col.join() !== tier) { tier = col.join(); const r = document.documentElement.style; r.setProperty("--c1", col[0]); r.setProperty("--c2", col[1]); r.setProperty("--ct", col[2]); }   // the call-day gradient (a new one every 100 days)
-    $("day").textContent = "Day " + q.day.toLocaleString("en-US");
+    $("day").textContent = st.ended ? "The call ended" : "Day " + q.day.toLocaleString("en-US");
     $("uy").textContent = q.y; $("ud").textContent = q.d; $("uh").textContent = String(q.h).padStart(2, "0"); $("um").textContent = String(q.m).padStart(2, "0"); $("us").textContent = String(q.s).padStart(2, "0");
-    $("tot").innerHTML = `${nf(t / D)} days · ${nf(t / H)} hours · ${nf(t / 6e4)} minutes · ${nf(t / 1e3)} seconds`;
+    $("tot").innerHTML = (st.ended ? `It lasted ${C.dhms(t)} (it ended ${new Date(st.end).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })})<br>` : "") + `${nf(t / D)} days · ${nf(t / H)} hours · ${nf(t / 6e4)} minutes · ${nf(t / 1e3)} seconds`;
     FUN.forEach((f, i) => { $("f" + i).textContent = f[1](t); });
-    const nx = C.next(now), ls = C.last(now);
-    if (nx) {
-      const a = ls ? ls.at : C.START, pc = Math.min(100, (now - a) / (nx.at - a) * 100);
+    const nx = st.next;
+    if (nx) {   // the bar counts from the start of the call (0), so it shows how far along we really are
+      const pc = Math.min(100, (now - st.start) / (nx.at - st.start) * 100);
       $("nn").textContent = nx.e + " " + nx.n; $("nl").textContent = C.left(nx.at - now); $("nd").textContent = when(nx) + (nx.note ? " · " + nx.note : "");
-      $("nb").style.width = pc.toFixed(2) + "%"; $("np").textContent = (ls ? ls.n : "The start"); $("nq").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "%";   // (never rounds up)
-    }
+      $("nb").style.width = Math.floor(pc * 100) / 100 + "%"; $("np").textContent = ""; $("nq").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "%";   // (never rounds up)
+    } else if (st.ended) { $("nn").textContent = "The call ended"; $("nl").textContent = C.dhms(t); $("nd").textContent = "No more milestones for this one."; $("nb").style.width = "0"; $("np").textContent = ""; $("nq").textContent = ""; }
     const wp = Math.min(100, t / C.WR * 100);
     $("wb").style.width = wp.toFixed(3) + "%"; $("wp").textContent = (Math.floor(wp * 100) / 100).toFixed(2) + "% there";
     $("wd").textContent = t >= C.WR ? "🏆 Beaten!" : "We pass it " + new Date(C.START + C.WR).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
     document.querySelectorAll("[data-at]").forEach(s => { s.textContent = C.left(+s.dataset.at - now); });
-    const hit = C.MS.find(m => m.at > prev && m.at <= now); if (hit) { party(hit, true); list(); }
+    const hit = !st.ended && st.ms.find(m => m.at > prev && m.at <= now); if (hit) { party(hit, true); list(); }
     prev = now;
   }
-  list(); tick(); setInterval(tick, 250);
-  const recent = C.last(Date.now()); if (recent && Date.now() - recent.at < D) party(recent, false);
+  C.watch(); list(); tick(); setInterval(tick, 250);
+  setTimeout(() => { const st = C.state(), recent = st.last; if (recent && Date.now() - recent.at < D && !st.ended) party(recent, false); }, 0);   // (after the fireworks below are set up)
+
+  /* the leaderboards, achievements, history and the rest, from BetterBAC: the same page as the Back And Committed tab in Discord */
+  (async function () {
+    const box = $("bbstats"); if (!box) return;
+    const toast = t => { const d = document.createElement("div"); d.className = "bbt"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3500); };
+    try {
+      const src = await (await fetch("betterbac/BetterBAC.plugin.js", { cache: "no-cache" })).text();
+      const B = new Function("module", "require", "BdApi", src + "\n;return { StatsUI, CONFIG, CSS };")({ exports: {} }, () => ({}), undefined);   // (only its page is used here)
+      const css = document.createElement("style"); css.textContent = B.CSS; document.head.appendChild(css);
+      let me = null;   // logged in with a Discord-linked BAC account? then "my profile" and achievements are yours
+      try { const tok = localStorage.getItem("bac-token"); if (tok) { const r = await fetch(B.CONFIG.API + "/me", { headers: { Authorization: "Bearer " + tok } }); if (r.ok) { const j = await r.json(); me = (j.user && j.user.discord && j.user.discord.id) || null; } } } catch (e) { me = null; }
+      const api = async (path, body) => { const r = await fetch(B.CONFIG.API + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined); let j = {}; try { j = await r.json(); } catch (e) { j = {}; } return { ok: r.ok, status: r.status, j }; };
+      const ui = B.StatsUI.mount(box, { api, me: () => me, who: () => null, key: () => null, colors: () => C.state().colors, admin: () => false, open: url => { location.href = url; }, toast, buttons: () => [], foot: () => "", noHero: true, noMs: true });
+      setInterval(() => ui.tick(Date.now()), 1000);
+    } catch (e) { box.innerHTML = '<section class="card"><div class="muted">The leaderboards couldn\'t load right now.</div></section>'; }
+  })();
   $("yay").onclick = () => fireworks(6000);
   document.querySelector(".hero .clock").onclick = () => fireworks(3000);
 

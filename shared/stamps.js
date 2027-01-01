@@ -532,7 +532,7 @@ const BACStamps = (() => {
   let newsP = null, newsAt = 0, liveP = null, liveAt = 0;
   function news() { if (!newsP || Date.now() - newsAt > 60000) { newsAt = Date.now(); newsP = api("/stamps/news").then(r => (r.ok && Array.isArray(r.j.items) ? r.j.items : [])); } return newsP; }
   function live() { if (!liveP || Date.now() - liveAt > 300000) { liveAt = Date.now(); liveP = api("/stamps/live").then(r => (r.ok ? r.j : {})); } return liveP; }
-  const GAME_E = { bac: "📮", ktca: "📞", poly: "🎲", life: "🌱", mon: "🎒" };
+  const GAME_E = { bac: "📮", ktca: "📞", poly: "🎲", life: "🌱", mon: "🎒", bb: "🎧" };
   async function ticker(el) {
     if (!el) return; const items = (await news()).slice(0, 12);
     if (!items.length) { el.hidden = true; return; }

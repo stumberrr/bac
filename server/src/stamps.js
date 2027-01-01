@@ -156,10 +156,40 @@ async function newsList(req, env, url, H, ctx) {
   if (hit) payload = await hit.text();
   else {
     const rows = (await env.DB.prepare(`SELECT n.id, n.at, n.game, n.kind, n.v, u.name FROM news n JOIN users u ON u.id = n.user_id WHERE ${VISIBLE} AND n.hidden = 0 ORDER BY n.id DESC LIMIT ${FEED}`).all()).results;
-    payload = JSON.stringify({ items: rows.map(r => ({ id: r.id, at: r.at, game: r.game, kind: r.kind, name: r.name, text: newsText(r.kind, r.v, r.name) })).filter(r => r.text) });
+    const items = rows.map(r => ({ id: r.id, at: r.at, game: r.game, kind: r.kind, name: r.name, text: newsText(r.kind, r.v, r.name) })).filter(r => r.text);
+    items.push(...await bbNews(env));   // the BAC call, from BetterBAC: records, milestones, big hour / message / streak marks
+    items.sort((a, b) => b.at - a.at);
+    payload = JSON.stringify({ items: items.slice(0, FEED) });
     ctx.waitUntil(cache.put(key, new Response(payload, { headers: { "Cache-Control": "public, max-age=60" } })));
   }
   return new Response(payload, { headers: { "Content-Type": "application/json", ...H.cors(req, env) } });
+}
+
+// BetterBAC's headlines (the BAC call): the last 2 weeks of records, milestones, and the bigger marks people pass
+async function bbNews(env) {
+  try {
+    const since = Date.now() - 14 * 864e5, dh = ms => { const s = Math.max(0, Math.floor(ms / 1e3)), p = n => String(n).padStart(2, "0"); return Math.floor(s / 86400) + ":" + p(Math.floor(s % 86400 / 3600)) + ":" + p(Math.floor(s % 3600 / 60)) + ":" + p(s % 60); };
+    const feed = (await env.DB.prepare("SELECT id, at, kind, uid, data FROM bb_feed WHERE hidden = 0 AND at > ? AND kind IN ('peak', 'hours', 'streak', 'msgs', 'newcall', 'end') ORDER BY at DESC LIMIT 40").bind(since).all()).results;
+    const cur = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'cur'").first();
+    const ms = cur ? (await env.DB.prepare("SELECT id, at, name FROM bb_ms WHERE call = ? AND at <= ? AND at > ? ORDER BY at DESC LIMIT 5").bind(cur.v, Date.now(), since).all()).results : [];
+    const uids = [...new Set(feed.map(f => f.uid).filter(Boolean))];
+    const ppl = uids.length ? new Map((await env.DB.prepare(`SELECT uid, name, gname, out FROM bb_people WHERE uid IN (${uids.map(() => "?").join(",")})`).bind(...uids).all()).results.map(p => [p.uid, p])) : new Map();
+    const out = [], nf = n => Math.floor(n).toLocaleString("en-US");
+    for (const f of feed) {
+      const d = f.data ? JSON.parse(f.data) : {}, p = f.uid ? ppl.get(f.uid) : null;
+      if (f.uid && (!p || p.out)) continue;
+      const who = p ? (p.gname || p.name || "Someone") : "";
+      const text = f.kind === "peak" ? `New record: ${d.n} people in the BAC call at once`
+        : f.kind === "hours" && d.n >= 100 ? `${who} passed ${nf(d.n)} hours in the BAC call`
+        : f.kind === "streak" && d.n >= 30 ? `${who} is on a ${d.n}-day streak in the BAC call`
+        : f.kind === "msgs" && d.n >= 5000 ? `${who} passed ${nf(d.n)} messages in the BAC GC`
+        : f.kind === "newcall" ? "A new BAC call started"
+        : f.kind === "end" ? `The BAC call ended after ${dh(d.ms)}` : "";
+      if (text) out.push({ id: "bb" + f.id, at: f.at, game: "bb", kind: "bb_" + f.kind, name: who, text });
+    }
+    for (const m of ms) out.push({ id: "bbm" + m.id, at: m.at, game: "bb", kind: "bb_ms", name: "", text: `The BAC call hit ${m.name}` });
+    return out.slice(0, 10);
+  } catch (e) { return []; }   // (before BetterBAC's tables exist)
 }
 
 // 🛠 admins: every headline, and why one isn't in the feed. ("feed" = one of the newest FEED public ones the games show right now)

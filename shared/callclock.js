@@ -1,7 +1,10 @@
 /* ==========================================================================
    shared/callclock.js  |  📞 THE CALL: how long the real BAC Discord call has been going, and what's next
    Counted from the exact moment the call started: January 1, 2026 at 12:00:00.226 AM EST (the "started a call" message's
-   id says so; Keep the Call Alive's "Real call" clock, js/config.js REAL_START, uses the same moment), assuming we're still on it. Used by the live bar at the top of the hub and by tracker.html.
+   id says so; Keep the Call Alive's "Real call" clock, js/config.js REAL_START, uses the same moment). Used by the live bar at the top of the hub and by tracker.html.
+   BetterBAC (the Discord plugin) tells the BAC server what Discord shows about the call, so state() knows if it ended (the clock
+   stops there), if a new one started (it counts that one), and when someone last checked. Until the server answers, or if it
+   can't be reached, the clock counts from the start like before.
    ========================================================================== */
 (function () {
   const START = Date.UTC(2026, 0, 1, 5, 0, 0, 226), S = 1e3, MIN = 6e4, H = 36e5, D = 864e5;
@@ -58,5 +61,36 @@
   }
   const colors = now => GRADIENTS[Math.min(GRADIENTS.length - 1, Math.floor(parts(now).day / 100))];   // [left, right, text] for today
   const dhms = ms => { const s = Math.max(0, Math.floor(ms / S)); return Math.floor(s / 86400) + ":" + p2(Math.floor(s % 86400 / 3600)) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60); };   // 365:01:10:14
-  window.BACCall = { START, WR, MS, GRADIENTS, colors, dhms, parts, short, next, last, left, year };
+
+  /* ---- what the BAC server says about the call (from BetterBAC) ---- */
+  const API = "https://bac-api.stumberrr.workers.dev", FIRST = "1456149942400716800", srv = { call: null, ms: null, checked: null, at: 0 }, subs = [];
+  const ann = (start, n) => { const d = new Date(start); d.setUTCFullYear(d.getUTCFullYear() + n); return d.getTime(); };
+  function partsFrom(start, now) {   // like parts(), for any call's start
+    let y = 0; while (ann(start, y + 1) <= now) y++;
+    const r = Math.max(0, now - ann(start, y));
+    return { y, d: Math.floor(r / D), h: Math.floor(r % D / H), m: Math.floor(r % H / MIN), s: Math.floor(r % MIN / S), day: Math.floor(Math.max(0, now - start) / D), ms: Math.max(0, now - start) };
+  }
+  async function refresh() {
+    try {
+      const r = await fetch(API + "/bb/status?ms=1", { cache: "no-store" }); if (!r.ok) return;
+      const j = await r.json(); srv.at = Date.now(); srv.checked = j.last || null;
+      if (j.call && j.call.msg) {
+        srv.call = { msg: String(j.call.msg), start: +j.call.start, end: j.call.end ? +j.call.end : null };
+        srv.ms = Array.isArray(j.ms) && j.ms.length ? j.ms.map(m => ({ at: +m.at, e: m.e || "⭐", n: m.name, note: m.note || "", exact: !!m.exact })).sort((a, b) => a.at - b.at) : null;
+      }
+      subs.forEach(f => { try { f(); } catch (e) { /* */ } });
+    } catch (e) { /* offline: keep counting from the start */ }
+  }
+  function state(now) {   // the call as best we know it
+    now = now || Date.now();
+    const c = srv.call, first = !c || c.msg === FIRST, start = c ? c.start : START, end = c && c.end ? c.end : null, to = end ? Math.min(end, now) : now;
+    const list = srv.ms || (first ? MS : []), q = partsFrom(start, to);
+    let lst = null; for (const m of list) if (m.at <= to) lst = m;
+    return { start, to, end, ended: !!end, first, parts: q, ms: list, next: end ? null : list.find(m => m.at > now) || null, last: lst,
+      colors: GRADIENTS[Math.min(GRADIENTS.length - 1, Math.floor(q.day / 100))], checked: srv.checked, known: !!c };
+  }
+  let watching = false;
+  function watch(fn) { if (fn) subs.push(fn); if (watching) return; watching = true; refresh(); setInterval(refresh, 60000); }   // ask the server now and every minute
+  const ago = t => { const s = Math.max(0, Math.floor((Date.now() - t) / S)); return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " days ago"; };   // (never rounds up)
+  window.BACCall = { START, WR, MS, GRADIENTS, colors, dhms, parts, short, next, last, left, year, partsFrom, state, watch, refresh, ago, API };
 })();
