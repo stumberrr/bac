@@ -50,7 +50,7 @@ const num = v => (Number.isFinite(+v) ? +v : 0);
 /* ---------- what each game has recorded about one player ---------- */
 async function facts(env, user) {
   const uid = user.id, one = (q, ...a) => env.DB.prepare(q).bind(...a).first().catch(() => null), all = (q, ...a) => env.DB.prepare(q).bind(...a).all().then(r => r.results).catch(() => []);
-  const [sv, cards, arc, gift, fr, pp, ps, pseen, ls, lseen, ms, mslot, mseen, mpvp, mrun, bp, bg, nw] = await Promise.all([
+  const [sv, cards, arc, gift, fr, pp, ps, pseen, ls, lseen, ms, mslot, mseen, mpvp, mrun, bp, bg, nw, bbl] = await Promise.all([
     one("SELECT all_tot, leg, ach, boss_w, play FROM saves WHERE user_id = ?", uid),
     one("SELECT COUNT(DISTINCT c.card) AS kinds, MAX(c.foil) AS foil, MAX(CASE WHEN c.card LIKE '%-3' THEN 1 ELSE 0 END) AS legend FROM cards c WHERE c.user_id = ? AND c.n > 0", uid),
     one("SELECT COUNT(*) AS n FROM arcade WHERE user_id = ?", uid),
@@ -69,6 +69,7 @@ async function facts(env, user) {
     one("SELECT total, full, streak, best, last FROM bagel_prof WHERE user_id = ?", uid),
     all("SELECT game, COUNT(*) AS n FROM bagels WHERE user_id = ? GROUP BY game", uid),
     one("SELECT 1 AS y FROM news WHERE user_id = ? AND hidden = 0 LIMIT 1", uid),
+    one("SELECT 1 AS y FROM bb_keys WHERE account = ? AND blocked = 0 LIMIT 1", uid),
   ]);
   const T = pp ? J(pp.tot, {}) : {}, g = { ktca: 0, poly: 0, life: 0, mon: 0 };
   bg.forEach(r => { if (r.game in g) g[r.game] = r.n; });
@@ -82,7 +83,7 @@ async function facts(env, user) {
          nuz: mrun ? num(mrun.b8) : 0, nuzChamp: !!(mrun && num(mrun.champ)), nuzClean: !!(mrun && num(mrun.clean)), nuzHard: !!(mrun && num(mrun.hard)), nuz100: !!(mrun && num(mrun.w100)),
          soul: mrun ? num(mrun.sb8) : 0, soulChamp: !!(mrun && num(mrun.schamp)), soul100: !!(mrun && num(mrun.s100)) },
     b: { total: bp ? num(bp.total) : 0, full: bp ? num(bp.full) : 0, best: bp ? num(bp.best) : 0, streak: bp ? num(bp.streak) : 0, last: bp ? bp.last || "" : "", g },
-    x: { friends: fr ? num(fr.n) : 0, news: !!(nw && visible), claim: {} },
+    x: { friends: fr ? num(fr.n) : 0, news: !!(nw && visible), bb: !!bbl, claim: {} },
   };
 }
 // what stamps unlock in other games (CROSS in stampdata.js): { dice: true, ring: false, ... }. A stamp, once stamped, keeps its unlock.

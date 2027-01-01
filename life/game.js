@@ -586,7 +586,7 @@ const LifeSocial = (() => {
   // 🛠 admin: 👥 Players at the top, then every suggestion from every BAC game, with the reply buttons
   let newCount = 0, adminOn = false, showHidden = false;
   async function pending() { if (!adminOn) return 0; const r = await Net.api("/admin/suggestions"); newCount = r.ok ? r.j.suggestions.filter(x => !x.sent.length).length : newCount; return newCount; }
-  const GAME = { poly: "🎲 BACopoly", life: "🧬 BACLife", ktca: "📞 Keep the Call Alive" };
+  const GAME = { poly: "🎲 BACopoly", life: "🧬 BACLife", mon: "🐾 BACemon", ktca: "📞 Keep the Call Alive", bb: "BetterBAC" };
   const verOf = n => { const e = typeof LIFE_CHANGELOG !== "undefined" ? LIFE_CHANGELOG.find(c => c.n === n) : null; return e ? "v" + e.v : n ? "?" + n : "version unknown"; };
   const when = t => { if (!t) return "never"; const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
   async function admin() {

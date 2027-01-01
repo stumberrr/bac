@@ -47,6 +47,9 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_gday (day TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, peak_at INTEGER, peak_list TEXT, pms INTEGER NOT NULL DEFAULT 0, msgs INTEGER NOT NULL DEFAULT 0, covered INTEGER NOT NULL DEFAULT 0)",
   // person-time for each hour of each day (the busiest hour)
   "CREATE TABLE IF NOT EXISTS bb_hour (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
+  // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
+  "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
   "CREATE TABLE IF NOT EXISTS bb_feed (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, uid TEXT, data TEXT, hidden INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS bb_ms (id INTEGER PRIMARY KEY AUTOINCREMENT, call TEXT NOT NULL, at INTEGER NOT NULL, e TEXT, name TEXT NOT NULL, note TEXT, exact INTEGER NOT NULL DEFAULT 0)",
   // plugin installs: a random key each (we keep its hash), the Discord account it reports as, and a linked BAC account if any
@@ -362,7 +365,8 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc"]), today = et(now).day, weekFrom = addDays(today, -6);
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc"]), today = et(now).day;
+  const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
   const base = new Map((await env.DB.prepare("SELECT uid, adj FROM bb_msgbase").all()).results.map(r => [r.uid, r.adj]));
@@ -380,6 +384,8 @@ async function buildStats(env, now) {
   for (const s of open) { const r = root(s.uid); if (!outSet.has(r) && s.last - s.start > (longest.get(r) || [0])[0]) longest.set(r, [s.last - s.start, s.start]); }
   const wk = (await env.DB.prepare("SELECT uid, SUM(ms) ms, SUM(msgs) msgs FROM bb_day WHERE day >= ? GROUP BY uid").bind(weekFrom).all()).results;
   const week = new Map(), weekMsgs = new Map(); for (const r of wk) { add(week, r.uid, r.ms); add(weekMsgs, r.uid, r.msgs); }
+  const mo = (await env.DB.prepare("SELECT uid, SUM(ms) ms, SUM(msgs) msgs FROM bb_day WHERE day >= ? GROUP BY uid").bind(monthFrom).all()).results;
+  const month = new Map(), monthMsgs = new Map(); for (const r of mo) { add(month, r.uid, r.ms); add(monthMsgs, r.uid, r.msgs); }
   const td = (await env.DB.prepare("SELECT uid, ms, msgs FROM bb_day WHERE day = ?").bind(today).all()).results;
   const todayMs = new Map(), todayMsgs = new Map(); for (const r of td) { add(todayMs, r.uid, r.ms); add(todayMsgs, r.uid, r.msgs); }
   const top = m => [...m].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -401,7 +407,7 @@ async function buildStats(env, now) {
   feed.sort((a, b) => b.at - a.at);
   const keys = await env.DB.prepare("SELECT MAX(last) t, SUM(CASE WHEN last > ? THEN 1 ELSE 0 END) n FROM bb_keys WHERE blocked = 0").bind(now - 3 * 60e3).first();
   const people = {}, daysIn = new Map(), firstOf = new Map(), plug = new Set();
-  for (const p of all) { const r = root(p.uid); if (outSet.has(r)) continue; daysIn.set(r, (daysIn.get(r) || 0) + (p.days || 0)); const f = p.first_call || p.first; if (f && (!firstOf.get(r) || f < firstOf.get(r))) firstOf.set(r, f); if (p.plugin && p.plugin > now - 30 * 864e5) plug.add(r); }
+  for (const p of all) { const r = root(p.uid); if (outSet.has(r)) continue; daysIn.set(r, (daysIn.get(r) || 0) + (p.days || 0)); const f = p.first_call || p.first; if (f && (!firstOf.get(r) || f < firstOf.get(r))) firstOf.set(r, f); if (p.plugin && p.plugin > now - 7 * 864e5) plug.add(r); }   // active: used BetterBAC in the past 7 days
   for (const p of all) {
     if (p.merged || outSet.has(root(p.uid))) continue;
     const r = p.uid;   // totals for badges: t time, nt night, ms messages, bs longest session, st best streak, cs streak now, d days in the call
@@ -415,8 +421,9 @@ async function buildStats(env, now) {
     calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
-    lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), streak: top(streak), bestStreak: top(best) },
+    lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms]) },
+    tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]
     inNow: inNow.map(u => [root(u), (open.find(s => s.uid === u) || {}).start || null]).filter(([u]) => !outSet.has(u)),
     heat: gdays.map(g => [g.day, g.pms, g.peak, g.msgs, g.covered]),
     dayPeaks: gdays.filter(g => g.peak > 0).slice(-60).map(g => [g.day, g.peak, g.peak_at, JSON.parse(g.peak_list || "[]").map(root).filter(u => !outSet.has(u))]),
@@ -463,7 +470,7 @@ async function person(req, env, H, url) {
     uid: r, merged: group.filter(u => u !== r), n: main && (main.gname || main.name), a: main && avatarUrl(main.uid, main.avatar),
     tms: sum("tms"), tnight: sum("tnight"), msgs: sum("tmsgs") + (base.a || 0), best: Math.max(0, ...pr.map(p => p.best)), bestStreak: Math.max(0, ...pr.map(p => p.best_streak)),
     streak: Math.max(0, ...pr.map(p => p.last_day === et(Date.now()).day || p.last_day === prevDay(et(Date.now()).day) ? p.streak : 0)),
-    first: Math.min(...pr.map(p => p.first_call || p.first || Infinity)), plugin: pr.some(p => p.plugin && p.plugin > Date.now() - 30 * 864e5),
+    first: Math.min(...pr.map(p => p.first_call || p.first || Infinity)), plugin: pr.some(p => p.plugin && p.plugin > Date.now() - 7 * 864e5), bac: await bacOf(env, H, url, group),
     days: days.map(d => [d.day, d.ms, d.night, d.msgs]), sessions: sessions.map(s => [s.start, s.end, s.ms]), open: open.map(s => [s.start, s.last]),
   });
 }
@@ -478,6 +485,38 @@ async function dayInfo(req, env, H, url) {
   const g = await env.DB.prepare("SELECT peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday WHERE day = ?").bind(day).first();
   const hours = (await env.DB.prepare("SELECT h, ms FROM bb_hour WHERE day = ? ORDER BY h").bind(day).all()).results.map(h => [h.h, h.ms]);
   return H.json(req, env, { day, people: [...per.values()].sort((a, b) => b[1] - a[1]), peak: g ? { n: g.peak, at: g.peak_at, list: JSON.parse(g.peak_list || "[]").map(root).filter(u => !outSet.has(u)) } : null, pms: g ? g.pms : 0, msgs: g ? g.msgs : 0, covered: g ? g.covered : 0, hours });
+}
+
+/* ---------- GET /bb/range?from=YYYY-MM-DD&to=YYYY-MM-DD: any stretch of days (a week, a month, a year) for everyone ---------- */
+async function rangeInfo(req, env, H, url) {
+  const from = String(url.searchParams.get("from") || ""), to = String(url.searchParams.get("to") || from);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return H.fail(req, env, 400, "Bad dates.");
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 370) return H.fail(req, env, 400, "A year at most.");
+  const ip = req.headers.get("CF-Connecting-IP") || "?", rk = "bbr:" + (await sha("r|" + ip)).slice(0, 20), rl = await H.rateGet(env, rk);
+  if (rl && rl.n >= 40) return H.fail(req, env, 429, "Slow down a little.", { retryAfter: Math.max(1, Math.ceil((rl.until - Date.now()) / 1000)) });
+  await H.rateHit(env, rk, 60e3);
+  const all = (await env.DB.prepare("SELECT uid, merged, out FROM bb_people").all()).results, root = roots(all), outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
+  const rows = (await env.DB.prepare("SELECT uid, day, ms, msgs FROM bb_day WHERE day >= ? AND day <= ?").bind(from, to).all()).results;
+  const per = new Map(), seenDay = new Set();
+  for (const r of rows) { const u = root(r.uid); if (outSet.has(u)) continue; const o = per.get(u) || [u, 0, 0, 0]; o[1] += r.ms; o[2] += r.msgs; if (r.ms > 0 && !seenDay.has(u + r.day)) { seenDay.add(u + r.day); o[3]++; } per.set(u, o); }
+  const g = (await env.DB.prepare("SELECT day, peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday WHERE day >= ? AND day <= ? ORDER BY day").bind(from, to).all()).results;
+  let pk = null; for (const d of g) if (d.peak > 0 && (!pk || d.peak > pk.peak)) pk = d;   // the most at once (the first time it happened)
+  const hours = (await env.DB.prepare("SELECT h, SUM(ms) ms FROM bb_hour WHERE day >= ? AND day <= ? GROUP BY h ORDER BY h").bind(from, to).all()).results.map(h => [h.h, h.ms]);
+  return H.json(req, env, { from, to, people: [...per.values()].sort((a, b) => b[1] - a[1]),
+    peak: pk ? { n: pk.peak, at: pk.peak_at, day: pk.day, list: JSON.parse(pk.peak_list || "[]").map(root).filter(u => !outSet.has(u)) } : null,
+    pms: g.reduce((a, d) => a + d.pms, 0), msgs: g.reduce((a, d) => a + d.msgs, 0), covered: g.reduce((a, d) => a + d.covered, 0), hours, days: g.map(d => [d.day, d.pms, d.peak, d.msgs, d.covered]) });
+}
+
+/* ---------- the BAC game account someone linked (name and picture), if it's public ---------- */
+async function bacOf(env, H, url, group) {
+  try {
+    const q = inList(group.length);
+    const k = await env.DB.prepare(`SELECT account FROM bb_keys WHERE uid IN (${q}) AND account IS NOT NULL AND blocked = 0 ORDER BY last DESC LIMIT 1`).bind(...group).first();
+    if (!k) return null;
+    const u = await env.DB.prepare("SELECT id, name, avatar, public, banned FROM users WHERE id = ?").bind(k.account).first();
+    if (!u || !u.public || u.banned) return null;
+    return { name: u.name, avatar: H.avUrl ? H.avUrl(url.origin, u.id, u.avatar || "") : "" };
+  } catch (e) { return null; }
 }
 
 /* ---------- things a plugin install can do for its own Discord account ---------- */
@@ -515,8 +554,10 @@ async function link(req, env, H, url, m) {
     if (!row) return H.fail(req, env, 404, "That link ran out. Click Link BAC account in BetterBAC again.");
     const k = await env.DB.prepare("SELECT uid FROM bb_keys WHERE hash = ?").bind(row.hash).first();
     if (user.discord_id && k && user.discord_id !== k.uid) return H.fail(req, env, 400, "This BAC account is linked to a different Discord account than the one BetterBAC is on.");
-    await env.DB.batch([env.DB.prepare("UPDATE bb_keys SET account = ? WHERE hash = ?").bind(user.id, row.hash), env.DB.prepare("DELETE FROM bb_links WHERE code = ?").bind(String(b.code).toUpperCase())]);
-    return H.json(req, env, { ok: true, uid: k && k.uid });
+    const r = await env.DB.batch([env.DB.prepare("UPDATE bb_keys SET account = ? WHERE hash = ?").bind(user.id, row.hash), env.DB.prepare("DELETE FROM bb_links WHERE code = ?").bind(String(b.code).toUpperCase()),
+      env.DB.prepare("INSERT OR IGNORE INTO stamps (user_id, id, at) VALUES (?, 'bac_betterbac', ?)").bind(user.id, now)]).catch(() => null);   // the BetterBAC stamp
+    if (!r) return H.fail(req, env, 500, "Couldn't link right now. Try again in a minute.");
+    return H.json(req, env, { ok: true, uid: k && k.uid, stamp: !!(r[2] && r[2].meta && r[2].meta.changes) });
   }
   if (path === "/bb/link/remove" && m === "POST") {
     const k = await keyOf(env, b.key); if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
@@ -552,6 +593,37 @@ async function mine(req, env, H, url, m) {
     await env.DB.prepare("UPDATE bb_addme SET status = ?, by = ? WHERE uid = ?").bind(b.status === "no" ? "no" : "done", k.uid, String(b.uid)).run();
     return H.json(req, env, { ok: true });
   }
+  if (path === "/bb/suggest" && m === "POST") {   // a suggestion from BetterBAC: it lands with the games' suggestions, marked BetterBAC
+    const text = String(b.text || "").replace(/\r/g, "").trim(), kind = ["idea", "bug", "other"].includes(b.kind) ? b.kind : "idea";
+    if (text.length < 5) return H.fail(req, env, 422, "Write at least a few words.");
+    if (text.length > 1000) return H.fail(req, env, 422, "That's over 1000 characters. Please shorten it.");
+    const rk = "bbsug:" + k.uid, rl = await H.rateGet(env, rk);
+    if (rl && rl.n >= 5) return H.fail(req, env, 429, "That's a lot of suggestions at once. Try again later.", { retryAfter: Math.max(1, Math.ceil((rl.until - Date.now()) / 1000)) });
+    const dup = await env.DB.prepare("SELECT 1 FROM suggestions WHERE text = ? AND created > ? LIMIT 1").bind(text, Date.now() - 864e5).first();
+    if (dup) return H.json(req, env, { ok: true, dup: true });
+    await H.rateHit(env, rk, 60 * 60e3);
+    const p = await env.DB.prepare("SELECT name, gname FROM bb_people WHERE uid = ?").bind(k.uid).first();
+    const name = clean((p && (p.gname || p.name)) || "Discord user", 40);
+    await env.DB.prepare("INSERT INTO suggestions (created, user_id, name, kind, contact, text, game) VALUES (?, ?, ?, ?, ?, ?, 'bb')").bind(Date.now(), k.account || null, name, kind, "discord:" + k.uid, text).run();
+    return H.json(req, env, { ok: true });
+  }
+  if (path === "/bb/suggest/mine" && m === "GET") {   // your BetterBAC suggestions and any replies to them
+    const rows = (await env.DB.prepare("SELECT s.id, s.created, s.kind, s.text, (SELECT group_concat(n.kind || '|' || n.created || '|' || replace(n.msg, '|', '/'), '\n') FROM notices n WHERE n.sug_id = s.id) AS re FROM suggestions s WHERE s.game = 'bb' AND s.contact = ? ORDER BY s.created DESC LIMIT 20").bind("discord:" + k.uid).all()).results;
+    return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, kind: r.kind, text: r.text, replies: (r.re ? r.re.split("\n") : []).map(x => { const [kind, at, ...msg] = x.split("|"); return { kind, at: +at, msg: msg.join("|") }; }) })) });
+  }
+  if (path === "/bb/ring" && m === "POST") {   // I just rang these people in the BAC call (my own click in Discord)
+    const to = (Array.isArray(b.to) ? b.to : []).map(String).filter(u => SNOW.test(u) && u !== k.uid).slice(0, 30);
+    const rk = "bbring:" + k.uid, rl = await H.rateGet(env, rk);
+    if (!to.length || (rl && rl.n >= 20)) return H.json(req, env, { ok: true });
+    await H.rateHit(env, rk, 60e3);
+    const now = Date.now();
+    await env.DB.batch([env.DB.prepare("DELETE FROM bb_rings WHERE at < ?").bind(now - 5 * 60e3), ...to.map(u => env.DB.prepare("INSERT INTO bb_rings (from_uid, to_uid, at) VALUES (?, ?, ?)").bind(k.uid, u, now))]);
+    return H.json(req, env, { ok: true });
+  }
+  if (path === "/bb/ring" && m === "GET") {   // who rang me just now (only people with BetterBAC can be known)
+    const r = await env.DB.prepare("SELECT from_uid, at FROM bb_rings WHERE to_uid = ? AND at > ? ORDER BY at DESC LIMIT 1").bind(k.uid, Date.now() - 90e3).first();
+    return H.json(req, env, { from: r ? r.from_uid : null, at: r ? r.at : null });
+  }
   if (path === "/bb/me" && m === "GET") {
     const p = await env.DB.prepare("SELECT out, member FROM bb_people WHERE uid = ?").bind(k.uid).first();
     return H.json(req, env, { uid: k.uid, out: !!(p && p.out), member: !!(p && p.member), linked: !!k.account, admin: await keyIsAdmin(env, H, k) });
@@ -565,6 +637,23 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
   const user = await H.authUser(req, env).catch(() => null);
   if (!(user && H.isAdmin(user.id)) && !(b.key && await keyIsAdmin(env, H, await keyOf(env, b.key)))) return H.fail(req, env, 403, "Admins only.");
   const path = url.pathname, now = Date.now(), done = async (o = {}) => { await env.DB.prepare("DELETE FROM bb_state WHERE k = 'stats'").run(); return H.json(req, env, { ok: true, ...o }); };
+  if (path === "/bb/admin/suggestions" && m === "POST") {   // BetterBAC's suggestions (the games' admin lists show them too)
+    const rows = (await env.DB.prepare("SELECT s.id, s.created, s.user_id, s.name, s.kind, s.contact, s.text, s.hidden, (SELECT group_concat(n.kind) FROM notices n WHERE n.sug_id = s.id) AS sent FROM suggestions s WHERE s.game = 'bb'" + (b.hidden ? "" : " AND s.hidden = 0") + " ORDER BY s.created DESC LIMIT 100").all()).results;
+    return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, name: r.name, kind: r.kind, uid: String(r.contact || "").replace(/^discord:/, ""), text: r.text, hidden: !!r.hidden, sent: r.sent ? r.sent.split(",") : [] })) });
+  }
+  if (path === "/bb/admin/reply" && m === "POST") {   // fixed / added / seen / declined / your own words: they see it in BetterBAC
+    const id = parseInt(b.id, 10), kind = String(b.status || ""), MSG = { fixed: "This has been fixed in BetterBAC. Thank you for reporting it!", added: "This has been added to BetterBAC. Thank you for the idea!", thanks: "We read this and it's on the list. Thank you!", declined: "We read this, and it isn't something we're going to add. Thank you for the idea anyway!" };
+    if (!id || !(MSG[kind] || kind === "custom")) return H.fail(req, env, 400, "Need a suggestion and a reply.");
+    const sg = await env.DB.prepare("SELECT id, user_id, contact, text FROM suggestions WHERE id = ? AND game = 'bb'").bind(id).first();
+    if (!sg) return H.fail(req, env, 404, "No BetterBAC suggestion with that number.");
+    const note = String(b.note || "").replace(/\r/g, "").trim().slice(0, 500); if (kind === "custom" && !note) return H.fail(req, env, 400, "Write the reply first.");
+    const r = await env.DB.prepare("INSERT OR IGNORE INTO notices (user_id, sug_id, kind, quote, msg, need, created) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(sg.user_id || sg.contact || "bb", id, kind, sg.text.slice(0, 300), note || MSG[kind], now).run();
+    return H.json(req, env, { ok: true, sent: !!(r.meta && r.meta.changes) });
+  }
+  if (path === "/bb/admin/suggest-hide" && m === "POST") {
+    await env.DB.prepare("UPDATE suggestions SET hidden = ? WHERE id = ? AND game = 'bb'").bind(b.hidden === false ? 0 : 1, parseInt(b.id, 10) || 0).run();
+    return H.json(req, env, { ok: true });
+  }
   if (path === "/bb/admin/merge" && m === "POST") {   // count an old account as a new one (or undo with to: null)
     const from = String(b.from || ""), to = b.to == null ? null : String(b.to);
     if (!SNOW.test(from) || (to && (!SNOW.test(to) || to === from))) return H.fail(req, env, 400, "Bad ids.");
@@ -643,6 +732,7 @@ export async function bbRoute(req, env, ctx, url, path, m, H) {
   if (path === "/bb/stats" && m === "GET") return stats(req, env, H);
   if (path === "/bb/person" && m === "GET") return person(req, env, H, url);
   if (path === "/bb/day" && m === "GET") return dayInfo(req, env, H, url);
+  if (path === "/bb/range" && m === "GET") return rangeInfo(req, env, H, url);
   if (path.startsWith("/bb/admin/")) return admin(req, env, H, url, m);
   if (path.startsWith("/bb/link/")) { const r = await link(req, env, H, url, m); if (r) return r; }
   const r = await mine(req, env, H, url, m); if (r) return r;

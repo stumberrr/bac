@@ -254,7 +254,8 @@ async function adminNotice(req, env, user) {
   if (!isAdmin(env, user.id)) return fail(req, env, 403, "Not an admin.");
   const b = await req.json().catch(() => ({})), id = parseInt(b.suggestion, 10), kind = String(b.status || "");
   if (!id || !NOTICE_KINDS[kind]) return fail(req, env, 400, "Need a suggestion number and a status (fixed, added, thanks or custom).");
-  const sg = await env.DB.prepare("SELECT id, user_id, text, game FROM suggestions WHERE id = ?").bind(id).first();
+  const sg = await env.DB.prepare("SELECT id, user_id, text, game, contact FROM suggestions WHERE id = ?").bind(id).first();
+  if (sg && !sg.user_id && sg.game === "bb" && sg.contact) sg.user_id = sg.contact;   // BetterBAC: the reply shows up in BetterBAC for that Discord account
   if (!sg || !sg.user_id) return fail(req, env, 404, "No suggestion with that number.");
   const note = String(b.note || "").replace(/\r/g, "").trim().slice(0, 500);
   if (kind === "custom" && !note) return fail(req, env, 400, "Write the reply first.");
@@ -1607,7 +1608,7 @@ export default {
       if (path === "/mon/board" && m === "GET") return monBoard(req, env, url, polyHelpers(env));
       if ((path === "/stamps/news" || path === "/stamps/live" || path === "/stamps/stats" || path === "/stamps/who") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
       if (path === "/stamps/top" && m === "GET") return stampRoute(req, env, ctx, url, path, m, await authUser(req, env).catch(() => null), stampHelpers);   // public, plus your place if you're logged in
-      if (path.startsWith("/bb/")) return bbRoute(req, env, ctx, url, path, m, { json, fail, rateGet, rateHit, authUser, isAdmin: id => isAdmin(env, id) });   // BetterBAC (no login needed; its admin tools check for one)
+      if (path.startsWith("/bb/")) return bbRoute(req, env, ctx, url, path, m, { json, fail, rateGet, rateHit, authUser, isAdmin: id => isAdmin(env, id), avUrl });   // BetterBAC (no login needed; its admin tools check for one)
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
       if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }

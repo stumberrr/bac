@@ -36,7 +36,7 @@ b{color:#f2f3f7}.btn{display:inline-block;font:inherit;font-weight:800;border:0;
     document.getElementById("go").onclick = async () => {
       const r = await fetch(API + "/bb/link/confirm", { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
       let j = {}; try { j = await r.json(); } catch (e) {}
-      show(r.ok ? `<p class="ok">Linked. You can close this page and go back to Discord.</p>` : `<p class="err">${esc(j.error || "Couldn't link.")}</p>`);
+      show(r.ok ? `<p class="ok">Linked. You can close this page and go back to Discord.</p>${j.stamp ? '<p>You also got the <b>BetterBAC</b> stamp in your Stamp Book.</p>' : ""}` : `<p class="err">${esc(j.error || "Couldn't link.")}</p>`);
     };
   })();
 })();

@@ -157,13 +157,14 @@
                                  Nuzlocke runs (any kind, Soul Links too): nuz (runs with 8 badges), nuzChamp, nuzClean (8 badges, nobody lost), nuzHard,
                                  nuz100 (a run at 100%), soul (Soul Links with 8 badges), soulChamp, soul100 (a Soul Link won) }
        b: golden bagels        { total, full (days with all four), best (longest streak of those days), g: { ktca, poly, life, mon } }
-       x: everything else      { friends, news, claim: { id: 1 } }   (claim = the two stamps the page itself reports) */
+       x: everything else      { friends, news, bb (linked a BetterBAC install), claim: { id: 1 } }   (claim = the stamps the page itself reports) */
   const S = (id, g, n, d, sh, ink, ic, t, o) => Object.assign({ id, g, n, d, sh, ink, ic, t }, o || {});
   const GOLD = "#b8860b", HOLO = "#7b3fb8";
   const LIST = [
     // --- BAC: the whole site ---
     S("bac_hello", "bac", "Welcome In!", "Open your Stamp Book.", "round", "#3533cd", "bac", f => !!f.x.claim.bac_hello),
     S("bac_year1", "bac", "One Year in the Call", "Open a BAC game during New Year's week 2027, when the call turned one.", "star", HOLO, "star", f => !!f.x.claim.bac_year1, { r: 2, event: 1 }),   // (an event stamp: not needed for the all-stamps one)
+    S("bac_betterbac", "bac", "BetterBAC", "Link your BAC account in BetterBAC, the BAC plugin for Discord.", "round", "#5865f2", "headset", f => !!f.x.bb, { extra: 1 }),   // (extra: not needed for the all-stamps one, since it needs Discord on a computer)
     S("bac_tour", "bac", "World Tour", "Open all four BAC games while logged in.", "ticket", "#138a8a", "plane", f => !!(f.k.save && f.p.seen && f.l.seen && f.m.seen)),
     S("bac_friend", "bac", "Friend Request", "Become friends with someone.", "heart", "#c0307a", "friends", f => f.x.friends >= 1),
     S("bac_friend5", "bac", "Social Butterfly", "Have five friends.", "scallop", "#e0559a", "friends", f => f.x.friends >= 5),
@@ -262,7 +263,7 @@
     const got = new Set(have || []);
     for (const s of LIST) if (s.t && s.t.length < 2 && !got.has(s.id)) { try { if (s.t(f, 0)) got.add(s.id); } catch (e) {} }
     for (const s of LIST) if (s.t && s.t.length >= 2 && !got.has(s.id)) { const n = [...got].filter(id => BY_ID[id] && id !== s.id).length; if (s.t(f, n)) got.add(s.id); }
-    const all = LIST.find(s => s.all); if (all && !got.has(all.id) && LIST.every(s => s.all || s.event || got.has(s.id))) got.add(all.id);
+    const all = LIST.find(s => s.all); if (all && !got.has(all.id) && LIST.every(s => s.all || s.event || s.extra || got.has(s.id))) got.add(all.id);
     return [...got].filter(id => BY_ID[id]);
   }
 

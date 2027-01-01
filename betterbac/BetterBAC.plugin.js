@@ -1,8 +1,8 @@
 /**
  * @name BetterBAC
  * @author stumberrr
- * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.2.2
+ * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
+ * @version 0.3.0
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -18,14 +18,17 @@
       5. THE REPORTER                 what it sends to the BAC server (never to Discord), and when
       6. THE TIMERS                   the GC header, DM list and voice panel timers
       7. MILESTONES                   the popup, confetti and chime
+      7b. THE RING SCREEN             when the BAC call rings you: who's ringing, Join / Dismiss, your ringtones
+      7c. WHO HAS BETTERBAC           the dot next to names in the GC and the badge in Discord profiles
       8. THE BACK AND COMMITTED TAB   the item under Quests and its page
       9. UPDATES                      gets new versions from the repo, so nobody has to reinstall
      10. THE SETTINGS PANEL           the switches in BetterDiscord's plugin settings
      11. START AND STOP
    What it sends to the BAC server: whether the GC's call is going, who's in it, who's in the GC, names and
-   profile pictures, and the ids and senders of new GC messages. Never what anyone says.
+   profile pictures, the ids and senders of new GC messages (never what anyone says), who you rang in the BAC
+   call (so their BetterBAC can say it was you; can be turned off), and suggestions you send.
    The only things that ever touch Discord are your own clicks: "Open the GC" and "Join the call" do exactly
-   what Discord's own buttons do.
+   what Discord's own buttons do. (When you ring someone, BetterBAC only looks at it. It doesn't change it.)
    ===================================================================================================== */
 
 /* ===================================== 1. SETTINGS YOU CAN CHANGE ===================================== */
@@ -56,6 +59,11 @@ const FEATURES = [
   ["tab", "Back And Committed tab", "The tab under Quests with the timer, leaderboards and stats."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["confetti", "Confetti", "Confetti with milestone popups."],
+  ["ringScreen", "BAC ring screen", "When the BAC call rings you: who's ringing you, the call's clock, who's in it, Join and Dismiss (instead of Discord's small popup)."],
+  ["ringtone", "BAC ringtones", "When the BAC call rings you, plays the ringtone you pick below instead of Discord's ring: one for everyone, or one per person."],
+  ["ringTell", "Say it's me when I ring someone", "When you ring people in the BAC call, their BetterBAC can say it's you (and play the ringtone they picked for you). This goes through the BAC server, never Discord."],
+  ["nameBadges", "Dots next to names in the GC", "A small dot next to Active BetterBAC Users (people who used it in the past 7 days), with their call time when you hover it."],
+  ["profileBadge", "Active BetterBAC User badge", "A badge in the Discord profiles of Active BetterBAC Users. Click it to see their BetterBAC profile."],
   ["chime", "Milestone chime", "A short sound with milestone popups."],
   ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
@@ -223,16 +231,16 @@ const Reporter = {
       const m = e.message; if (!m || !isGC(m.channel_id || m.channelId) || !m.call || !m.call.ended_timestamp) return;
       this.ended = { msg: String(m.id), at: Date.parse(m.call.ended_timestamp) }; this.soonish();
     });
-    Discord.on("CALL_CREATE", e => { if (isGC(e.channelId)) { this.goneAt = null; this.soonish(); App.tick(); } });
-    Discord.on("CALL_UPDATE", e => { if (isGC(e.channelId)) { this.soonish(); App.tick(); } });
-    Discord.on("CALL_DELETE", e => { if (isGC(e.channelId)) { this.goneAt = Date.now(); this.soonish(); App.tick(); } });
-    Discord.on("VOICE_STATE_UPDATES", () => { const sig = Discord.inCall().sort().join(","); if (sig !== this.lastSet) { this.lastSet = sig; this.soonish(); App.tick(); } });
+    Discord.on("CALL_CREATE", e => { if (isGC(e.channelId)) { this.goneAt = null; this.soonish(); App.tick(); Ring.check(); } });
+    Discord.on("CALL_UPDATE", e => { if (isGC(e.channelId)) { this.soonish(); App.tick(); Ring.check(); } });
+    Discord.on("CALL_DELETE", e => { if (isGC(e.channelId)) { this.goneAt = Date.now(); this.soonish(); App.tick(); Ring.check(); } });
+    Discord.on("VOICE_STATE_UPDATES", () => { Ring.check(); const sig = Discord.inCall().sort().join(","); if (sig !== this.lastSet) { this.lastSet = sig; this.soonish(); App.tick(); } });
   },
 };
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.2.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.3.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -277,10 +285,11 @@ const App = {
     for (const el of document.querySelectorAll(".bbac-timer-text")) { const t = el.dataset.fmt === "hms" ? h : text; if (el.textContent !== t) el.textContent = t; }
     for (const el of document.querySelectorAll(".bbac-timer")) el.title = tip;
     Milestones.check(now);
+    Ring.check();
     Tab.tick(now);
   },
   place() {   // put the timers (and the tab) where they belong; Discord redraws often, so this runs whenever the page changes
-    Spots.header(); Spots.dm(); Spots.voice(); Spots.message(); Tab.place();
+    Spots.header(); Spots.dm(); Spots.voice(); Spots.message(); Tab.place(); NameBadges.place(); ProfileBadges.place();
   },
 };
 // Some people have Discord's own call timer (green, hours:minutes:seconds). Where it shows up, it stays, and BetterBAC
@@ -433,31 +442,274 @@ function chime() {   // a little rising chime, made here (no sound files)
   } catch (e) { /* no sound */ }
 }
 
+/* ================================== 7b. WHEN BAC CALLS YOU: THE RING SCREEN AND RINGTONES ================================== */
+// When the BAC call rings you (and you're not in it), BetterBAC can show its own screen (who's ringing you, the call's
+// clock, who's in it, Join and Dismiss) and play a ringtone you picked: one for everyone, or one per person.
+// How it knows who rang you: when someone with BetterBAC rings people in the BAC call, their BetterBAC tells the BAC server
+// (never Discord) who they rang, and yours asks. Discord itself doesn't say who rang you in a GC, so if the person who
+// rang you doesn't have BetterBAC, it just says the BAC call is ringing you.
+// The ringtones are made right here (no sound files), or you can use your own sound file.
+const RINGTONES = {   // name: [label, how long one loop is (s), notes: [start (s), frequency, length (s), wave]]
+  bac: ["BAC (the notes B, A, C)", 2.4, [[0, 493.88, .22, "triangle"], [.26, 440, .22, "triangle"], [.52, 523.25, .5, "triangle"], [1.2, 493.88, .22, "triangle"], [1.46, 440, .22, "triangle"], [1.72, 523.25, .5, "triangle"]]],
+  classic: ["Classic phone", 3, [...Array(10)].map((_, i) => [i * .05, i % 2 ? 480 : 440, .05, "sine"]).concat([...Array(10)].map((_, i) => [.6 + i * .05, i % 2 ? 480 : 440, .05, "sine"]))],
+  chime: ["Chime", 2.6, [[0, 783.99, .9, "sine"], [.3, 987.77, .9, "sine"], [.6, 1174.66, 1.2, "sine"]]],
+  arcade: ["Arcade", 1.6, [[0, 523.25, .1, "square"], [.12, 659.25, .1, "square"], [.24, 783.99, .1, "square"], [.36, 1046.5, .18, "square"], [.8, 783.99, .1, "square"], [.92, 1046.5, .24, "square"]]],
+  marimba: ["Marimba", 2, [[0, 587.33, .3, "triangle"], [.18, 739.99, .3, "triangle"], [.36, 880, .3, "triangle"], [.54, 739.99, .3, "triangle"], [.9, 587.33, .3, "triangle"], [1.08, 880, .45, "triangle"]]],
+  pulse: ["Soft pulse", 1.5, [[0, 660, .18, "sine"], [.3, 660, .18, "sine"]]],
+  rise: ["Rising", 2.2, [[0, 392, .16, "sine"], [.16, 493.88, .16, "sine"], [.32, 587.33, .16, "sine"], [.48, 783.99, .4, "sine"]]],
+};
+const RING_CHOICES = () => Object.entries(RINGTONES).map(([k, v]) => [k, v[0]]).concat([["custom", "Your own sound file"], ["discord", "Discord's own ring"]]);
+const RingFiles = {   // your own sound files, kept apart from the settings (so the settings file stays small): "general" or a user id
+  get(k) { try { return BdApi.Data.load(NAME + " ringtones", k) || null; } catch (e) { return null; } },
+  set(k, v) { try { BdApi.Data.save(NAME + " ringtones", k, v); } catch (e) { /* */ } },
+};
+const Ring = {
+  on: false, quiet: false, from: null, startAt: 0, ctx: null, gain: null, loopT: 0, audio: null, box: null, sound: null, muted: [], recent: [],
+  ringingMe() {   // is the BAC call ringing me right now (and I'm not in it)?
+    const c = Discord.call(), me = Discord.me();
+    return !!(c && me && c.ringing.includes(me)) && Discord.myVoice() !== CONFIG.GC;
+  },
+  pick(from) {   // which ringtone: theirs if you picked one for them, otherwise your general one
+    const per = (settings.ringFor || {})[from || ""];
+    if (from && per) return { sound: per, file: per === "custom" ? from : null };
+    const g = settings.ringSound || "bac"; return { sound: g, file: g === "custom" ? "general" : null };
+  },
+  check() {
+    const r = this.ringingMe();
+    if (!r) { if (this.on || this.quiet) this.stop(); return; }
+    if (!this.on && !this.quiet && (settings.ringScreen || settings.ringtone)) this.start();
+    if (this.box) { const el = this.box.querySelector(".bbac-ring-clock"); if (el) el.textContent = App.timerText(); }
+  },
+  start() {
+    this.on = true; this.from = null; this.startAt = Date.now();
+    if (settings.ringScreen) this.show();
+    this.playFor(null);
+    this.ask(0); setTimeout(() => this.ask(1), 1500); setTimeout(() => this.ask(2), 4000);   // who rang me? (their BetterBAC may tell the server a moment after the ring starts)
+    clearTimeout(this.maxT); this.maxT = setTimeout(() => this.dismiss(), 75e3);   // Discord stops ringing after about a minute anyway
+  },
+  async ask() {
+    if (!this.on || this.from || !Reporter.key) return;
+    try {
+      const r = await P.json(CONFIG.API + "/bb/ring?key=" + Reporter.key);
+      if (!this.on || this.from || !r.ok || !r.j.from || r.j.at < this.startAt - 15e3) return;
+      this.from = String(r.j.from);
+      if (this.box) this.fill();
+      this.playFor(this.from);
+    } catch (e) { /* the general ringtone keeps playing */ }
+  },
+  playFor(from) {   // start (or switch to) the right ringtone
+    if (!settings.ringtone) return;
+    const p = this.pick(from), key = p.sound + "|" + (p.file || "");
+    if (this.sound === key && (this.ctx || this.audio || p.sound === "discord")) return;
+    this.sound = key; this.silence();
+    if (p.sound === "discord") { this.unmute(); return; }
+    this.play(p.sound, p.file); this.muteDiscord();
+  },
+  dismiss() {   // stops BetterBAC's screen and sound, and keeps Discord's ring quiet until this ring is over (nothing is sent to Discord)
+    const keepHidden = !!this.box;
+    this.on = false; this.quiet = true; clearTimeout(this.maxT); this.silence(); this.hide(keepHidden); this.muteDiscord(true);
+  },
+  stop() {   // the ring is over
+    this.on = false; this.quiet = false; this.from = null; this.sound = null; clearTimeout(this.maxT); this.silence(); this.hide(false);
+    setTimeout(() => this.unmute(), 1500);   // after Discord has stopped its own ring
+  },
+  hide(keepDiscordsHidden) {
+    if (this.box) { this.box.remove(); this.box = null; }
+    if (!keepDiscordsHidden) document.documentElement.classList.remove("bbac-ringing");
+    document.removeEventListener("keydown", this.onKey, true);
+  },
+  onKey(e) { if (e.key === "Escape" && Ring.box) { e.stopPropagation(); Ring.dismiss(); } },
+  show() {   // the ring screen
+    const box = document.createElement("div"); box.className = "bbac-ring"; this.box = box;
+    box.innerHTML = `<div class="bbac-ring-card" role="dialog" aria-label="The BAC call is ringing you"><div class="bbac-ring-from"></div><div class="bbac-ring-clock bbac-timer-text"></div><div class="bbac-ring-who"></div><div class="bbac-ring-sub"></div>
+      <div class="bbac-ring-btns"><button class="bbac-ring-no">Dismiss</button><button class="bbac-ring-yes">Join</button></div></div>`;
+    box.querySelector(".bbac-ring-yes").onclick = () => { const r = Discord.join(); if (r !== "ok") P.toast("Couldn't join from here. Join from the GC.", "warn"); this.stop(); };
+    box.querySelector(".bbac-ring-no").onclick = () => this.dismiss();
+    box.addEventListener("mousedown", e => { if (e.target === box) this.dismiss(); });   // clicking outside the card dismisses it
+    this.fill();
+    document.body.appendChild(box);
+    document.documentElement.classList.add("bbac-ringing");   // hides Discord's own incoming call popup while this one shows
+    document.addEventListener("keydown", this.onKey, true);
+  },
+  fill() {
+    const box = this.box; if (!box) return;
+    const pic = uid => { const p = Discord.person(uid) || []; return p[2] ? `https://cdn.discordapp.com/avatars/${uid}/${p[2]}.png?size=128` : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(uid) >> 22n) % 6n)}.png`; };
+    const nm = uid => { const p = Discord.person(uid) || []; return p[1] || p[0] || "Someone"; };
+    box.querySelector(".bbac-ring-from").innerHTML = this.from ? `<img src="${esc(pic(this.from))}" alt=""><span><b>${esc(nm(this.from))}</b> is ringing you</span>` : `<span><b>The BAC call</b> is ringing you</span>`;
+    const ids = Discord.inCall();
+    box.querySelector(".bbac-ring-who").innerHTML = ids.slice(0, 12).map(uid => `<span><img src="${esc(pic(uid))}" alt="">${esc(nm(uid))}</span>`).join("") + (ids.length > 12 ? `<span>+${ids.length - 12} more</span>` : "");
+    box.querySelector(".bbac-ring-sub").textContent = ids.length === 1 ? "1 person in the call" : ids.length + " people in the call";
+    box.querySelector(".bbac-ring-clock").textContent = App.timerText();
+  },
+  // ---- the sound ----
+  play(name, file) {
+    const vol = Math.max(0, Math.min(1, (settings.ringVolume ?? 70) / 100));
+    if (name === "custom") {
+      const src = RingFiles.get(file || "general"); if (!src) return this.play("bac");
+      const a = new Audio(src); a.__bbac = true; a.loop = true; a.volume = vol; a.play().catch(() => {}); this.audio = a; return;
+    }
+    const tone = RINGTONES[name] || RINGTONES.bac;
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.gain = this.ctx.createGain(); this.gain.gain.value = vol * .5; this.gain.connect(this.ctx.destination);
+      const ctx = this.ctx, loop = () => {
+        if (this.ctx !== ctx) return;
+        const t0 = ctx.currentTime + .05;
+        for (const [at, f, len, wave] of tone[2]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = wave; o.frequency.value = f; g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(1, t0 + at + .015); g.gain.exponentialRampToValueAtTime(.001, t0 + at + len); o.connect(g).connect(this.gain); o.start(t0 + at); o.stop(t0 + at + len + .05); }
+        this.loopT = setTimeout(loop, tone[1] * 1000);
+      };
+      loop();
+    } catch (e) { P.log("ringtone", e); }
+  },
+  silence() {
+    clearTimeout(this.loopT); this.loopT = 0;
+    if (this.ctx) { try { this.ctx.close(); } catch (e) { /* */ } this.ctx = null; }
+    if (this.audio) { try { this.audio.pause(); } catch (e) { /* */ } this.audio = null; }
+  },
+  preview(name, file) { this.silence(); this.play(name, file); clearTimeout(this.prevT); this.prevT = setTimeout(() => { if (!this.on) this.silence(); }, 5000); },
+  // ---- Discord's own ring: a looping sound. While BetterBAC's ringtone plays (or after you dismiss), Discord's plays muted. ----
+  hook() {
+    if (this.origPlay) return;
+    const self = this, orig = this.origPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...a) {
+      try {
+        if (this.loop && !this.__bbac) {
+          self.recent.push([this, Date.now()]); if (self.recent.length > 20) self.recent.shift();
+          if ((settings.ringScreen || settings.ringtone) && self.ringingMe() && (self.quiet || (settings.ringtone && self.pick(self.from).sound !== "discord"))) self.mute(this);
+        }
+      } catch (e) { /* never get in Discord's way */ }
+      return orig.apply(this, a);
+    };
+  },
+  unhook() { if (this.origPlay) { HTMLMediaElement.prototype.play = this.origPlay; this.origPlay = null; } },
+  mute(a) { if (this.muted.some(x => x[0] === a)) return; this.muted.push([a, a.muted]); try { a.muted = true; } catch (e) { /* */ } },
+  muteDiscord(all) {   // Discord's looping sounds that started since the ring began
+    for (const [a, t] of this.recent) if (!a.paused && t >= this.startAt - 5000 && (all || true)) this.mute(a);
+  },
+  unmute() { for (const [a, was] of this.muted) { try { a.muted = was; } catch (e) { /* */ } } this.muted = []; },
+  // ---- when YOU ring people in the BAC call, BetterBAC tells the BAC server who (so their BetterBAC can say it's you) ----
+  watchMyRings() {
+    try {
+      const W = BdApi.Webpack, mod = W.getModule(m => m && typeof m.ring === "function" && typeof m.stopRinging === "function") || W.getModule(W.Filters.byKeys("ring", "stopRinging"), { searchExports: true });
+      if (!mod || !BdApi.Patcher) return;
+      BdApi.Patcher.before(NAME, mod, "ring", (_, args) => { try { this.rang(args[0], args[1]); } catch (e) { /* */ } });   // only looks at what you clicked; doesn't change it
+      this.watching = true;
+    } catch (e) { P.log("ring watch", e); }
+  },
+  rang(channelId, recipients) {
+    if (String(channelId) !== CONFIG.GC || !settings.ringTell || !Reporter.key) return;
+    let to = Array.isArray(recipients) ? recipients.map(String) : [];
+    if (!to.length) { const inc = Discord.inCall(); to = Discord.members().filter(u => u !== Discord.me() && !inc.includes(u)); }   // rang everyone who isn't in the call
+    P.json(CONFIG.API + "/bb/ring", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, to }) }).catch(() => {});
+  },
+};
+
+/* ================================== 7c. WHO HAS BETTERBAC: THE DOT IN THE GC, THE BADGE IN PROFILES ================================== */
+// People who used BetterBAC in the past 7 days are Active BetterBAC Users. In the GC, a small dot shows next to their name.
+// In their Discord profile, an "Active BetterBAC User" badge shows next to Discord's own badges; click it to see their
+// BetterBAC profile on top. Only people with BetterBAC see either one.
+const People = {   // who's active (and their numbers), from the same leaderboards the tab uses. Every 10 minutes.
+  map: {}, at: 0,
+  refresh() { if (Date.now() - this.at < 10 * MIN) return; this.at = Date.now(); P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) { this.map = r.j.people || {}; this.stamp++; } }).catch(() => {}); },
+  stamp: 0,
+  active(uid) { const p = this.map[uid]; return !!(p && p.p); },
+};
+const reactUid = el => {   // the Discord user behind a part of Discord's page (from React's data, or an avatar picture)
+  let uid = null;
+  try {
+    let f = BdApi.ReactUtils.getInternalInstance(el);
+    for (let i = 0; f && i < 40 && !uid; i++, f = f.return) {
+      const p = f.memoizedProps || {};
+      uid = (p.user && p.user.id && p.user.username !== undefined && p.user.id) || (typeof p.userId === "string" && SNOW_RE.test(p.userId) && p.userId) || (p.displayProfile && p.displayProfile.userId) || (p.message && p.message.author && p.message.author.id) || null;
+    }
+  } catch (e) { uid = null; }
+  if (!uid) { const img = el.querySelector('img[src*="/avatars/"]') || (el.closest("li, [class*='member']") || el).querySelector('img[src*="/avatars/"]'); const m = img && /\/avatars\/(\d+)\//.exec(img.src); uid = m ? m[1] : null; }
+  return uid ? String(uid) : null;
+};
+const SNOW_RE = /^\d{17,20}$/;
+const NameBadges = {   // the dot next to names in the GC
+  place() {
+    if (!settings.nameBadges || Discord.viewing() !== CONFIG.GC) { for (const d of document.querySelectorAll(".bbac-dot")) d.remove(); return; }
+    People.refresh();
+    for (const el of document.querySelectorAll('[id^="message-username-"], [class*="member_"] [class*="username_"], [class*="member_"] [class*="name_"]')) {
+      if (el.closest(".bbac-page,.bbs,.bbac-ring")) continue;
+      const holder = el.closest('li, [class*="member_"]') || el.parentElement;
+      if (holder && holder.querySelector(".bbac-dot")) { const d = holder.querySelector(".bbac-dot"); if (d.dataset.s !== String(People.stamp)) this.title(d); continue; }
+      const uid = el.dataset.bbacUid || (el.dataset.bbacUid = reactUid(el) || "");
+      if (!uid || !People.active(uid)) continue;
+      const d = document.createElement("i"); d.className = "bbac-dot"; d.dataset.uid = uid; this.title(d);
+      d.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); Tab.profile(uid); });
+      el.appendChild(d);
+    }
+  },
+  title(d) { const p = People.map[d.dataset.uid] || {}; d.title = "Active BetterBAC User · " + hms(p.t || 0) + " in the call"; d.dataset.s = String(People.stamp); },
+};
+const ProfileBadges = {   // the badge in Discord profiles
+  icon() {   // a headset on Discord's blurple, drawn here
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#5865F2"/><path fill="#fff" d="M12 5.2a6.3 6.3 0 0 0-6.3 6.3v3.6c0 1 .8 1.8 1.8 1.8h1.1v-5H7.4v-.4a4.6 4.6 0 0 1 9.2 0v.4h-1.2v5h1.1c1 0 1.8-.8 1.8-1.8v-3.6A6.3 6.3 0 0 0 12 5.2z"/><circle cx="17.6" cy="17.6" r="3.2" fill="#23A55A" stroke="#5865F2" stroke-width="1.4"/></svg>');
+  },
+  place() {
+    if (!settings.profileBadge) { for (const b of document.querySelectorAll(".bbac-pbadge")) b.remove(); return; }
+    People.refresh();
+    // profiles with Discord badges: ours goes in the same row, as a copy of theirs (same size and spacing)
+    const rows = new Set();
+    for (const img of document.querySelectorAll('img[src*="/badge-icons/"]')) { const r = img.closest('[role="group"], [class*="badgeList"], [class*="badges"]'); if (r && !r.closest(".bbac-page,.bbs")) rows.add(r); }
+    for (const row of rows) {
+      if (row.querySelector(".bbac-pbadge")) continue;
+      const uid = reactUid(row); if (!uid || !People.active(uid)) continue;
+      row.appendChild(this.make(uid, row));
+    }
+    // profiles with no Discord badges: ours goes right after their name
+    for (const pr of document.querySelectorAll('[class*="userPopout"], [class*="userProfile"], [class*="user-profile"]')) {
+      if (pr.querySelector(".bbac-pbadge") || pr.querySelector('img[src*="/badge-icons/"]') || pr.closest(".bbac-page,.bbs") || pr.parentElement && pr.parentElement.closest('[class*="userPopout"], [class*="userProfile"], [class*="user-profile"]')) continue;
+      const uid = reactUid(pr); if (!uid || !People.active(uid)) continue;
+      const u = Discord.person(uid) || [], names = [u[1], u[0]].filter(Boolean);
+      const el = [...pr.querySelectorAll("h1,h2,h3,span,div")].find(x => x.children.length === 0 && names.includes(x.textContent.trim()));
+      if (el) el.insertAdjacentElement("afterend", this.make(uid, null));
+    }
+  },
+  make(uid, row) {
+    let b; const sample = row && row.querySelector('img[src*="/badge-icons/"]');
+    if (sample) {
+      let top = sample; while (top.parentElement && top.parentElement !== row) top = top.parentElement;
+      b = top.cloneNode(true); b.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
+      for (const a of [b, ...b.querySelectorAll("a")]) if (a.tagName === "A") { a.removeAttribute("href"); a.removeAttribute("target"); }
+      const img = b.querySelector("img"); img.src = this.icon(); img.alt = "Active BetterBAC User"; img.setAttribute("aria-label", "Active BetterBAC User");
+    } else { b = document.createElement("span"); b.className = "bbac-pbadge-lone"; b.innerHTML = `<img src="${this.icon()}" alt="Active BetterBAC User" width="18" height="18">`; }
+    b.classList.add("bbac-pbadge"); b.dataset.uid = uid; b.setAttribute("role", "button"); b.tabIndex = 0;
+    try { BdApi.UI.createTooltip(b, "Active BetterBAC User", { side: "top" }); } catch (e) { b.title = "Active BetterBAC User"; }
+    const open = e => { e.preventDefault(); e.stopPropagation(); Tab.profile(uid); };
+    b.addEventListener("click", open, true); b.addEventListener("keydown", e => { if (e.key === "Enter") open(e); });
+    return b;
+  },
+};
+
 /* ======================================== 8. THE BACK AND COMMITTED TAB ======================================== */
 // The item under Quests opens a page with the stats page (StatsUI) inside it. StatsUI only needs a way to ask the BAC server for
 // data and a few answers about Discord (env), so the BAC website shows the same page on its tracker.
 
 // Badges. [id, family, label, how you get it, test]. Only the best one of each family shows next to a name.
-const BADGES = [
-  ["h10", "h", "10 hours", "10 hours in the call", p => p.t >= 10 * HOUR],
-  ["h100", "h", "100-hour club", "100 hours in the call", p => p.t >= 100 * HOUR],
-  ["h500", "h", "500 hours", "500 hours in the call", p => p.t >= 500 * HOUR],
-  ["h1000", "h", "1,000 hours", "1,000 hours in the call", p => p.t >= 1000 * HOUR],
-  ["h5000", "h", "5,000 hours", "5,000 hours in the call", p => p.t >= 5000 * HOUR],
-  ["s7", "s", "7-day streak", "In the call 7 days in a row", p => p.st >= 7],
-  ["s30", "s", "30-day streak", "In the call 30 days in a row", p => p.st >= 30],
-  ["s100", "s", "100-day streak", "In the call 100 days in a row", p => p.st >= 100],
-  ["s365", "s", "365-day streak", "In the call every day for a year", p => p.st >= 365],
-  ["l12", "l", "12-hour session", "12 hours in the call without leaving", p => p.bs >= 12 * HOUR],
-  ["l24", "l", "24-hour session", "24 hours in the call without leaving", p => p.bs >= 24 * HOUR],
-  ["l72", "l", "72-hour session", "72 hours in the call without leaving", p => p.bs >= 72 * HOUR],
-  ["m1k", "m", "1,000 messages", "1,000 messages in the GC", p => p.ms >= 1000],
-  ["m10k", "m", "10,000 messages", "10,000 messages in the GC", p => p.ms >= 10000],
-  ["m50k", "m", "50,000 messages", "50,000 messages in the GC", p => p.ms >= 50000],
-  ["owl", "o", "Night owl", "50 hours in the call between midnight and 6 AM", p => p.nt >= 50 * HOUR],
-  ["crowd", "c", "Record crowd", "In the call when it had its most people at once", p => p.crowd],
-  ["bb", "b", "BetterBAC", "Has BetterBAC", p => p.p],
+const BADGES = [   // [id, family, name, what it takes, has it?, goal (for "how far along")]
+  ["h10", "h", "10 hours", "10 hours in the call", p => p.t >= 10 * HOUR, 10 * HOUR],
+  ["h100", "h", "100 hours", "100 hours in the call", p => p.t >= 100 * HOUR, 100 * HOUR],
+  ["h500", "h", "500 hours", "500 hours in the call", p => p.t >= 500 * HOUR, 500 * HOUR],
+  ["h1000", "h", "1,000 hours", "1,000 hours in the call", p => p.t >= 1000 * HOUR, 1000 * HOUR],
+  ["h5000", "h", "5,000 hours", "5,000 hours in the call", p => p.t >= 5000 * HOUR, 5000 * HOUR],
+  ["l12", "l", "12-hour session", "12 hours in the call without leaving", p => p.bs >= 12 * HOUR, 12 * HOUR],
+  ["l24", "l", "24-hour session", "24 hours in the call without leaving", p => p.bs >= 24 * HOUR, 24 * HOUR],
+  ["l72", "l", "72-hour session", "72 hours in the call without leaving", p => p.bs >= 72 * HOUR, 72 * HOUR],
+  ["s7", "s", "7-day streak", "In the call 7 days in a row", p => p.st >= 7, 7],
+  ["s30", "s", "30-day streak", "In the call 30 days in a row", p => p.st >= 30, 30],
+  ["s100", "s", "100-day streak", "In the call 100 days in a row", p => p.st >= 100, 100],
+  ["s365", "s", "365-day streak", "In the call every day for a year", p => p.st >= 365, 365],
+  ["m1k", "m", "1,000 messages", "1,000 messages in the GC", p => p.ms >= 1000, 1000],
+  ["m10k", "m", "10,000 messages", "10,000 messages in the GC", p => p.ms >= 10000, 10000],
+  ["m50k", "m", "50,000 messages", "50,000 messages in the GC", p => p.ms >= 50000, 50000],
+  ["crowd", "c", "Record crowd", "In the call when it had its most people at once", p => p.crowd, 1],
+  ["bb", "b", "Active BetterBAC User", "Used BetterBAC in the past 7 days", p => p.p, 1],
 ];
+const ACH_FAMILIES = [   // the achievement groups: [family, name, their number, how to say it]
+  ["h", "Call time", p => p.t, v => nf(v / HOUR) + " hours"], ["l", "Longest session", p => p.bs, v => hms(v)],
+  ["s", "Streaks", p => p.st, v => nf(v) + (v === 1 ? " day" : " days")], ["m", "Messages", p => p.ms, v => nf(v)], ["c", "Record crowd", p => (p.crowd ? 1 : 0), v => (v ? "in it" : "not yet")]];
 const HOUR_STEPS = [10, 50, 100, 250, 500, 1000, 2000, 5000, 10000], MSG_STEPS = [1000, 5000, 10000, 25000, 50000, 100000];
 function badgesOf(p, all) {   // every badge someone has (all) or just the best of each family
   const got = BADGES.filter(b => { try { return b[4](p); } catch (e) { return false; } });
@@ -471,8 +723,8 @@ const dayName = (day, long) => { const [y, m, d] = day.split("-").map(Number); r
 
 const StatsUI = {
   mount(root, env) {
-    const ui = { root, env, stats: null, board: "time", year: null, t0: 0 };
-    root.classList.add("bbs");
+    const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {} };
+    root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo");
     root.innerHTML = `
       <section class="bbs-card bbs-hero">
         <div class="bbs-day"></div>
@@ -484,11 +736,13 @@ const StatsUI = {
       <section class="bbs-card bbs-add" hidden></section>
       <section class="bbs-card"><h2>In the call now</h2><div class="bbs-now"><div class="bbs-muted">Loading…</div></div></section>
       <section class="bbs-card"><h2>Today</h2><div class="bbs-today"><div class="bbs-muted">Loading…</div></div></section>
-      <section class="bbs-card"><h2>Leaderboards</h2><div class="bbs-tabs" data-k="board"></div><ol class="bbs-lb"><li class="bbs-muted">Loading…</li></ol></section>
-      <section class="bbs-card"><h2>The year</h2><div class="bbs-heat"></div><div class="bbs-dayinfo"></div></section>
+      <section class="bbs-card"><h2>Leaderboards</h2><div class="bbs-tabs bbs-metric"></div><div class="bbs-tabs bbs-period"></div><div class="bbs-lbsum"></div><ol class="bbs-lb"><li class="bbs-muted">Loading…</li></ol></section>
+      <section class="bbs-card"><h2>Achievements</h2><div class="bbs-ach"><div class="bbs-muted">Loading…</div></div></section>
+      <section class="bbs-card"><h2>History</h2><div class="bbs-hist"></div><div class="bbs-hsum"></div></section>
       <section class="bbs-card"><h2>Hall of fame</h2><div class="bbs-fame"></div></section>
       <section class="bbs-card"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       <section class="bbs-card"><h2>Activity</h2><ol class="bbs-feed"></ol></section>
+      <section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section>
       <section class="bbs-card bbs-admin" hidden></section>
       <section class="bbs-card"><h2>Links</h2><div class="bbs-links"></div><div class="bbs-foot"></div></section>
       <div class="bbs-tip" hidden></div>
@@ -521,7 +775,7 @@ const StatsUI = {
       const s = people()[uid] || {}, rec = ui.stats && ui.stats.rec;
       return { uid, t: s.t || 0, nt: s.nt || 0, ms: s.ms || 0, bs: s.bs || 0, st: s.st || 0, cs: s.cs || 0, d: s.d || 0, f: s.f || null, p: !!s.p, crowd: !!(rec && rec.peak && rec.peak.list.includes(uid)) };
     };
-    const badgeHtml = (list, big) => list.map(b => `<span class="bbs-badge${big ? " big" : ""}" data-tip="${esc(b[3])}">${esc(b[2])}</span>`).join("");
+    const badgeHtml = (list, big) => list.map(b => `<span class="bbs-badge${big ? " big" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}">${esc(b[2])}</span>`).join("");
     const avatar = (uid, cls = "") => `<img class="bbs-av ${cls}" src="${esc(who(uid).pic)}" alt="" loading="lazy">`;
     const nameLink = uid => `<button class="bbs-who" data-p="${esc(uid)}">${esc(who(uid).name)}</button>`;
 
@@ -530,6 +784,8 @@ const StatsUI = {
       const box = $(".bbs-btns"); box.innerHTML = "";
       for (const b of (env.buttons ? env.buttons() : [])) { const x = document.createElement("button"); x.className = "bbs-btn" + (b.go ? " go" : ""); x.textContent = b.label; x.onclick = e => b.onClick(e, x); box.appendChild(x); }
       const card = document.createElement("button"); card.className = "bbs-btn"; card.textContent = "Copy card"; card.onclick = () => copyCard(null); box.appendChild(card);
+      const me = env.me ? env.me() : null;
+      if (me) { const mp = document.createElement("button"); mp.className = "bbs-btn"; mp.textContent = "My profile"; mp.onclick = () => openProfile(me); box.appendChild(mp); }
     }
     function tickHero(now) {
       const c = call(), to = c.live ? now : c.end, q = parts(c.start, to), ms = Math.max(0, to - c.start);
@@ -545,7 +801,7 @@ const StatsUI = {
         nt.hidden = false; const pc = Math.min(100, Math.max(0, (now - c.start) / (m.at - c.start) * 100));   // from 0 (the start of the call)
         $(".bbs-next-t").textContent = `Next: ${m.name} in ${dhms(m.at - now)}`;
         $(".bbs-bar i").style.width = Math.floor(pc * 100) / 100 + "%";
-        $(".bbs-next-a").textContent = "0";
+        $(".bbs-next-a").textContent = "";
         $(".bbs-next-b").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "% · " + when(m.at, m.exact);
       } else nt.hidden = true;
       const s = ui.stats;
@@ -572,16 +828,26 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const BOARDS = [["time", "Call time"], ["week", "This week"], ["long", "Longest session"], ["msgs", "Messages"], ["weekMsgs", "Messages this week"], ["streak", "Streaks"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const boardList = s => {   // the list for the metric and period picked
+      const lb = s.lb || {}, t = s.today || {};
+      if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
+      if (ui.metric === "msgs") return { day: t.msgs, week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[ui.period] || [];
+      return lb[ui.metric] || [];
+    };
     function drawBoard() {
-      $(".bbs-tabs").innerHTML = BOARDS.map(([k, l]) => `<button data-board="${k}" class="${k === ui.board ? "on" : ""}">${l}</button>`).join("");
-      const ol = $(".bbs-lb"), s = ui.stats;
-      if (!s) { ol.innerHTML = '<li class="bbs-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; return; }
-      const list = (s.lb && s.lb[ui.board]) || [];
+      $(".bbs-metric").innerHTML = METRICS.map(([k, l]) => `<button data-metric="${k}" class="${k === ui.metric ? "on" : ""}">${l}</button>`).join("");
+      const byPeriod = ui.metric === "time" || ui.metric === "msgs";
+      $(".bbs-period").hidden = !byPeriod;
+      $(".bbs-period").innerHTML = PERIODS.map(([k, l]) => `<button data-period="${k}" class="${k === ui.period ? "on" : ""}">${l}</button>`).join("");
+      const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
+      if (!s) { ol.innerHTML = '<li class="bbs-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; sum.innerHTML = ""; return; }
+      const list = boardList(s), tot = (s.tot || {})[ui.period];   // everyone together, for the period
+      sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b>${nf(tot[1])}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span></div>` : "";
       if (!list.length) { ol.innerHTML = '<li class="bbs-muted">Nothing here yet.</li>'; return; }
-      const timeBoard = ["time", "week", "long"].includes(ui.board), me = env.me ? env.me() : null;
-      const fmt = { msgs: v => nf(v) + " msgs", weekMsgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.board] || (v => hms(v));
-      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" title="Has BetterBAC"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[1]}" data-kind="${ui.board}"` : ""}>${fmt(x[1])}</span></li>`).join("");
+      const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
+      const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
+      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[1]}" data-kind="${ui.metric}"` : ""}>${fmt(x[1])}</span></li>`).join("");
       tickTimes(Date.now());
     }
     function tickTimes(now) {   // call time keeps counting for whoever's in the call: the server's number + the time since it was counted
@@ -591,15 +857,16 @@ const StatsUI = {
         const uid = el.dataset.uid; if (uid && !live.has(uid)) continue;
         let v = +el.dataset.base + Math.max(0, now - ref);
         if (el.dataset.kind === "long") { const st = starts.get(uid); v = st ? Math.max(+el.dataset.base, now - st) : +el.dataset.base; }
-        if (el.dataset.live === "pms") continue;
+        if (el.dataset.live === "pms" || el.dataset.tot) continue;
         const t = hms(v); if (el.textContent !== t) el.textContent = t;
       }
+      for (const el of $$("[data-tot]")) el.textContent = hms(+el.dataset.base + live.size * Math.max(0, now - ref));
       const pms = $('[data-live="pms"]'); if (pms) { const h = s.heat.find(x => x[0] === sday()); pms.textContent = hms((h ? h[1] : 0) + live.size * Math.max(0, now - ref)); }
       for (const el of $$(".bbs-sess[data-start]")) { const st = +el.dataset.start; if (st) el.textContent = "in for " + hms(now - st); }
     }
 
     /* ---- the year: a square for every day, darker = more time in the call ---- */
-    function heatGrid(values, year, fmt, onDay, color) {
+    function heatGrid(values, year, fmt, onDay, color, from) {
       const [r, g, b] = hexRgb(color), today = et(Date.now()).day;
       const first = new Date(Date.UTC(year, 0, 1)), start = new Date(first); start.setUTCDate(1 - first.getUTCDay());
       const last = new Date(Date.UTC(year, 11, 31)), max = Math.max(1, ...values.values());
@@ -611,34 +878,15 @@ const StatsUI = {
           if (inYear && d.getUTCDate() <= 7 && i === 0 && d.getUTCMonth() !== month) { month = d.getUTCMonth(); months += `<span style="grid-column:${w + 1}">${d.toLocaleDateString(undefined, { month: "short", timeZone: "UTC" })}</span>`; }
           if (!inYear) { html += '<i class="x"></i>'; continue; }
           const v = values.get(key) || 0, lv = v ? Math.min(4, 1 + Math.floor(v / max * 3.999)) : 0;
-          html += `<i data-day="${key}" class="${key === today ? "t" : ""}${key > today ? " f" : ""}" style="${lv ? `background:rgba(${r},${g},${b},${[0, .3, .5, .75, 1][lv]})` : ""}" data-tip="${esc(dayName(key))}${v ? " · " + esc(fmt(v)) : key > today ? "" : " · nothing"}"></i>`;
+          html += `<i data-day="${key}" class="${key === today ? "t" : ""}${key > today || (from && key < from) ? " f" : ""}" style="${lv ? `background:rgba(${r},${g},${b},${[0, .3, .5, .75, 1][lv]})` : ""}" data-tip="${esc(dayName(key))}${v ? " · " + esc(fmt(v)) : key > today ? "" : " · nothing"}"></i>`;
         }
         html += "</div>";
       }
       const el = document.createElement("div"); el.innerHTML = html + `</div><div class="bbs-hm-months">${months}</div></div>`;
-      el.querySelector(".bbs-hm-months").style.gridTemplateColumns = `repeat(${el.querySelectorAll(".bbs-hm-col").length}, 14px)`;
+      el.firstElementChild.style.setProperty("--cols", el.querySelectorAll(".bbs-hm-col").length);   // the squares share the width, so it always fits
       el.addEventListener("click", e => { const c = e.target.closest("[data-day]"); if (c) onDay(c.dataset.day); });
       return el;
     }
-    function drawHeat() {
-      const s = ui.stats, box = $(".bbs-heat"); if (!s) return;
-      const values = new Map(s.heat.map(h => [h[0], h[1]])), years = [...new Set([...values.keys()].map(d => +d.slice(0, 4)).concat([+sday().slice(0, 4)]))].sort();
-      if (!ui.year || !years.includes(ui.year)) ui.year = +sday().slice(0, 4);
-      box.innerHTML = (years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-year="${y}" class="${y === ui.year ? "on" : ""}">${y}</button>`).join("")}</div>` : "") + '<div class="bbs-muted bbs-hint">Everyone\'s time in the call together, each day. Click a day for who was in.</div>';
-      box.appendChild(heatGrid(values, ui.year, v => hms(v) + " in the call", openDay, "#5865F2"));
-    }
-    async function openDay(day) {
-      const box = $(".bbs-dayinfo"); box.innerHTML = '<div class="bbs-muted">Loading…</div>';
-      const r = await api("/bb/day?day=" + day).catch(() => ({ ok: false }));
-      if (!r.ok) { box.innerHTML = '<div class="bbs-muted">Couldn\'t load that day.</div>'; return; }
-      const d = r.j; let bh = -1, bv = 0; for (const [h, v] of d.hours) if (v > bv) { bv = v; bh = h; }
-      ui.dayPeak = d.peak ? Object.assign({ day }, d.peak) : null;
-      box.innerHTML = `<div class="bbs-dayh"><b>${esc(dayName(day, true))}</b><button class="bbs-btn sm" data-close-day>Close</button></div>
-        <div class="bbs-chips"><span><b>${hms(d.pms)}</b> in the call, everyone together</span>${d.peak && d.peak.list.length ? `<span class="bbs-peak" data-peak="day" data-tip="Click to see who was in"><b>${d.peak.n}</b> most at once</span>` : `<span><b>${d.peak ? d.peak.n : 0}</b> most at once</span>`}<span><b>${nf(d.msgs)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}${d.covered < 23 * HOUR && day < sday() ? `<span class="bbs-muted">BetterBAC watched ${hms(d.covered)} of it</span>` : ""}</div>
-        ${d.peak && d.peak.list.length ? `<div class="bbs-muted">Most at once: ${d.peak.list.map(nameLink).join(", ")}</div>` : ""}
-        ${d.people.length ? `<ol class="bbs-mini">${d.people.map(([uid, ms, m]) => `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val">${hms(ms)}</span><span class="bbs-val2">${nf(m)} msgs</span></li>`).join("")}</ol>` : '<div class="bbs-muted">Nobody was counted that day.</div>'}`;
-    }
-
     /* ---- hall of fame, milestones, activity ---- */
     function drawFame() {
       const s = ui.stats, box = $(".bbs-fame"); if (!s) return;
@@ -685,20 +933,120 @@ const StatsUI = {
       box.innerHTML = "<h2>Want to join the GC</h2>" + list.map(a => `<div class="bbs-person wide">${avatar(a.uid)}<div><b>${esc(a.name || who(a.uid).name)}</b><span class="bbs-muted">asked ${esc(ago(a.at))} · add them the normal way (you need to be Discord friends)</span></div><button class="bbs-btn go sm" data-add="${esc(a.uid)}" data-st="done">Added</button><button class="bbs-btn sm" data-add="${esc(a.uid)}" data-st="no">Dismiss</button></div>`).join("");
     }
 
+    /* ---- achievements: the badges, what each takes, how far along you are (no "how many have it" numbers yet: not everyone has BetterBAC) ---- */
+    const meP = () => { const me = env.me ? env.me() : null; return me && people()[me] ? person(me) : null; };
+    function drawAch() {
+      const box = $(".bbs-ach"); if (!ui.stats) return;
+      const me = meP();
+      box.innerHTML = (me ? "" : '<div class="bbs-muted bbs-hint">Click one to see what it takes and who has it.</div>') + ACH_FAMILIES.map(([f, name, val, say]) => `<div class="bbs-achf"><h3>${esc(name)}</h3><div class="bbs-achl">${BADGES.filter(b => b[1] === f).map(b => {
+        const got = me && b[4](me), v = me ? val(me) : 0, w = me ? Math.min(100, Math.floor(v / b[5] * 100)) : 0;
+        return `<button class="bbs-acht${got ? " got" : ""}" data-ach="${esc(b[0])}" data-tip="${esc(b[3])}"><b>${esc(b[2])}</b>${me ? `<i class="bbs-achbar"><i style="width:${w}%"></i></i><small>${got ? "Earned" : f === "c" ? "Not yet" : esc(say(Math.min(v, b[5]))) + " of " + esc(say(b[5]))}</small>` : ""}</button>`; }).join("")}</div></div>`).join("");
+    }
+    function openAch(id) {
+      const b = BADGES.find(x => x[0] === id); if (!b) return;
+      const fam = ACH_FAMILIES.find(f => f[0] === b[1]), me = meP();
+      const has = Object.keys(people()).map(person).filter(p => { try { return b[4](p); } catch (e) { return false; } });
+      if (fam) has.sort((x, y) => fam[2](y) - fam[2](x));
+      const mine = me ? (b[4](me) ? "You have it." : fam ? `You: ${fam[3](fam[2](me))} of ${fam[3](b[5])}.` : "You don't have it yet.") : "";
+      modal(`<h2>${esc(b[2])}</h2><div class="bbs-muted">${esc(fam ? fam[1] : "BetterBAC")} · ${esc(b[3])}</div>
+        ${me && fam && !b[4](me) ? `<div class="bbs-achbar big"><i style="width:${Math.min(100, Math.floor(fam[2](me) / b[5] * 100))}%"></i></div>` : ""}${mine ? `<p>${esc(mine)}</p>` : ""}
+        <h3>Who has it${has.length ? ` (${has.length})` : ""}</h3>${has.length ? `<ol class="bbs-mini">${has.map(p => `<li data-p="${esc(p.uid)}">${avatar(p.uid)}<span class="bbs-name">${esc(who(p.uid).name)}</span><span class="bbs-val2">${fam && fam[0] !== "c" ? esc(fam[3](fam[2](p))) : ""}</span></li>`).join("")}</ol>` : '<div class="bbs-muted">Nobody yet.</div>'}`);
+    }
+
+    /* ---- history: every tracked day, week, month and year, from January 1, 2027 ---- */
+    const HIST_START = "2027-01-01";
+    const monthName = ym => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" }); };
+    const shortDay = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 12)).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }); };
+    const dow = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)).getUTCDay(); };
+    const clampDay = d => { const t = sday(); return d < HIST_START ? HIST_START : d > t ? t : d; };
+    function period() {   // [from, to, label] of what's picked
+      const t = sday(), d = ui.hsel;
+      if (ui.hmode === "week") { const a = addDay(d, -dow(d)), b = addDay(a, 6), f = clampDay(a), e = clampDay(b); return [f, e, `Week of ${shortDay(f)}${f === e ? "" : " – " + shortDay(e)}, ${e.slice(0, 4)}`]; }
+      if (ui.hmode === "month") { const [y, m] = ui.hmonth.split("-").map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return [clampDay(ui.hmonth + "-01"), clampDay(`${ui.hmonth}-${p2(last)}`), monthName(ui.hmonth)]; }
+      if (ui.hmode === "year") { const y = d.slice(0, 4); return [clampDay(y + "-01-01"), clampDay(y + "-12-31"), y]; }
+      return [d, d, dayName(d, true) + (d === t ? " (today)" : "")];
+    }
+    function drawHist() {
+      const s = ui.stats, box = $(".bbs-hist"); if (!s) return;
+      const t = sday(); if (!ui.hsel) ui.hsel = clampDay(t); if (!ui.hmonth) ui.hmonth = ui.hsel.slice(0, 7);
+      const vals = new Map(s.heat.map(h => [h[0], h[1]]));
+      const nav = (label, prev, next) => `<div class="bbs-hnav"><button class="bbs-btn sm" data-hnav="-1"${prev ? "" : " disabled"} aria-label="Back">‹</button><b>${esc(label)}</b><button class="bbs-btn sm" data-hnav="1"${next ? "" : " disabled"} aria-label="Next">›</button></div>`;
+      let html = `<div class="bbs-histbar"><div class="bbs-tabs">${[["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"]].map(([k, l]) => `<button data-hmode="${k}" class="${k === ui.hmode ? "on" : ""}">${l}</button>`).join("")}</div>`;
+      if (ui.hmode === "year") {
+        const y = +ui.hsel.slice(0, 4);
+        box.innerHTML = html + nav(String(y), y > +HIST_START.slice(0, 4), y < +t.slice(0, 4)) + "</div>";
+        box.appendChild(heatGrid(vals, y, v => hms(v) + " in the call", day => { if (day < HIST_START || day > t) return; ui.hmode = "day"; ui.hsel = day; ui.hmonth = day.slice(0, 7); drawHist(); }, "#5865F2", HIST_START));
+      } else {
+        const [y, m] = ui.hmonth.split("-").map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+        const keys = Array.from({ length: n }, (_, i) => `${ui.hmonth}-${p2(i + 1)}`), max = Math.max(1, ...keys.map(k => vals.get(k) || 0)), [pf, pt] = period();
+        let g = '<div class="bbs-cal"><div class="bbs-calh">' + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => `<span>${d}</span>`).join("") + '</div><div class="bbs-calg">' + '<i class="x"></i>'.repeat(lead);
+        for (const k of keys) {
+          const v = vals.get(k) || 0, off = k < HIST_START || k > t, lv = v && !off ? [0, .22, .4, .62, .85][Math.min(4, 1 + Math.floor(v / max * 3.999))] : 0, on = ui.hmode !== "month" && k >= pf && k <= pt;
+          g += `<button data-hday="${k}" class="${off ? "off" : ""}${k === t ? " t" : ""}${on ? " on" : ""}"${off ? " disabled" : ""} style="${lv ? `background:rgba(88,101,242,${lv})` : ""}" data-tip="${esc(dayName(k))}${off ? (k > t ? "" : " · before BetterBAC's history") : v ? " · " + esc(hms(v)) + " in the call" : " · nothing"}">${+k.slice(8)}</button>`;
+        }
+        box.innerHTML = html + nav(monthName(ui.hmonth), ui.hmonth > HIST_START.slice(0, 7), ui.hmonth < t.slice(0, 7)) + "</div>" + g + "</div></div>";
+      }
+      showPeriod();
+    }
+    async function showPeriod() {
+      const box = $(".bbs-hsum"), [from, to, label] = period(), key = from + "|" + to, c = ui.rcache[key];
+      if (from > to) { box.innerHTML = ""; return; }
+      let d = c && Date.now() - c.at < CONFIG.STATS_EVERY ? c.d : null;
+      if (!d) {
+        box.innerHTML = `<div class="bbs-dayh"><b>${esc(label)}</b></div><div class="bbs-muted">Loading…</div>`;
+        const r = await api(from === to ? "/bb/day?day=" + from : `/bb/range?from=${from}&to=${to}`).catch(() => ({ ok: false }));
+        if (period()[0] !== from || period()[1] !== to) return;   // (they picked something else meanwhile)
+        if (!r.ok) { box.innerHTML = `<div class="bbs-dayh"><b>${esc(label)}</b></div><div class="bbs-muted">Couldn't load that.</div>`; return; }
+        d = r.j; ui.rcache[key] = { at: Date.now(), d };
+      }
+      let bh = -1, bv = 0; for (const [h, v] of d.hours || []) if (v > bv) { bv = v; bh = h; }
+      ui.rangePeak = d.peak && d.peak.list && d.peak.list.length ? Object.assign({ one: from === to, label }, d.peak) : null;
+      const multi = from !== to, ppl = d.people || [];
+      box.innerHTML = `<div class="bbs-dayh"><b>${esc(label)}</b></div>
+        <div class="bbs-chips"><span><b>${hms(d.pms || 0)}</b> in the call, everyone together</span>${ui.rangePeak ? `<span class="bbs-peak" data-peak="range" data-tip="Click to see who was in"><b>${d.peak.n}</b> most at once</span>` : `<span><b>${d.peak ? d.peak.n : 0}</b> most at once</span>`}<span><b>${nf(d.msgs || 0)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}<span><b>${nf(ppl.filter(r => r[1] > 0).length)}</b> ${ppl.filter(r => r[1] > 0).length === 1 ? "person" : "people"} in the call</span></div>
+        ${ppl.length ? `<ol class="bbs-mini">${ppl.map(r => `<li data-p="${esc(r[0])}">${avatar(r[0])}<span class="bbs-name">${esc(who(r[0]).name)}</span><span class="bbs-val">${hms(r[1])}</span><span class="bbs-val2">${nf(r[2])} msgs${multi && r[3] != null ? ` · ${r[3]} ${r[3] === 1 ? "day" : "days"}` : ""}</span></li>`).join("")}</ol>` : '<div class="bbs-muted">Nobody was counted then.</div>'}`;
+    }
+
+    /* ---- suggestions (from Discord: they go to the BAC admins, and their replies show up here) ---- */
+    async function drawSug() {
+      const sec = $(".bbs-sugs"); if (!env.key || !env.key()) { sec.hidden = true; return; }
+      sec.hidden = false;
+      const box = $(".bbs-sugbox");
+      if (!box.dataset.ready) {
+        box.dataset.ready = "1"; ui.sugKind = "idea";
+        box.innerHTML = `<p class="bbs-muted">Ideas, bugs, anything about BetterBAC. It goes to the BAC admins, and their reply shows up here.</p>
+          <div class="bbs-tabs">${[["idea", "Idea"], ["bug", "Bug"], ["other", "Other"]].map(([k, l]) => `<button data-sugkind="${k}" class="${k === "idea" ? "on" : ""}">${l}</button>`).join("")}</div>
+          <textarea class="bbs-in bbs-sugt" maxlength="1000" placeholder="What should BetterBAC do, or what went wrong?"></textarea>
+          <div class="bbs-row"><span class="bbs-muted bbs-sugn">0 / 1000</span><button class="bbs-btn go sm" data-sugsend>Send</button></div>`;
+      }
+      const r = await api("/bb/suggest/mine?key=" + env.key()).catch(() => ({ ok: false }));
+      const list = (r.ok && r.j.list) || [];
+      $(".bbs-mysug").innerHTML = list.length ? "<h3>Yours</h3>" + list.map(x => `<li class="bbs-sugi"><div><div class="bbs-muted">${esc({ idea: "Idea", bug: "Bug", other: "Other" }[x.kind] || x.kind)} · ${esc(ago(x.at))}</div><div>${esc(x.text)}</div>${x.replies.map(rp => `<div class="bbs-reply"><b>${esc({ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Not planned", custom: "Reply" }[rp.kind] || "Reply")}</b> ${esc(rp.msg)}</div>`).join("")}</div></li>`).join("") : "";
+    }
+    async function sendSug() {
+      const t = $(".bbs-sugt"), text = t.value.trim(), btn = $("[data-sugsend]");
+      if (text.length < 5) return (env.toast || (() => {}))("Write at least a few words.", "warn");
+      btn.disabled = true;
+      const r = await api("/bb/suggest", { key: env.key(), kind: ui.sugKind || "idea", text }).catch(() => ({ ok: false }));
+      btn.disabled = false;
+      if (r.ok) { t.value = ""; $(".bbs-sugn").textContent = "0 / 1000"; (env.toast || (() => {}))("Sent. Thanks!", "success"); drawSug(); if (env.admin && env.admin()) drawAdmin(); }
+      else (env.toast || (() => {}))((r.j && r.j.error) || "Couldn't send that. Try again in a minute.", "warn");
+    }
+
     /* ---- profiles, compare ---- */
     function openPeak(kind) {   // everyone who was in the call at a most-people-at-once moment
       const s = ui.stats || {}; let pk = null, what = "";
       if (kind === "rec") { pk = s.rec && s.rec.peak; what = "The most people ever in the call at once"; }
-      else if (kind === "today") { const d = (s.dayPeaks || []).find(x => x[0] === sday()); pk = d && { n: d[1], at: d[2], list: d[3] }; what = "The most people in the call at once today"; }
-      else if (kind === "day" && ui.dayPeak) { pk = ui.dayPeak; what = "The most people in the call at once on " + dayName(ui.dayPeak.day, true); }
+      else if (kind === "today") { const d = (s.dayPeaks || []).find(x => x[0] === sday()); pk = d && { n: d[1], at: d[2], list: d[3], one: true }; what = "The most people in the call at once today"; }
+      else if (kind === "range" && ui.rangePeak) { pk = ui.rangePeak; what = "The most people in the call at once, " + pk.label; }
       if (!pk || !pk.list) return;
       const gone = pk.n - pk.list.length;
-      modal(`<h2>${nf(pk.n)} ${pk.n === 1 ? "person" : "people"} in the call</h2><div class="bbs-muted">${esc(what)}, at ${esc(kind === "rec" ? when(pk.at, true) : new Date(pk.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</div>
+      modal(`<h2>${nf(pk.n)} ${pk.n === 1 ? "person" : "people"} in the call</h2><div class="bbs-muted">${esc(what)}, at ${esc(pk.one ? new Date(pk.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : when(pk.at, true))}</div>
         <ol class="bbs-mini bbs-peaklist">${pk.list.map(uid => `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val2">${esc(who(uid).user ? "@" + who(uid).user : "")}</span></li>`).join("")}</ol>
         ${gone > 0 ? `<div class="bbs-muted">And ${gone} more who ${gone === 1 ? "isn't" : "aren't"} on the leaderboards.</div>` : ""}`);
     }
     const modal = html => { $(".bbs-modal-body").innerHTML = html; $(".bbs-modal").hidden = false; $(".bbs-modal-box").scrollTop = 0; };
-    const closeModal = () => { $(".bbs-modal").hidden = true; };
+    const closeModal = () => { $(".bbs-modal").hidden = true; if (env.solo && env.onClose) env.onClose(); };
     async function openProfile(uid) {
       modal('<div class="bbs-muted">Loading…</div>');
       const r = await api("/bb/person?uid=" + uid).catch(() => ({ ok: false }));
@@ -715,7 +1063,7 @@ const StatsUI = {
       const nm = MSG_STEPS.find(m => m > d.msgs); if (nm && paceM > 0) lines.push(`${nf(nm)} messages on ${when(Date.now() + (nm - d.msgs) / paceM * DAY)}`);
       const w = who(d.uid), all = badgesOf(pp, true);
       const years = [...new Set(d.days.map(x => +x[0].slice(0, 4)).concat([+today.slice(0, 4)]))].sort();
-      modal(`<div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · has BetterBAC" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div><div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
+      modal(`<div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
         <div class="bbs-grid">
           <div><span>Call time</span><b data-uid="${esc(d.uid)}" data-base="${d.tms}">${hms(d.tms)}</b><small>${rank("time")}</small></div>
           <div><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
@@ -785,10 +1133,13 @@ const StatsUI = {
       if (!on) { box.hidden = true; return; }
       box.hidden = false;
       const post = (p, b = {}) => api(p, Object.assign({ key: env.key() }, b));
-      const [inst, base, ppl] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people")]).catch(() => [{}, {}, {}]);
+      const [inst, base, ppl, sug] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people"), post("/bb/admin/suggestions")]).catch(() => [{}, {}, {}, {}]);
       const lock = !!(base.j && base.j.lock), everyone = (ppl.j && ppl.j.people) || [], nm = uid => { const p = everyone.find(x => x.uid === uid); return esc(p ? (p.gname || p.name || uid) : uid); };
       const c = call(), ms = msList();
+      const sl = (sug.j && sug.j.list) || [], sNew = sl.filter(x => !x.sent.length).length;
       box.innerHTML = `<h2>Admin</h2>
+        <details${sNew ? " open" : ""}><summary>Suggestions${sNew ? ` (${sNew} new)` : ""}</summary>${sl.length ? `<ol class="bbs-mini">${sl.map(x => `<li class="bbs-sugi" data-sid="${x.id}"><div style="flex:1"><div class="bbs-muted">${x.sent.length ? "" : "<b>New</b> · "}#${x.id} · ${esc(x.name || "?")} · ${esc(x.kind)} · ${esc(ago(x.at))}</div><div>${esc(x.text)}</div>
+          <div class="bbs-btns left">${["fixed", "added", "thanks", "declined"].map(k => `<button class="bbs-btn sm" data-sadm="${k}">${x.sent.includes(k) ? "Sent: " : ""}${{ fixed: "Fixed", added: "Added", thanks: "Seen", declined: "Decline" }[k]}</button>`).join("")}<input class="bbs-in sm" data-sreply placeholder="Or write a reply"><button class="bbs-btn sm" data-sadm="custom">Send</button><button class="bbs-btn sm" data-sadm="hide">Hide</button></div></div></li>`).join("")}</ol>` : '<p class="bbs-muted">None yet.</p>'}</details>
         <details open><summary>Who has BetterBAC</summary><ol class="bbs-mini">${((inst.j && inst.j.installs) || []).map(i => `<li>${avatar(i.uid)}<span class="bbs-name">${esc(i.name || i.uid)} <small>v${esc(i.ver || "?")}${i.linked ? " · linked" : ""}${i.blocked ? " · blocked" : ""}</small></span><span class="bbs-val2">${i.active ? "used in the last 2 days" : "not lately"}</span><button class="bbs-btn sm" data-block="${esc(i.uid)}" data-b="${i.blocked ? 0 : 1}">${i.blocked ? "Unblock" : "Block"}</button></li>`).join("")}</ol></details>
         <details ${lock ? "" : "open"}><summary>Messages from before BetterBAC</summary>${lock ? '<p class="bbs-muted">Locked for good. Everyone new starts from 0, and merging still adds accounts together.</p>' : `<p class="bbs-muted">One line per person: their user ID, a space, then their count from Discord search (from: @them in the GC). Save right after looking it up; only messages after the save get added.</p><textarea class="bbs-in" data-f="counts" placeholder="838770130129256489 12345">${esc(form.counts)}</textarea><div class="bbs-btns left"><button class="bbs-btn go sm" data-act="msgsave">Save counts</button><button class="bbs-btn sm warn" data-act="msglock">Lock for good</button></div>`}
           <ol class="bbs-mini">${((base.j && base.j.rows) || []).map(r => `<li><span class="bbs-name">${nm(r.uid)} <small>${esc(r.uid)}</small></span><span class="bbs-val">${nf(r.typed)}</span><span class="bbs-val2">${esc(when(r.at))}</span></li>`).join("")}</ol></details>
@@ -807,6 +1158,13 @@ const StatsUI = {
       const val = k => (root.querySelector(`[data-f="${k}"]`) || {}).value || "", mval = k => (root.querySelector(`[data-m="${k}"]`) || {}).value || "";
       const toMs = v => (v ? new Date(v).getTime() : NaN), done = async (r, ok) => { note(r && r.ok ? ok : (r && r.j && r.j.error) || "Didn't work."); if (r && r.ok) await ui.load(true); };
       const act = el.dataset.act;
+      if (el.dataset.sadm) {   // a reply to a suggestion (they see it in BetterBAC), or hide it
+        const li = el.closest("[data-sid]"), id = +li.dataset.sid, k = el.dataset.sadm;
+        if (k === "hide") return done(await post("/bb/admin/suggest-hide", { id }), "Hidden.");
+        const text = k === "custom" ? (li.querySelector("[data-sreply]").value || "").trim() : "";
+        if (k === "custom" && !text) return note("Write the reply first.");
+        const r = await post("/bb/admin/reply", { id, status: k, note: text }); note(r.ok ? (r.j.sent ? "Sent. They'll see it in BetterBAC." : "Already sent.") : (r.j && r.j.error) || "Didn't work."); return drawAdmin();
+      }
       if (act === "msgsave") {
         const rows = [], bad = [];
         for (const line of val("counts").split(/\n/).map(s => s.trim()).filter(Boolean)) { const m = /^(\d{17,20})\D+([\d,]+)$/.exec(line); if (m) rows.push([m[1], Number(m[2].replace(/,/g, ""))]); else bad.push(line); }
@@ -835,19 +1193,29 @@ const StatsUI = {
     root.addEventListener("click", e => {
       const t = e.target;
       if (t.closest(".bbs-x") || t.classList.contains("bbs-modal")) return closeModal();
-      const b = t.closest("[data-board]"); if (b) { ui.board = b.dataset.board; return drawBoard(); }
-      const y = t.closest("[data-year]"); if (y) { ui.year = +y.dataset.year; return drawHeat(); }
+      const mt = t.closest("[data-metric]"); if (mt) { ui.metric = mt.dataset.metric; return drawBoard(); }
+      const pe = t.closest("[data-period]"); if (pe) { ui.period = pe.dataset.period; return drawBoard(); }
+      const ach = t.closest("[data-ach]"); if (ach) return openAch(ach.dataset.ach);
+      const hm = t.closest("[data-hmode]"); if (hm) { ui.hmode = hm.dataset.hmode; if (ui.hmode === "month") ui.hsel = clampDay(ui.hmonth + "-01"); return drawHist(); }
+      const hn = t.closest("[data-hnav]"); if (hn && !hn.disabled) {
+        const dir = +hn.dataset.hnav;
+        if (ui.hmode === "year") ui.hsel = clampDay(`${+ui.hsel.slice(0, 4) + dir}-${dir > 0 ? "01-01" : "12-31"}`);
+        else { const [yy, mm] = ui.hmonth.split("-").map(Number), d = new Date(Date.UTC(yy, mm - 1 + dir, 1)); ui.hmonth = d.toISOString().slice(0, 7); if (ui.hmode === "month") ui.hsel = clampDay(ui.hmonth + "-01"); }
+        return drawHist();
+      }
+      const hd = t.closest("[data-hday]"); if (hd && !hd.disabled) { ui.hsel = hd.dataset.hday; if (ui.hmode === "month") ui.hmode = "day"; return drawHist(); }
+      const sk = t.closest("[data-sugkind]"); if (sk) { ui.sugKind = sk.dataset.sugkind; for (const x of $$("[data-sugkind]")) x.classList.toggle("on", x === sk); return; }
+      if (t.closest("[data-sugsend]")) return sendSug();
       const py = t.closest("[data-pyear]"); if (py) return drawPHeat(+py.dataset.pyear);
-      if (t.closest("[data-close-day]")) { $(".bbs-dayinfo").innerHTML = ""; return; }
       if (t.closest("[data-pcard]")) return copyCard(ui.profile);
       const o = t.closest("[data-open]"); if (o) return env.open(CONFIG.SITE + o.dataset.open);
       const add = t.closest("[data-add]"); if (add) return (async () => { await api("/bb/addme/done", { key: env.key(), uid: add.dataset.add, status: add.dataset.st }); ui.addList = (ui.addList || []).filter(x => x.uid !== add.dataset.add); drawAdd(ui.addList); })();
-      const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit]"); if (a) return adminAct(a);
+      const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm]"); if (a) return adminAct(a);
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
     root.addEventListener("change", e => { const c = e.target.closest("[data-cmp]"); if (c && c.value && ui.profile) openCompare(ui.profile.uid, c.value); });
-    root.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.f; if (k && k in form) form[k] = e.target.value; });
+    root.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.f; if (k && k in form) form[k] = e.target.value; if (e.target.classList.contains("bbs-sugt")) $(".bbs-sugn").textContent = e.target.value.length + " / 1000"; });
 
     /* ---- loading and the clock ---- */
     ui.load = async force => {
@@ -856,7 +1224,7 @@ const StatsUI = {
       const r = await api("/bb/stats").catch(() => ({ ok: false }));
       if (r.ok) ui.stats = r.j;
       if (env.addme) { try { ui.addList = await env.addme(); } catch (e) { ui.addList = []; } drawAdd(ui.addList); }
-      drawNow(); drawToday(); drawBoard(); drawHeat(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); ui.tick(Date.now());
+      drawNow(); drawToday(); drawBoard(); drawAch(); drawHist(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); if (!ui.sugAt || Date.now() - ui.sugAt > 5 * MIN) { ui.sugAt = Date.now(); drawSug(); } ui.tick(Date.now());
     };
     ui.tick = now => {
       tickHero(now); tickTimes(now);
@@ -864,6 +1232,7 @@ const StatsUI = {
       if (now - ui.t0 > CONFIG.STATS_EVERY) ui.load();
     };
     ui.redraw = () => { drawButtons(); drawAdmin(); drawLinks(); };
+    ui.openProfile = openProfile; ui.closeModal = closeModal;
     drawButtons(); ui.tick(Date.now()); ui.load(true);
     return ui;
   },
@@ -901,7 +1270,21 @@ const Tab = {
     p.addEventListener("mousedown", e => { if (e.target === p) this.close(); });   // clicking outside the page closes it
     p.addEventListener("keydown", e => { if (e.key === "Escape") { const m = p.querySelector(".bbs-modal:not([hidden])"); if (m) m.hidden = true; else this.close(); } });
     document.body.appendChild(p); p.tabIndex = -1; p.focus();
-    this.ui = StatsUI.mount(p.querySelector(".bbac-body"), {
+    this.ui = StatsUI.mount(p.querySelector(".bbac-body"), this.env());
+  },
+  profile(uid) {   // just someone's BetterBAC profile, on top of whatever's open (the Discord profile badge and the dots open this)
+    if (this.page && this.ui) return this.ui.openProfile(uid);
+    if (this.solo) this.solo.remove();
+    const p = document.createElement("div"); p.className = "bbac-solo"; this.solo = p; document.body.appendChild(p);
+    const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const close = () => { p.remove(); if (this.solo === p) { this.solo = null; this.soloUi = null; } document.removeEventListener("keydown", onKey, true); };
+    document.addEventListener("keydown", onKey, true);
+    p.addEventListener("mousedown", e => e.stopPropagation());   // so Discord doesn't take clicks in it as clicks outside its profile
+    this.soloUi = StatsUI.mount(p, Object.assign(this.env(), { solo: true, onClose: close }));
+    this.soloUi.openProfile(uid);
+  },
+  env() {   // what StatsUI needs from Discord
+    return {
       api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null),
@@ -919,10 +1302,10 @@ const Tab = {
         return b;
       },
       foot: () => App.me.linked ? "BAC account linked." + (App.me.admin ? " You have the admin tools." : "") : (CONFIG.ADMINS.includes(Discord.me()) ? "Admin tools show up after you link your BAC account (BetterBAC settings → Link BAC account)." : ""),
-    });
+    };
   },
   close() { if (this.page) { this.page.remove(); this.page = null; this.ui = null; } },
-  tick(now) { if (this.ui) this.ui.tick(now); },
+  tick(now) { if (this.ui) this.ui.tick(now); if (this.soloUi) this.soloUi.tick(now); },
   redraw() { if (this.ui) this.ui.redraw(); },
 };
 
@@ -990,6 +1373,35 @@ function settingsPanel() {
     if (r.ok) { App.me.out = !on; P.toast(on ? "You're counted again." : "You're off the leaderboards.", "success"); } else P.toast("Couldn't reach the BAC server. Try again in a minute.", "error");
   });
   for (const [k, label, desc] of FEATURES) toggle(label, desc, settings[k], on => { settings[k] = on; saveSettings(); App.place(); });
+  // ringtones: one for everyone, and one per person if you like (try them, or use your own sound files)
+  const rbox = h("div", "bbac-set-rings"); root.appendChild(rbox);
+  const ringRow = (label, sub, value, onPick, fileKey, onRemove) => {
+    const row = h("div", "bbac-set-row bbac-set-ring"), t = h("div"); t.appendChild(h("b", null, label)); if (sub) t.appendChild(h("div", "bbac-set-desc", sub));
+    const sel = document.createElement("select"); sel.className = "bbac-set-sel"; for (const [k, l] of RING_CHOICES()) sel.add(new Option(l, k)); sel.value = value || "bac";
+    const tryB = h("button", "bbac-btn", "Try it"), file = document.createElement("input"); file.type = "file"; file.accept = "audio/*"; file.hidden = true;
+    const fileB = h("button", "bbac-btn", RingFiles.get(fileKey) ? "Change file" : "Pick a file"); fileB.hidden = sel.value !== "custom";
+    sel.onchange = () => { onPick(sel.value); fileB.hidden = sel.value !== "custom"; if (sel.value === "custom" && !RingFiles.get(fileKey)) file.click(); };
+    tryB.onclick = () => { if (sel.value === "discord") return P.toast("That's Discord's own ring. Nothing to try here.", "info"); Ring.preview(sel.value, fileKey); };
+    fileB.onclick = () => file.click();
+    file.onchange = () => { const f = file.files && file.files[0]; if (!f) return; if (f.size > 2e6) return P.toast("That file is too big. Pick one under 2 MB.", "error"); const rd = new FileReader(); rd.onload = () => { RingFiles.set(fileKey, rd.result); fileB.textContent = "Change file"; P.toast("Ringtone saved.", "success"); }; rd.readAsDataURL(f); };
+    const c = h("div", "bbac-set-ringc"); for (const x of [sel, tryB, fileB, file]) c.appendChild(x);
+    if (onRemove) { const rm = h("button", "bbac-btn", "Remove"); rm.onclick = onRemove; c.appendChild(rm); }
+    row.appendChild(t); row.appendChild(c); return row;
+  };
+  const drawRings = () => {
+    rbox.innerHTML = "";
+    const head = h("div", "bbac-set-row bbac-set-ring"), ht = h("div"); ht.appendChild(h("b", null, "Ringtones")); ht.appendChild(h("div", "bbac-set-desc", "For when the BAC call rings you. Pick one for everyone, and one for certain people if you like (that works when they have BetterBAC)."));
+    const vol = document.createElement("input"); vol.type = "range"; vol.min = 0; vol.max = 100; vol.value = settings.ringVolume ?? 70; vol.title = "Volume"; vol.className = "bbac-set-vol"; vol.onchange = () => { settings.ringVolume = +vol.value; saveSettings(); };
+    const hc = h("div", "bbac-set-ringc"); hc.appendChild(h("span", "bbac-set-desc", "Volume")); hc.appendChild(vol); head.appendChild(ht); head.appendChild(hc); rbox.appendChild(head);
+    rbox.appendChild(ringRow("Everyone", "Anyone you didn't pick one for, and people without BetterBAC.", settings.ringSound, v => { settings.ringSound = v; saveSettings(); }, "general"));
+    const per = settings.ringFor || {}, name = uid => { const p = Discord.person(uid) || []; return p[1] || p[0] || uid; };
+    for (const uid of Object.keys(per)) rbox.appendChild(ringRow(name(uid), null, per[uid], v => { settings.ringFor = Object.assign({}, settings.ringFor, { [uid]: v }); saveSettings(); }, uid, () => { const n = Object.assign({}, settings.ringFor); delete n[uid]; settings.ringFor = n; RingFiles.set(uid, null); saveSettings(); drawRings(); }));
+    const add = document.createElement("select"); add.className = "bbac-set-sel"; add.add(new Option("Add a ringtone for someone…", ""));
+    for (const uid of Discord.members().filter(u => u !== Discord.me() && !(uid => per[uid])(u)).sort((x, y) => name(x).localeCompare(name(y)))) add.add(new Option(name(uid), uid));
+    add.onchange = () => { if (!add.value) return; settings.ringFor = Object.assign({}, settings.ringFor, { [add.value]: "chime" }); saveSettings(); drawRings(); };
+    const ar = h("div", "bbac-set-row bbac-set-ring"); ar.appendChild(h("div")); const ac = h("div", "bbac-set-ringc"); ac.appendChild(add); ar.appendChild(ac); rbox.appendChild(ar);
+  };
+  drawRings();
   const acct = h("div", "bbac-set-row bbac-set-acct"), at = h("div"), ab = h("button", "bbac-btn");
   const fillAcct = () => { at.innerHTML = ""; at.appendChild(h("b", null, "BAC account")); at.appendChild(h("div", "bbac-set-desc", App.me.linked ? "Linked." + (App.me.admin ? " You have the admin tools." : "") : "Optional. Linking makes this install's reports count as yours, and gives admins their tools in Discord.")); ab.textContent = App.me.linked ? "Unlink" : "Link BAC account"; };
   ab.onclick = async () => { if (App.me.linked) await App.unlink(); else await App.link(); fillAcct(); };
@@ -1059,8 +1471,23 @@ const CSS = `
 .bbs-row{display:flex;justify-content:space-between;font-size:11px}
 .bbs-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}.bbs-btns.left{justify-content:flex-start}
 .bbs-btn{font:inherit;font-weight:700;font-size:13px;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--background-modifier-accent,rgba(255,255,255,.12));color:inherit;text-shadow:none}
-.bbs-hero .bbs-btn{background:rgba(0,0,0,.35);color:#fff}.bbs-btn.go,.bbs-hero .bbs-btn.go{background:var(--bbac-gt,#D9FFFF);color:#1a1a2e}.bbs-btn.sm{padding:5px 10px;font-size:12px}.bbs-btn.warn{background:#5a2330;color:#ffd2d9}.bbs-btn:disabled{opacity:.7;cursor:default}
+.bbs-hero .bbs-btn{background:rgba(0,0,0,.35);color:#fff}.bbs-btn.go{background:var(--brand-500,#5865F2);color:#fff}.bbs-hero .bbs-btn.go{background:var(--bbac-gt,#D9FFFF);color:#1a1a2e}.bbs-btn.sm{padding:5px 10px;font-size:12px}.bbs-btn.warn{background:#5a2330;color:#ffd2d9}.bbs-btn:disabled{opacity:.7;cursor:default}
 .bbs-last{font-size:12px;margin-top:10px}.bbs-last:empty{display:none}
+.bbs-period{margin-top:-4px}.bbs-period[hidden]{display:none}.bbs-lbsum .bbs-chips{margin:2px 0 8px}
+.bbs-achf{margin-bottom:10px}.bbs-achf h3{margin:4px 0 6px;font-size:13px;color:var(--bbs-muted);text-transform:uppercase;letter-spacing:.06em}
+.bbs-achl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.bbs-acht{font:inherit;text-align:left;border:0;border-radius:12px;padding:10px;background:var(--bbs-card2);color:var(--bbs-muted);cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.bbs-acht b{color:var(--bbs-ink);font-size:14px}.bbs-acht small{font-size:11.5px;font-variant-numeric:tabular-nums}.bbs-acht:hover{filter:brightness(1.15)}
+.bbs-acht.got{box-shadow:inset 0 0 0 1.5px var(--bbs-accent)}.bbs-acht.got b{color:var(--bbs-head)}.bbs-acht.got small{color:var(--bbs-ink)}
+.bbs-achbar{display:block;height:5px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}.bbs-achbar>i{display:block;height:100%;background:var(--bbs-accent)}.bbs-achbar.big{height:8px;margin:10px 0 4px}
+.bbs-histbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.bbs-histbar .bbs-tabs{margin:0}
+.bbs-hnav{display:flex;align-items:center;gap:10px}.bbs-hnav b{min-width:140px;text-align:center;color:var(--bbs-head)}.bbs-hnav .bbs-btn{min-width:34px}
+.bbs-cal{max-width:560px;margin:0 auto 6px}.bbs-calh,.bbs-calg{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.bbs-calh span{text-align:center;font-size:11px;color:var(--bbs-muted);padding-bottom:2px}
+.bbs-calg i.x{visibility:hidden}.bbs-calg button{font:inherit;font-size:13px;font-weight:600;aspect-ratio:1.5;border:0;border-radius:9px;background:rgba(255,255,255,.06);color:var(--bbs-ink);cursor:pointer;font-variant-numeric:tabular-nums}
+.bbs-calg button:hover{filter:brightness(1.3)}.bbs-calg button.t{outline:2px solid rgba(255,255,255,.7);outline-offset:-2px}.bbs-calg button.on{box-shadow:0 0 0 2px #fff}.bbs-calg button.off{opacity:.3;cursor:default;filter:none}
+.bbs-hsum{margin-top:10px}.bbs-bac{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--bbs-muted);margin:2px 0 4px}.bbs-bac img{width:20px;height:20px;border-radius:50%}.bbs-bac b{color:var(--bbs-ink)}
+.bbs-badge{cursor:pointer}.bbs-sugt{width:100%;min-height:80px;resize:vertical;margin:6px 0}.bbs-sugi{align-items:flex-start}.bbs-reply{margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--bbs-accent-bg);font-size:13px}.bbs-in.sm{padding:5px 8px;font-size:12px;min-width:160px}
+.bbs.bbs-solo>section{display:none}.bbac-solo{position:fixed;top:0;left:0;z-index:10001}
 .bbs-tip{position:fixed;left:0;top:0;z-index:1010;pointer-events:none;background:var(--background-floating,#111214);color:var(--text-normal,#f2f3f5);font-size:12.5px;font-weight:600;line-height:1.3;padding:6px 9px;border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;max-width:340px}.bbs-tip[hidden]{display:none}
 .bbs-hm-col i[data-day]:hover{outline:1.5px solid rgba(255,255,255,.65)}
 .bbs-peak{cursor:pointer}.bbs-chips .bbs-peak{box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}.bbs-chips .bbs-peak:hover,.bbs-fame-i.bbs-peak:hover{filter:brightness(1.2)}
@@ -1082,11 +1509,11 @@ const CSS = `
 .bbs-bl{display:inline-flex;gap:4px;margin-left:8px;flex-wrap:wrap;vertical-align:middle}.bbs-prof .bbs-bl{margin:6px 0 0}
 .bbs-badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 7px;background:rgba(255,255,255,.06);color:var(--bbs-muted);font-weight:600;white-space:nowrap;cursor:default}.bbs-badge:hover{color:var(--bbs-ink);background:rgba(255,255,255,.1)}.bbs-badge.big{font-size:12px;padding:3px 9px}
 .bbs-hours{display:flex;align-items:flex-end;gap:3px;height:44px;margin:6px 0 10px}.bbs-hours i{flex:1;background:var(--bbs-accent);border-radius:3px 3px 0 0;min-height:2px;opacity:.85;transition:filter .1s}.bbs-hours i:hover{filter:brightness(1.4)}.bbs-hours i.later{opacity:.25}
-.bbs-hm{overflow-x:auto;padding-bottom:4px;display:grid;grid-template-columns:auto 1fr;gap:4px 6px}
-.bbs-hm-days{display:grid;grid-template-rows:repeat(7,14px);gap:0;font-size:10px;color:var(--bbs-muted);grid-row:1}.bbs-hm-days span{line-height:14px}
-.bbs-hm-grid{display:flex;gap:0;grid-row:1}.bbs-hm-col{display:grid;grid-template-rows:repeat(7,14px)}
-.bbs-hm-col i{width:11px;height:11px;margin:1.5px;border-radius:3px;background:rgba(255,255,255,.07);cursor:pointer}.bbs-hm-col i.x{visibility:hidden}.bbs-hm-col i.t{outline:1.5px solid var(--bbac-gt,#fff)}.bbs-hm-col i.f{opacity:.35;cursor:default}
-.bbs-hm-months{grid-column:2;display:grid;font-size:10px;color:var(--bbs-muted)}
+.bbs-hm{display:grid;grid-template-columns:26px minmax(0,1fr);gap:4px 6px;max-width:100%}
+.bbs-hm-days{display:grid;grid-template-rows:repeat(7,1fr);row-gap:3px;font-size:10px;color:var(--bbs-muted);grid-row:1;align-items:center}
+.bbs-hm-grid{display:grid;grid-template-columns:repeat(var(--cols,53),minmax(0,1fr));column-gap:3px;grid-row:1}.bbs-hm-col{display:grid;grid-template-rows:repeat(7,auto);row-gap:3px}
+.bbs-hm-col i{display:block;width:100%;aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,.1);cursor:pointer}.bbs-hm-col i.x{visibility:hidden}.bbs-hm-col i.t{outline:2px solid #fff;outline-offset:-1px}.bbs-hm-col i.f{opacity:.3;cursor:default}
+.bbs-hm-months{grid-column:2;display:grid;grid-template-columns:repeat(var(--cols,53),minmax(0,1fr));column-gap:3px;font-size:10px;color:var(--bbs-muted);white-space:nowrap}
 .bbs-dayinfo:not(:empty){margin-top:10px;background:var(--bbs-card2);border-radius:12px;padding:10px}.bbs-dayh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.bbs-dayinfo .bbs-mini li:nth-child(odd){background:var(--bbs-card)}
 .bbs-fame{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .bbs-fame-i{background:var(--bbs-card2);border-radius:12px;padding:10px}.bbs-fame-v{display:block;font-size:20px;color:var(--bbs-head);font-variant-numeric:tabular-nums;margin:2px 0 4px}
@@ -1096,7 +1523,7 @@ const CSS = `
 .bbs-who{font:inherit;font-weight:700;color:var(--bbs-head);background:none;border:0;padding:0;cursor:pointer}.bbs-who:hover{text-decoration:underline}
 .bbs-links{display:flex;flex-wrap:wrap;gap:6px}.bbs-foot{margin-top:10px;font-size:12px;color:var(--bbs-muted)}
 .bbs-modal{position:fixed;inset:0;z-index:1003;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:40px 12px}.bbs-modal[hidden]{display:none}
-.bbs-modal-box{position:relative;width:min(760px,100%);background:var(--bbs-card2);border-radius:16px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.bbs-modal-box{position:relative;width:min(880px,100%);background:var(--bbs-card2);border-radius:16px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .bbs-x{position:absolute;top:12px;right:12px;background:var(--bbs-card);border:0;color:var(--bbs-ink);width:32px;height:32px;border-radius:10px;cursor:pointer}
 .bbs-prof{display:flex;gap:14px;align-items:center}.bbs-prof h2{margin:0;font-size:22px;color:var(--bbs-head)}
 .bbs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:14px}
@@ -1112,6 +1539,21 @@ const CSS = `
 .bbac-set-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--background-modifier-accent,rgba(255,255,255,.08));cursor:pointer}
 .bbac-set-row input{margin-top:3px;width:16px;height:16px;flex:none}.bbac-set-row b{color:var(--header-primary,#fff);font-size:14px}.bbac-set-desc{font-size:12px;color:var(--text-muted,#aaa)}
 .bbac-set-btns{display:flex;gap:8px;margin:12px 0}
+.bbac-set-ring,.bbac-set-acct{align-items:center;justify-content:space-between;cursor:default}.bbac-set-ringc{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.bbac-set-sel{font:inherit;font-size:13px;background:var(--background-secondary,#2b2d31);color:var(--text-normal,#dbdee1);border:1px solid var(--background-modifier-accent,rgba(255,255,255,.15));border-radius:8px;padding:6px 8px}.bbac-set-vol{width:110px;accent-color:#5865F2}
+.bbac-ring{position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:var(--font-primary,inherit)}
+.bbac-ring-card{width:min(440px,92vw);border-radius:22px;padding:22px;text-align:center;color:#fff;background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));box-shadow:0 20px 60px rgba(0,0,0,.6);text-shadow:0 1px 3px rgba(0,0,0,.55);animation:bbacRing 1.4s ease-in-out infinite}
+@keyframes bbacRing{0%,100%{box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 0 rgba(255,255,255,.35)}60%{box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 14px rgba(255,255,255,0)}}
+.bbac-ring-from{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:20px;color:var(--bbac-gt,#D9FFFF)}.bbac-ring-from img{width:72px;height:72px;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.7)}.bbac-ring-from b{color:#fff}
+.bbac-ring-t{font-size:22px;font-weight:800;color:var(--bbac-gt,#D9FFFF)}.bbac-ring-clock{font-family:var(--font-code,Consolas,monospace);font-size:34px;font-weight:700;margin:8px 0 12px;font-variant-numeric:tabular-nums}
+.bbac-ring-who{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 10px;font-size:13px}.bbac-ring-who span{display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,.3);border-radius:999px;padding:3px 9px 3px 3px}.bbac-ring-who img{width:24px;height:24px;border-radius:50%}
+.bbac-ring-sub{font-size:13px;margin-top:10px}.bbac-ring-btns{display:flex;gap:10px;justify-content:center;margin-top:16px}
+.bbac-ring-btns button{font:inherit;font-weight:800;font-size:15px;border:0;border-radius:999px;padding:11px 22px;cursor:pointer;text-shadow:none}.bbac-ring-no{background:#ed4245;color:#fff}.bbac-ring-yes{background:#23a55a;color:#fff}
+html.bbac-ringing [class*="incomingCall"]{display:none!important}
+.bbac-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text-positive,#23a55a);margin-left:6px;vertical-align:middle;cursor:pointer}
+.bbac-pbadge{cursor:pointer}.bbac-pbadge-lone{display:inline-flex;vertical-align:middle;margin-left:6px}.bbac-pbadge-lone img{display:block}
+.bbac-set-rings{margin:6px 0}.bbac-set-rings .bbac-set-row b{font-size:14px}
+@media (prefers-reduced-motion:reduce){.bbac-ring-card{animation:none}}
 .bbac-diag{font-size:11px;background:var(--background-secondary,#2b2d31);border-radius:10px;padding:10px;white-space:pre-wrap;color:var(--text-muted,#aaa)}
 @media (prefers-reduced-motion:reduce){.bbac-pop{animation:none}}`;
 
@@ -1122,6 +1564,7 @@ module.exports = class BetterBAC {
     Discord.init(); Reporter.init(); Reporter.listen();
     if (!Discord.Dispatcher || !Discord.Users) P.toast("BetterBAC couldn't find parts of Discord it needs. It may need an update.", "warn");
     Milestones.refresh();
+    Ring.hook(); Ring.watchMyRings();
     App.tickT = setInterval(() => App.tick(), 1000);
     App.obs = new MutationObserver(() => { if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
@@ -1134,7 +1577,8 @@ module.exports = class BetterBAC {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
     clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); Discord.offAll(); Updater.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
-    Tab.close(); for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti")) el.remove();
+    Tab.close(); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
+    for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo")) el.remove();
     Spots.unhide();
     P.uncss(NAME); P.uncss(NAME + "-colors");
   }

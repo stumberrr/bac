@@ -452,3 +452,34 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   `BB_ADMINS` (server/src/betterbac.js, 838770130129256489) and the BAC account it's linked to has that same Discord. The tab's
   Admin part has: who has it (block/unblock), old message counts + lock, merge/undo, milestones (add/edit/remove), the call's end,
   leaving someone out, everyone's user IDs, and Hide on activity items. The hub's 🛠 Activity → 🔌 BetterBAC still works too.
+
+### BetterBAC 0.2.1 and 0.2.2 (January 2027): timers
+- Discord's own call timer is found by what it says (like `8761:05:09`), however Discord builds it (split digits, redrawn every
+  second, outside the link in the DM row, odd colons). Where it shows up it stays, and BetterBAC's timer only fills the spots where
+  Discord has none. Each spot is watched with a MutationObserver, so ours steps aside or fills in before the screen updates.
+- Settings → **Copy timer info** copies what the four spots look like (no messages, no pictures) if a timer ever looks wrong.
+- "Install updates without asking" is on by default (0.2.1 turned it on for everyone once; `settingsV` in the plugin's data).
+
+### BetterBAC 0.3 (January 2027): achievements, history, suggestions, the ring screen, the profile badge
+- **Leaderboards:** call time and messages for today, this week (since Sunday), this month (since the 1st) and all time, with
+  everyone-together totals (`lb.month`, `lb.monthMsgs`, `tot` in `/bb/stats`).
+- **Achievements** are the `BADGES` list (with a goal each, for "how far along"). No "how many people have it" numbers on purpose.
+  Clicking any badge or achievement shows what it takes and who has it.
+- **History** (replaces "the year"): Day / Week / Month / Year from January 1, 2027 (`HIST_START` in StatsUI). Stretches of days
+  come from `GET /bb/range?from=&to=` (a year at most, rate limited).
+- **Suggestions** from the tab go in the same `suggestions` table as the games' (game `bb`, contact `discord:<id>`). They show in
+  every game's admin list (labeled BetterBAC) and in the tab's Admin part; replies from either show up in BetterBAC
+  (`/bb/suggest`, `/bb/suggest/mine`, `/bb/admin/suggestions|reply|suggest-hide`).
+- **Ring screen and ringtones:** when the BAC call rings you (and you're not in it). Ringtones are made in code (`RINGTONES`) or
+  your own sound files (kept in a separate BetterDiscord data file, "BetterBAC ringtones"). One for everyone, one per person.
+  While BetterBAC's plays, Discord's looping ring plays muted (a wrapper around `HTMLMediaElement.play` that only mutes).
+- **Who rang you:** when you ring people in the BAC call, BetterBAC watches Discord's own `ring` call (BdApi.Patcher.before: it
+  only looks) and tells the server (`POST /bb/ring`, kept 5 minutes). The other person's BetterBAC asks (`GET /bb/ring`).
+  Discord doesn't say who rang you in a GC, so this only works when the ringer has BetterBAC. Untested in real Discord: whether
+  Discord's ring module is found (`ring` + `stopRinging`). If it isn't, the ring screen just says "The BAC call is ringing you".
+- **Active BetterBAC User** = used it in the past 7 days (`p` in `/bb/stats`). A badge in Discord profiles (a copy of Discord's own
+  badge, next to theirs; after the name if they have none) and a dot next to names in the GC. Both open `Tab.profile(uid)`: just
+  their BetterBAC profile, on top.
+- **BAC account on profiles:** `/bb/person` has `bac: {name, avatar}` when someone linked and their BAC account is public.
+- **The BetterBAC stamp** (`bac_betterbac`, `extra: 1` so it isn't needed for the all-stamps one): given on linking, and by the
+  stamp book's own check (`x.bb`: a linked, unblocked install) for anyone linked before it existed.
