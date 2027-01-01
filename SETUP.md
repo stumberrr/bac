@@ -514,6 +514,27 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.5.4 (January 2027)
+- **Talking (the Yapper leaderboards):** Leaderboards → Talking, for today, this week, this month and all time, and a Talking
+  box on profiles. It's time actually talking: Discord's speaking light (the green ring), from `SPEAKING` events, voice and
+  priority speaker only (a stream's sound doesn't count). BetterBAC only sees it while you're in the BAC call, and sends
+  each person's talking since the last report with the report (`talk`; `{}` keeps its turn while nobody talks).
+  - Server: one BetterBAC at a time counts it (the one that sent it last, in `bb_state` `talk` with everyone's all-time
+    totals); another takes over once that one has been quiet for 3 minutes, so two people with BetterBAC in the call don't
+    count it twice. Each report adds at most the time since that BetterBAC's last one (90 seconds for a first). Each day is
+    one row in `bb_talkday` (`{uid: ms}`, made by itself). `/bb/stats` has `talk: {day, week, month, all}` and
+    `/bb/person` has `talk`. People who opted out aren't counted.
+- **Call buddies** on profiles: the people you've spent the most time in the call with, both unmuted and undeafened (the
+  top 8). Counted in each call-time count (at most once a minute) for everyone who was in the call at both ends of the
+  stretch and unmuted and undeafened at both ends, in `bb_state` `pairs` (`{"uidA|uidB": ms}`), and given by `/bb/person`
+  as `buddies` (old merged accounts added in; people who opted out left out). Both start from 0 with this version.
+- privacy.html says so.
+- "In the call now" says the total too ("11 people in the call · 4 deafened · 2 muted").
+- **Suggestion replies** (Settings → Alerts and reminders, on): a card when an admin answers a suggestion you sent from
+  BetterBAC (added, fixed, seen, declined, or their own words), with See it (the Suggestions page). Admins also get a card
+  for each new suggestion, BetterBAC's and the games' (`POST /bb/admin/sugnew`: the newest 20). Checked 20 seconds after
+  Discord starts and every 10 minutes; the first check only remembers what's there (`sugSeen`, `sugAdminSeen`).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

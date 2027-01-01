@@ -12,6 +12,7 @@
 
 const GC = "1333547191901622453";            // the BAC group chat
 const FIRST_CALL = "1456149942400716800";    // the big call's "started a call" message (Jan 1, 2026, 12:00:00.226 AM)
+const TALK_LEAD = 3 * 60e3;    // talking is counted by one BetterBAC at a time; another takes over once that one has been quiet this long
 const GAP = 6 * 60e3;          // seen again within 6 minutes = the same session, and the time in between counts
 const LEAVE_AFTER = 20e3;      // a report without someone ends their session if we last saw them 20+ seconds ago
 const PROC_EVERY = 60e3;       // count call time at most once a minute when nobody joined or left
@@ -52,6 +53,8 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_hcov (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
   // time zones: the one someone's BetterBAC shares (self, when it last changed; off: they turned sharing off) and one an admin set for them
   "CREATE TABLE IF NOT EXISTS bb_tz (uid TEXT PRIMARY KEY, self TEXT, self_at INTEGER, off INTEGER NOT NULL DEFAULT 0, admin TEXT, admin_at INTEGER)",
+  // talking (Discord's speaking light): everyone's for each New York day, as {uid: ms} (all time is in bb_state 'talk')
+  "CREATE TABLE IF NOT EXISTS bb_talkday (day TEXT PRIMARY KEY, data TEXT NOT NULL)",
   // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
   "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
@@ -190,7 +193,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -212,6 +215,7 @@ async function report(req, env, H) {
   if (b.gc && b.call && b.call.vs && typeof b.call.vs === "object") {
     const vs = {}; for (const [u, f] of Object.entries(b.call.vs).slice(0, 40)) if (SNOW.test(u) && [1, 2, 3].includes(+f)) vs[u] = +f;
     const j = JSON.stringify(vs); if (j !== (S.vs || "{}")) st.push(setState(env, "vs", j));
+    S.vsNow = j;   // (for call buddies: the flags now; S.vs is still the ones from before)
   }
   // who's in the GC right now (only someone in the GC can see that)
   if (b.gc && Array.isArray(b.members)) {
@@ -226,10 +230,33 @@ async function report(req, env, H) {
   const opted = new Set((await env.DB.prepare("SELECT uid FROM bb_people WHERE out = 1").all()).results.map(r => r.uid));
   if (b.gc) {
     await countMessages(env, now, b, opted);
+    await talkNews(env, now, b, k, S, opted, me);
     await callNews(env, now, b, k, S, opted, launch);
   }
   const cur = S.cur ? await callRow(env, S.cur) : null;
   return H.json(req, env, { ok: true, call: cur ? { msg: cur.msg, start: cur.start, end: cur.end } : null, msv: +(S.msv || 0), out: opted.has(me) });
+}
+
+/* talking (Discord's speaking light, from a BetterBAC that's in the call; never what anyone says): one install at a time counts it, so it
+   isn't added twice. That's the one that sent it last; another takes over once that one has been quiet for 3 minutes. */
+async function talkNews(env, now, b, k, S, opted, me) {
+  if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
+  let T = {}; try { T = JSON.parse(S.talk || "{}") || {}; } catch { T = {}; }
+  const lead = T.lead || {}, mine = lead.k === k.hash;
+  if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD) return;   // (another BetterBAC is counting it)
+  const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)
+  for (const [u, v] of Object.entries(b.talk).slice(0, 40)) { const ms = Math.floor(+v); if (SNOW.test(u) && ms > 0 && !opted.has(u)) add.push([u, Math.min(ms, cap)]); }
+  if (!add.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
+  T.lead = { k: k.hash, at: now }; T.all = T.all || {};
+  const st = [], day = et(now).day;
+  if (add.length) {
+    const row = await env.DB.prepare("SELECT data FROM bb_talkday WHERE day = ?").bind(day).first();
+    let D = {}; try { D = row ? JSON.parse(row.data) || {} : {}; } catch { D = {}; }
+    for (const [u, ms] of add) { T.all[u] = (T.all[u] || 0) + ms; D[u] = (D[u] || 0) + ms; }
+    st.push(env.DB.prepare("INSERT INTO bb_talkday (day, data) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET data = excluded.data").bind(day, JSON.stringify(D)));
+  }
+  st.push(setState(env, "talk", JSON.stringify(T)));
+  await env.DB.batch(st);
 }
 
 /* new and deleted messages in the GC (ids and authors only) */
@@ -388,6 +415,17 @@ async function presence(env, now, c, call, S, opted, launch) {
     for (const [kk, ms] of hourAdd) hrs[+kk.split("|")[1]] += ms;
     st.push(setState(env, "hours", JSON.stringify(hrs)));
   }
+  // call buddies: time in the call together while both are unmuted and undeafened (at both ends of the stretch since the last count)
+  const dt = lastProc && now - lastProc <= GAP ? now - lastProc : 0;
+  if (dt > 0) {
+    let was = {}, fl = {}; try { was = JSON.parse(S.vs || "{}") || {}; } catch { was = {}; } try { fl = JSON.parse(S.vsNow || S.vs || "{}") || {}; } catch { fl = {}; }
+    const prev = new Set((S.set || "").split(",").filter(Boolean)), act = set.filter(u => prev.has(u) && !was[u] && !fl[u]);
+    if (act.length >= 2) {
+      let PR = {}; try { PR = JSON.parse(S.pairs || "{}") || {}; } catch { PR = {}; }
+      for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) { const kk = act[i] + "|" + act[j]; PR[kk] = (PR[kk] || 0) + dt; }   // (set is sorted, so the pair is always in the same order)
+      st.push(setState(env, "pairs", JSON.stringify(PR)));
+    }
+  }
   st.push(setState(env, "proc", now), setState(env, "set", sig));
   await env.DB.batch(st);
 }
@@ -408,7 +446,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -432,6 +470,14 @@ async function buildStats(env, now) {
   const td = (await env.DB.prepare("SELECT uid, ms, msgs FROM bb_day WHERE day = ?").bind(today).all()).results;
   const todayMs = new Map(), todayMsgs = new Map(); for (const r of td) { add(todayMs, r.uid, r.ms); add(todayMsgs, r.uid, r.msgs); }
   const top = m => [...m].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  // talking (the Yapper leaderboards): all time, and each day since the earlier of Sunday and the 1st
+  let TK = {}; try { TK = JSON.parse(S.talk || "{}") || {}; } catch { TK = {}; }
+  const talkAll = new Map(), talkToday = new Map(), talkWeek = new Map(), talkMonth = new Map();
+  for (const [u, ms] of Object.entries(TK.all || {})) add(talkAll, u, ms);
+  for (const r of (await env.DB.prepare("SELECT day, data FROM bb_talkday WHERE day >= ?").bind(weekFrom < monthFrom ? weekFrom : monthFrom).all()).results) {
+    let d = {}; try { d = JSON.parse(r.data) || {}; } catch { d = {}; }
+    for (const [u, ms] of Object.entries(d)) { if (r.day === today) add(talkToday, u, ms); if (r.day >= weekFrom) add(talkWeek, u, ms); if (r.day >= monthFrom) add(talkMonth, u, ms); }
+  }
   const gdays = (await env.DB.prepare("SELECT day, peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday ORDER BY day").all()).results;
   const hoursToday = (await env.DB.prepare("SELECT h, ms FROM bb_hour WHERE day = ?").bind(today).all()).results;
   const covToday = new Map((await env.DB.prepare("SELECT h, ms FROM bb_hcov WHERE day = ?").bind(today).all()).results.map(r => [r.h, r.ms]));
@@ -466,6 +512,7 @@ async function buildStats(env, now) {
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
     lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
+    talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday) },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]
     inNow: inNow.map(u => [root(u), (open.find(s => s.uid === u) || {}).start || null]).filter(([u]) => !outSet.has(u)),
@@ -511,12 +558,17 @@ async function person(req, env, H, url) {
   const pr = (await env.DB.prepare(`SELECT * FROM bb_people WHERE uid IN (${q})`).bind(...group).all()).results;
   const base = (await env.DB.prepare(`SELECT SUM(adj) a FROM bb_msgbase WHERE uid IN (${q})`).bind(...group).first()) || {};
   const sum = k => pr.reduce((a, p) => a + (p[k] || 0), 0), main = pr.find(p => p.uid === r) || pr[0];
+  const SP = await states(env, ["pairs", "talk"]), outSet = new Set(all.filter(p => p.out).map(p => root(p.uid))), bud = new Map();
+  let PR = {}, TK = {}; try { PR = JSON.parse(SP.pairs || "{}") || {}; } catch { PR = {}; } try { TK = JSON.parse(SP.talk || "{}") || {}; } catch { TK = {}; }
+  for (const [kk, ms] of Object.entries(PR)) { const [a, c] = kk.split("|"), ra = root(a), rc = root(c), other = ra === r && rc !== r ? rc : rc === r && ra !== r ? ra : null; if (other && !outSet.has(other)) bud.set(other, (bud.get(other) || 0) + ms); }
   return H.json(req, env, {
     uid: r, merged: group.filter(u => u !== r), n: main && (main.gname || main.name), a: main && avatarUrl(main.uid, main.avatar),
     tms: sum("tms"), tnight: sum("tnight"), msgs: sum("tmsgs") + (base.a || 0), best: Math.max(0, ...pr.map(p => p.best)), bestStreak: Math.max(0, ...pr.map(p => p.best_streak)),
     streak: Math.max(0, ...pr.map(p => p.last_day === et(Date.now()).day || p.last_day === prevDay(et(Date.now()).day) ? p.streak : 0)),
     first: Math.min(...pr.map(p => p.first_call || p.first || Infinity)), plugin: pr.some(p => p.plugin && p.plugin > Date.now() - 7 * 864e5), bac: await bacOf(env, H, url, group),
     days: days.map(d => [d.day, d.ms, d.night, d.msgs]), sessions: sessions.map(s => [s.start, s.end, s.ms]), open: open.map(s => [s.start, s.last]),
+    buddies: [...bud].sort((x, y) => y[1] - x[1]).slice(0, 8),   // [who, time together in the call, both unmuted and undeafened]
+    talk: group.reduce((a, u) => a + ((TK.all || {})[u] || 0), 0),   // time talking, all time
   });
 }
 
@@ -772,6 +824,10 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
     if (Number.isInteger(+b.id) && b.id != null) await env.DB.prepare("UPDATE bb_ms SET at = ?, e = ?, name = ?, note = ?, exact = ? WHERE id = ?").bind(at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0, +b.id).run();
     else await env.DB.prepare("INSERT INTO bb_ms (call, at, e, name, note, exact) VALUES (?, ?, ?, ?, ?, ?)").bind(S.cur || FIRST_CALL, at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0).run();
     await bumpMs(env); return done();
+  }
+  if (path === "/bb/admin/sugnew" && m === "POST") {   // the newest suggestions from BetterBAC and every game (admins get a card in Discord for each new one)
+    const rows = (await env.DB.prepare("SELECT id, created, game, name, kind, substr(text, 1, 200) AS text FROM suggestions WHERE hidden = 0 ORDER BY id DESC LIMIT 20").all()).results;
+    return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, game: r.game || "ktca", name: r.name || null, kind: r.kind || null, text: r.text || "" })) });
   }
   if (path === "/bb/admin/tz" && m === "POST") {   // add (or change) someone's time zone for them, or take the admin one away (tz: "")
     const uid = String(b.uid || ""); if (!SNOW.test(uid)) return H.fail(req, env, 400, "Bad id.");

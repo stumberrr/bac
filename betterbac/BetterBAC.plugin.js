@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.3
+ * @version 0.5.4
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -64,6 +64,7 @@ const FEATURES = [
   ["joinAlerts", "Join alerts", "When someone you starred joins the BAC call, or unmutes or undeafens after a minute or more, while you're not in it. Star people from their profile in the tab."],
   ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
+  ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
   ["confetti", "Confetti", "Confetti with milestone popups and celebrations."],
@@ -224,11 +225,13 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
+    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) body.talk = talk;
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
     if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
     try {
       const r = await P.json(CONFIG.API + "/bb/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) Talk.back(body.talk);
       if (r.status === 429) this.status = "waiting";
       else if (!r.ok) this.status = "error: " + (r.j.error || r.status);
       else {
@@ -241,7 +244,7 @@ const Reporter = {
         if ("tz" in body) { this.tzSent = body.tz; this.tzAt = now; P.save("tzSent", [body.tz, now]); for (const u of [Tab.ui, Tab.sideUi, Tab.soloUi]) if (u && u.tzStale) u.tzStale(); }
         App.onReport(r.j);
       }
-    } catch (e) { this.status = "offline"; }
+    } catch (e) { this.status = "offline"; Talk.back(body.talk); }
     P.save("queue", this.queue.slice(-2000)); P.save("dels", this.dels.slice(-2000));
     this.schedule();
   },
@@ -282,7 +285,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -330,7 +333,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -379,6 +382,26 @@ const TopBtn = {
   },
   stop() { for (const el of document.querySelectorAll(".bbac-gcbtn,.bbac-menu")) el.remove(); },
 };
+// Talking (the Yapper leaderboards): how long each person talks, from Discord's speaking light (the green ring everyone in the
+// call sees), only while you're in the BAC call. Nothing about what's said: only when the ring is on. Sent with each report;
+// the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
+const Talk = {
+  on: {}, acc: {},
+  here() { return Discord.myVoice() === CONFIG.GC; },
+  speak(e) {
+    if (!e || (e.context && e.context !== "default") || !this.here()) return;
+    const u = String(e.userId || ""), f = e.speakingFlags != null ? +e.speakingFlags : e.speaking ? 1 : 0, now = Date.now(); if (!u) return;
+    if (f & 5) { if (!this.on[u]) this.on[u] = now; }   // (1 the voice, 4 priority speaker; 2 is a stream's sound, not talking)
+    else if (this.on[u]) { this.acc[u] = (this.acc[u] || 0) + Math.min(now - this.on[u], 10 * MIN); delete this.on[u]; }
+  },
+  take(now) {   // everyone's talking since the last report (whoever's talking right now: up to now), or null when you're not in the call
+    if (!this.here()) { this.on = {}; this.acc = {}; return null; }
+    for (const [u, t] of Object.entries(this.on)) { this.acc[u] = (this.acc[u] || 0) + Math.min(now - t, 10 * MIN); this.on[u] = now; }
+    const out = this.acc; this.acc = {}; return out;
+  },
+  back(t) { for (const [u, ms] of Object.entries(t || {})) this.acc[u] = (this.acc[u] || 0) + ms; },   // (the report didn't go through: next time)
+};
+
 // Small cards in the top right (join alerts, the streak reminder, while you were away): they stack, and go by themselves.
 const Notes = {
   box() { let b = document.querySelector(".bbac-notes"); if (!b) { b = document.createElement("div"); b.className = "bbac-notes"; document.body.appendChild(b); } return b; },
@@ -489,6 +512,34 @@ const Away = {
     if (!lines.length) return;
     const n = Discord.inCall().length, since = new Date(was.at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
     Notes.show({ title: "While you were away", text: `Since ${since}.${n ? ` ${n} ${n === 1 ? "person is" : "people are"} in the call now.` : ""}`, lines: lines.length > 6 ? lines.slice(0, 5).concat(`And ${lines.length - 5} more`) : lines, buttons: [["Open the BAC tab", () => Tab.openSide(), true]], key: "away", ms: 45000, cls: "away" });
+  },
+};
+// Suggestions: a card when an admin answers one you sent (added, fixed, seen, declined, or their own words), and for admins a
+// card for each new suggestion (BetterBAC's and the games'). Checked 20 seconds after Discord starts and every 10 minutes after;
+// what's been seen once isn't said again (the first check only remembers what's there).
+const SugAlerts = {
+  t0: 0, at: 0, busy: false,
+  tick(now) {
+    if (!this.t0) this.t0 = now;
+    if (!settings.sugAlerts || this.busy || now - this.t0 < 20e3 || (this.at && now - this.at < 10 * MIN) || !Reporter.okAt) return;
+    this.busy = true; this.at = now;
+    this.mine().then(() => App.me.admin ? this.admin() : null).catch(e => P.log("suggestions", e)).then(() => { this.busy = false; });
+  },
+  clip: (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "\u2026" : t; },
+  async mine() {
+    const r = await P.json(CONFIG.API + "/bb/suggest/mine?key=" + Reporter.key); if (!r.ok) return;
+    const seen = P.load("sugSeen", null), keys = [], fresh = [], WORD = { fixed: "was fixed", added: "was added", thanks: "was seen", declined: "was declined" };
+    for (const sg of r.j.list || []) for (const x of sg.replies || []) { const k = `${sg.id}|${x.kind}|${x.at}`; keys.push(k); if (seen && !seen.includes(k)) fresh.push([sg, x]); }
+    P.save("sugSeen", keys.slice(-300));
+    for (const [sg, x] of fresh.slice(-3)) Notes.show({ title: x.kind === "custom" ? "A reply to your suggestion" : `Your suggestion ${WORD[x.kind] || "got a reply"}`, text: x.msg, lines: [`You wrote: \u201c${this.clip(sg.text, 90)}\u201d`], buttons: [["See it", () => Tab.openSide("suggest"), true]], key: "sug" + sg.id, ms: 30000 });
+  },
+  async admin() {
+    const r = await P.json(CONFIG.API + "/bb/admin/sugnew", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key }) }); if (!r.ok) return;
+    const list = r.j.list || [], seen = P.load("sugAdminSeen", null), fresh = seen ? list.filter(x => !seen.includes(x.id)) : [];
+    P.save("sugAdminSeen", [...new Set([...(seen || []), ...list.map(x => x.id)])].slice(-300));
+    const GAME = { bb: "BetterBAC", poly: "BACopoly", life: "BACLife", mon: "BACemon", ktca: "Keep the Call Alive" };
+    for (const x of fresh.slice(0, 3).reverse()) Notes.show({ title: `New suggestion for ${GAME[x.game] || "Keep the Call Alive"}`, text: `${x.name ? x.name + ": " : ""}\u201c${this.clip(x.text, 140)}\u201d`, buttons: [x.game === "bb" ? ["See it", () => Tab.openSide("admin"), true] : ["Open the BAC site", () => P.open(CONFIG.SITE), true]], key: "sugA" + x.id, ms: 30000 });
+    if (fresh.length > 3) Notes.show({ title: `And ${fresh.length - 3} more new suggestions`, text: "They're in the admin lists.", key: "sugA+", ms: 20000 });
   },
 };
 // Some people have Discord's own call timer (green, hours:minutes:seconds). Where it shows up, it stays, and BetterBAC
@@ -1308,7 +1359,7 @@ const StatsUI = {
       if (!call().live) { box.innerHTML = '<div class="bbs-muted">The call ended.</div>'; return; }
       if (!ids.length) { box.innerHTML = '<div class="bbs-muted">Nobody right now.</div>'; return; }
       const vf = flagsNow(), deaf = ids.filter(u => vf[u] & 2).length, mute = ids.filter(u => vf[u] === 1).length;
-      box.innerHTML = (deaf || mute ? `<div class="bbs-nowsum">${[deaf ? deaf + " deafened" : "", mute ? mute + " muted" : ""].filter(Boolean).join(" · ")}</div>` : "") + ids.map(uid => `<div class="bbs-person${vf[uid] & 2 ? " deaf" : ""}" data-p="${esc(uid)}">${avatar(uid)}<div><b>${esc(who(uid).name)}${vf[uid] ? ` <i class="bbs-vf" data-tip="${vf[uid] & 2 ? "Deafened" : "Muted"}">${vf[uid] & 2 ? VF_DEAF : VF_MUTE}</i>` : ""}</b><span class="bbs-sess" data-start="${starts.get(uid) || ""}">${starts.get(uid) ? "" : "just joined"}</span></div></div>`).join("");
+      box.innerHTML = `<div class="bbs-nowsum">${[`${ids.length} ${ids.length === 1 ? "person" : "people"} in the call`, deaf ? deaf + " deafened" : "", mute ? mute + " muted" : ""].filter(Boolean).join(" · ")}</div>` + ids.map(uid => `<div class="bbs-person${vf[uid] & 2 ? " deaf" : ""}" data-p="${esc(uid)}">${avatar(uid)}<div><b>${esc(who(uid).name)}${vf[uid] ? ` <i class="bbs-vf" data-tip="${vf[uid] & 2 ? "Deafened" : "Muted"}">${vf[uid] & 2 ? VF_DEAF : VF_MUTE}</i>` : ""}</b><span class="bbs-sess" data-start="${starts.get(uid) || ""}">${starts.get(uid) ? "" : "just joined"}</span></div></div>`).join("");
     }
     const OVP = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const ovFrom = k => { const t = sday(); return k === "week" ? addDay(t, -new Date(t + "T12:00:00Z").getUTCDay()) : k === "month" ? t.slice(0, 8) + "01" : "2026-01-01"; };   // (All time: every hour BetterBAC has)
@@ -1364,16 +1415,17 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const boardList = s => {   // the list for the metric and period picked
       const lb = s.lb || {}, t = s.today || {};
       if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
       if (ui.metric === "msgs") return { day: t.msgs, week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[ui.period] || [];
+      if (ui.metric === "talk") return (s.talk || {})[ui.period] || [];
       return lb[ui.metric] || [];
     };
     function drawBoard() {
       $(".bbs-metric").innerHTML = METRICS.map(([k, l]) => `<button data-metric="${k}" class="${k === ui.metric ? "on" : ""}">${l}</button>`).join("");
-      const byPeriod = ui.metric === "time" || ui.metric === "msgs";
+      const byPeriod = ui.metric === "time" || ui.metric === "msgs" || ui.metric === "talk";
       $(".bbs-period").hidden = !byPeriod;
       $(".bbs-period").innerHTML = PERIODS.map(([k, l]) => `<button data-period="${k}" class="${k === ui.period ? "on" : ""}">${l}</button>`).join("");
       const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
@@ -1384,7 +1436,8 @@ const StatsUI = {
         const rows = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START); return avgText(rows.reduce((a, x) => a + (x[1] || 0), 0), rows.reduce((a, x) => a + (x[4] || 0), 0));
       })();
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b>${nf(tot[1])}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
-      if (!list.length) { ol.innerHTML = '<li class="bbs-muted">Nothing here yet.</li>'; return; }
+      if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
+      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
       const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
       const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
@@ -1650,10 +1703,12 @@ const StatsUI = {
           <div data-goboard="time|week" data-tip="See this week's leaderboard"><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
           <div data-goboard="msgs|all" data-tip="See the messages leaderboard"><span>Messages</span><b>${nf(d.msgs)}</b><small>${rank("msgs")}</small></div>
           <div data-goboard="long|" data-tip="See the longest session leaderboard"><span>Longest session</span><b>${hms(d.best)}</b><small>${rank("long")}</small></div>
+          <div data-goboard="talk|all" data-tip="See the talking leaderboard"><span>Talking</span><b>${hms(d.talk || 0)}</b><small>${(() => { const l = (s && s.talk && s.talk.all) || [], i = l.findIndex(x => x[0] === d.uid); return i >= 0 ? `#${i + 1} of ${l.length}` : "-"; })()}</small></div>
           <div data-goboard="streak|" data-tip="See the streaks leaderboard"><span>Streak now</span><b>${d.streak} ${d.streak === 1 ? "day" : "days"}</b><small>best ${d.bestStreak}</small></div>
           <div><span>Days in the call</span><b>${nf(d.days.filter(x => x[1] > 0).length)}</b><small>since ${d.first && isFinite(d.first) ? esc(when(d.first)) : "-"}</small></div>
         </div>
         ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day ${esc(paceWhen)}): ${lines.map(esc).join(", ")}.</p>` : ""}
+        ${(d.buddies || []).length ? `<h3>Call buddies</h3><p class="bbs-muted bbs-budnote">Most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini">${d.buddies.map(([u, ms]) => `<li data-p="${esc(u)}">${avatar(u)}<span class="bbs-name">${esc(who(u).name)}</span><span class="bbs-val">${hms(ms)}</span></li>`).join("")}</ol>` : ""}
         <h3>Every day</h3>${years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-pyear="${y}" class="${y === +today.slice(0, 4) ? "on" : ""}">${y}</button>`).join("")}</div>` : ""}<div class="bbs-pheat"></div><div class="bbs-pday bbs-muted"></div>
         ${d.sessions.length ? `<h3>Longest sessions</h3><ol class="bbs-mini">${d.sessions.slice(0, 5).map(x => `<li><span class="bbs-name">${esc(when(x[0], true))}</span><span class="bbs-val">${hms(x[2])}</span></li>`).join("")}</ol>` : ""}
         <div class="bbs-btns left"><button class="bbs-btn go" data-pcard>Copy card</button><select class="bbs-sel" data-cmp><option value="">Compare with someone</option>${Object.keys(people()).filter(u => u !== d.uid).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}">${esc(who(u).name)}</option>`).join("")}</select></div></div>`);
@@ -2204,7 +2259,7 @@ const SettingsPage = {
       for (const uid of list) { const p = Discord.person(uid) || [], n = p[1] || p[0] || ((Cheers.latest() || {}).people || {})[uid]?.n || uid, rm = h("button", "bbs-btn sm", "Remove"); rm.onclick = () => { Alerts.toggle(uid); fillStars(); }; row(starBox, n, "", rm, "sub"); }
     };
     fillStars(); this.again2 = fillStars;
-    toggles(al, ["streakSaver", "awaySummary"]);
+    toggles(al, ["streakSaver", "awaySummary", "sugAlerts"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
@@ -2408,6 +2463,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
+.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
@@ -2480,7 +2536,7 @@ module.exports = class BetterBAC {
   constructor(meta) { if (meta && meta.version) App.version = meta.version; }
   start() {
     P.css(NAME, CSS);
-    Discord.init(); Reporter.init(); Reporter.listen();
+    Discord.init(); Reporter.init(); Reporter.listen(); Discord.on("SPEAKING", e => Talk.speak(e));
     if (!Discord.Dispatcher || !Discord.Users) P.toast("BetterBAC couldn't find parts of Discord it needs. It may need an update.", "warn");
     Milestones.refresh();
     Ring.hook(); Ring.watchMyRings(); RingPool.load();
