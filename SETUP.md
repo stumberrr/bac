@@ -514,6 +514,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.1 (January 2027)
+- **The tab is a proper tab:** clicking Back And Committed leaves wherever you were, like Discord's own tabs (it goes to Friends
+  underneath, so the GC or a DM isn't left open and read). It looks selected, and the item Discord had selected doesn't. The
+  looks are copied from Discord's own items as inline styles, put back every second while the page is open (Discord redraws).
+  Going anywhere else closes it.
+- **Live tracker** (live.html) is in the Links at the bottom of Overview.
+- **Longest session** in Records keeps counting while it's still going.
+
 ### BetterBAC 0.4.0 (January 2027)
 - **Pages with a menu:** the tab (and the tracker's stats) is split into Overview, Leaderboards, Achievements, History, Profile,
   and in Discord also Suggestions, Settings and Admin. The menu is on the left when there's room and a bar on top when there

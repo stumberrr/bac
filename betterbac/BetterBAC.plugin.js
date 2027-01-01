@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.0
+ * @version 0.4.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -252,7 +252,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -997,12 +997,12 @@ const StatsUI = {
       if (bp.day) items.push(["Most active day", hms(bp.day.pms), [], [dayName(bp.day.day), avgText(bp.day.pms, bp.day.covered)].filter(Boolean).join(" · "), null, "day:" + bp.day.day]);
       if (bp.week) { const f = clampDay(bp.week.from), e = clampDay(addDay(bp.week.from, 6)); items.push(["Most active week", hms(bp.week.pms), [], [`${shortDay(f)}${f === e ? "" : " – " + shortDay(e)}, ${e.slice(0, 4)}`, avgText(bp.week.pms, bp.week.covered)].filter(Boolean).join(" · "), null, "week:" + f]); }
       if (bp.month) items.push(["Most active month", hms(bp.month.pms), [], [monthName(bp.month.month), avgText(bp.month.pms, bp.month.covered)].filter(Boolean).join(" · "), null, "month:" + bp.month.month + "-01"]);
-      if (r.long) items.push(["Longest session", hms(r.long.ms), [r.long.uid], (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true)]);
+      if (r.long) items.push(["Longest session", hms(r.long.ms), [r.long.uid], (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true), null, null, r.long.end ? null : r.long]);   // (still going: it keeps counting, like the other call times)
       if (r.peak) items.push(["Most people at once", r.peak.n + " people", r.peak.list, when(r.peak.at, true) + " · click to see who", "rec"]);
       if (r.msgDay) items.push(["Most messages in one day", nf(r.msgDay.n), [r.msgDay.uid], dayName(r.msgDay.day)]);
       const st = Object.entries(people()).filter(([, p]) => p.st > 0), top = Math.max(0, ...st.map(([, p]) => p.st)), tied = st.filter(([, p]) => p.st === top).map(([u]) => u);
       if (top && tied.length <= 5) items.push(["Longest streak", top + (top === 1 ? " day" : " days"), tied, tied.length > 1 ? "days in a row in the call (tied)" : "days in a row in the call"]);   // (while more than 5 share it, it isn't shown: that'd be everyone)
-      box.innerHTML = items.length ? items.map(([t, v, list, note, peak, hgo]) => `<div class="bbs-fame-i${peak || hgo ? " bbs-peak" : ""}"${peak ? ` data-peak="${peak}" data-tip="Click to see who was in"` : hgo ? ` data-hgo="${hgo}" data-tip="See it in the calendar"` : ""}><div class="bbs-muted">${esc(t)}</div><b class="bbs-fame-v">${esc(v)}</b><div class="bbs-fame-who">${(peak ? list.slice(0, 6) : list).map(uid => `<span data-p="${esc(uid)}">${avatar(uid, "sm")}${esc(who(uid).name)}</span>`).join("")}${peak && list.length > 6 ? `<span>+${list.length - 6} more</span>` : ""}</div><div class="bbs-muted">${esc(note)}</div></div>`).join("") : '<div class="bbs-muted">Nothing yet.</div>';
+      box.innerHTML = items.length ? items.map(([t, v, list, note, peak, hgo, going]) => `<div class="bbs-fame-i${peak || hgo ? " bbs-peak" : ""}"${peak ? ` data-peak="${peak}" data-tip="Click to see who was in"` : hgo ? ` data-hgo="${hgo}" data-tip="See it in the calendar"` : ""}><div class="bbs-muted">${esc(t)}</div><b class="bbs-fame-v"${going ? ` data-base="${+going.ms || 0}" data-uid="${esc(going.uid)}" data-kind="long"` : ""}>${esc(v)}</b><div class="bbs-fame-who">${(peak ? list.slice(0, 6) : list).map(uid => `<span data-p="${esc(uid)}">${avatar(uid, "sm")}${esc(who(uid).name)}</span>`).join("")}${peak && list.length > 6 ? `<span>+${list.length - 6} more</span>` : ""}</div><div class="bbs-muted">${esc(note)}</div></div>`).join("") : '<div class="bbs-muted">Nothing yet.</div>';
     }
     function drawMs() {
       const ol = $(".bbs-ms"), now = Date.now(), list = msList(); if (!ui.stats) return;
@@ -1027,7 +1027,7 @@ const StatsUI = {
       ol.innerHTML = s.feed.length ? s.feed.map(([id, at, kind, uid, d]) => `<li><span>${feedText(kind, uid, d || {})}</span><span class="bbs-val2">${esc(ago(at))}${admin && typeof id === "number" ? ` <button class="bbs-btn sm" data-hide="${id}">Hide</button>` : ""}</span></li>`).join("") : '<li class="bbs-muted">Nothing yet.</li>';
     }
     function drawLinks() {
-      const L = [["BAC site", ""], ["Tracker", "tracker.html"], ["Keep the Call Alive", "call.html"], ["BACopoly", "bacopoly.html"], ["BACLife", "life.html"], ["BACemon", "bacemon.html"], ["BetterBAC page", "betterbac.html"]];
+      const L = [["BAC site", ""], ["Tracker", "tracker.html"], ["Live tracker", "live.html"], ["Keep the Call Alive", "call.html"], ["BACopoly", "bacopoly.html"], ["BACLife", "life.html"], ["BACemon", "bacemon.html"], ["BetterBAC page", "betterbac.html"]];
       $(".bbs-links").innerHTML = L.map(([t, p]) => `<button class="bbs-btn" data-open="${esc(p)}">${esc(t)}</button>`).join("");
       $(".bbs-foot").innerHTML = env.foot ? env.foot() : "";
     }
@@ -1426,8 +1426,14 @@ const Tab = {
     if (!area || area.getBoundingClientRect().width < 300) area = document.querySelector('[class*="page_"]');
     return area && area.getBoundingClientRect().width >= 300 ? area : null;
   },
-  openSide(page) {
+  openSide(page, moved) {
     if (this.side && this.side.isConnected) { if (page && this.sideUi) this.sideUi.go(page); return; }
+    // Like Discord's own tabs, it leaves wherever you were (the GC, a DM, Shop): Friends goes under it, so nothing else is open.
+    // (So the GC isn't left open underneath, reading its messages.)
+    if (!moved && location.pathname !== "/channels/@me" && Discord.transitionTo) {
+      try { Discord.transitionTo("/channels/@me"); } catch (e) { /* then it opens over where you are */ }
+      return setTimeout(() => this.openSide(page, true), 150);
+    }
     const area = this.area(); if (!area) return this.open(page);   // (couldn't find that area: the popup instead)
     this.closeSide(true);
     const sp = document.createElement("div"); sp.className = "bbac-side"; this.side = sp; this.sideArea = area; this.sidePath = location.pathname;
@@ -1451,29 +1457,32 @@ const Tab = {
     if (this.areaPos && this.sideArea) this.sideArea.style.position = "";
     this.areaPos = false; this.sideArea = null;
     if (this.offNav) { document.removeEventListener("click", this.offNav, true); this.offNav = null; }
-    if (had && !quiet) { const path = this.sidePath; setTimeout(() => this.select(false, location.pathname === path), 60); } else this.select(false, false);
+    this.select(false);
   },
-  select(on, restore) {   // our item looks selected while the page is open, and the one that was selected doesn't
-    const mine = document.querySelector(".bbac-nav");
-    const at = (root, p) => p.reduce((e, i) => e && e.children[i], root), pathOf = (root, el) => { const p = []; while (el && el !== root) { p.unshift([...el.parentElement.children].indexOf(el)); el = el.parentElement; } return p; };
-    if (on) {
-      if (!mine || this.selWas) return;
-      const cur = [...mine.parentElement.children].find(el => el !== mine && (/selected/i.test(el.className) || el.querySelector('[class*="elected"]')));
-      if (!cur) return;
-      this.selWas = [];
-      for (const el of [cur, ...cur.querySelectorAll("*")]) for (const c of [...el.classList].filter(c => /selected/i.test(c))) {
-        el.classList.remove(c); const twin = at(mine, pathOf(cur, el)); if (twin) twin.classList.add(c); this.selWas.push([el, c, twin]);
-      }
-      const a = cur.querySelector('[aria-current="page"]'); if (a) { a.removeAttribute("aria-current"); this.selWas.push([a, "aria-current"]); }
-    } else {
-      const was = this.selWas || []; this.selWas = null;
-      const otherSelected = mine && [...mine.parentElement.children].some(el => el !== mine && !was.some(w => el.contains(w[0])) && (/selected/i.test(el.className) || el.querySelector('[class*="elected"]')));
-      for (const [el, c, twin] of was) {
-        if (c === "aria-current") { if (restore && !otherSelected && el.isConnected) el.setAttribute("aria-current", "page"); continue; }
-        if (twin) twin.classList.remove(c);
-        if (restore && !otherSelected && el.isConnected) el.classList.add(c);
-      }
+  // While the page is open, our item looks selected and the one Discord has selected doesn't. It copies the look from Discord's
+  // own items (so it fits any theme) as inline styles, which Discord leaves alone when it redraws. Discord does put its own
+  // look back now and then, so this runs again every second while the page is open.
+  select(on) {
+    const cls = el => (el.getAttribute && el.getAttribute("class")) || "";
+    const sel = el => /selected/i.test(cls(el)) || el.getAttribute("aria-current") === "page" || el.getAttribute("aria-selected") === "true";
+    const painted = root => [root, ...root.querySelectorAll("*")].find(e => { const b = getComputedStyle(e).backgroundColor; return b && b !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(b); });
+    const pathOf = (root, el) => { const p = []; while (el && el !== root) { p.unshift([...el.parentElement.children].indexOf(el)); el = el.parentElement; } return p; };
+    const at = (root, p) => p.reduce((e, i) => e && e.children[i], root);
+    const PROP = { Bg: "background-color", Fg: "color" };
+    const put = (el, k, v) => { if (!(("bbacWas" + k) in el.dataset)) el.dataset["bbacWas" + k] = el.style.getPropertyValue(PROP[k]); el.style.setProperty(PROP[k], v, "important"); };
+    const undo = el => { for (const k of ["Bg", "Fg"]) if (("bbacWas" + k) in el.dataset) { const w = el.dataset["bbacWas" + k]; if (w) el.style.setProperty(PROP[k], w); else el.style.removeProperty(PROP[k]); delete el.dataset["bbacWas" + k]; } delete el.dataset.bbacTab; };
+    if (!on) { for (const el of document.querySelectorAll("[data-bbac-tab]")) undo(el); this.look = null; return; }
+    const mine = document.querySelector(".bbac-nav"), list = mine && mine.parentElement; if (!list) return;
+    const items = [...list.children].filter(el => el !== mine && el.querySelector("a")), on_ = items.filter(el => sel(el) || [...el.querySelectorAll("*")].some(sel));
+    const plain = items.find(el => !on_.includes(el));
+    for (const it of on_) {
+      const hl = painted(it); if (!hl || hl.dataset.bbacTab) continue;
+      const cs = getComputedStyle(hl), p = pathOf(it, hl);
+      if (!this.look) this.look = { bg: cs.backgroundColor, fg: cs.color, p };   // what "selected" looks like, for ours
+      const twin = plain && (at(plain, p) || plain.querySelector("a"));
+      put(hl, "Bg", "transparent"); put(hl, "Fg", getComputedStyle(twin || list).color); hl.dataset.bbacTab = "off";
     }
+    if (mine && this.look) { const t = at(mine, this.look.p) || mine.querySelector("a") || mine; if (!t.dataset.bbacTab) { put(t, "Bg", this.look.bg); put(t, "Fg", this.look.fg); t.dataset.bbacTab = "on"; } }
   },
   open(page) {
     if (this.page) { if (this.ui) this.ui.go(page || "overview"); return; }
@@ -1539,7 +1548,7 @@ const Tab = {
   close() { if (this.page) { this.page.remove(); this.page = null; this.ui = null; } },
   tick(now) {
     if (this.ui) this.ui.tick(now); if (this.soloUi) this.soloUi.tick(now);
-    if (this.side) { if (!this.side.isConnected || location.pathname !== this.sidePath) this.closeSide(); else if (this.sideUi) this.sideUi.tick(now); }   // (went somewhere else some other way)
+    if (this.side) { if (!this.side.isConnected || location.pathname !== this.sidePath) this.closeSide(); else { this.select(true); if (this.sideUi) this.sideUi.tick(now); } }   // (went somewhere else some other way)
   },
   redraw() { if (this.ui) this.ui.redraw(); if (this.sideUi) this.sideUi.redraw(); },
 };
