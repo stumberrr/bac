@@ -605,6 +605,12 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   best is sent every 10 seconds or so, and the stats add any new best straight away (`speechAt` in `bb_state`: the stats
   are rebuilt once a minute, but a newer best from `bb_speech` is added to them when they're sent).
 
+### BetterBAC 0.6.7
+- Longest speech keeps counting live (green) for as long as the speech goes on: the noise rule is now a ring on for
+  5 minutes straight (90 seconds cut off real long speeches, so they stopped showing while still going). Speeches still
+  going are sent while the ring hasn't been on a minute straight, with a pause about every 30 seconds.
+- The profile card (Copy card on a profile) already existed; BAC TV refreshes its leaderboards every minute (live.html).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

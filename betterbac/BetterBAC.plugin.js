@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.6
+ * @version 0.6.7
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -304,7 +304,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -408,7 +408,7 @@ const TopBtn = {
 const Talk = {
   on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {}, known: {},
   load() { const s = P.load("speechDone", null); if (s && s.day === et(Date.now()).day && s.done) { this.done = s.done; this.best = Object.assign({}, s.done); } },   // (after a reload: today's speeches again, and sent again in case the server missed them)
-  NOISE: 90e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 90 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
+  NOISE: 5 * MIN, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 5 minutes straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
     if (!e || (e.context && e.context !== "default") || !this.here()) return;
@@ -458,11 +458,11 @@ const Talk = {
   },
   ongoing(u, now) { const c = this.sp[u]; if (!c || c.noise || !this.here() || (this.on[u] && now - (this.run[u] || now) > this.NOISE) || (!this.on[u] && now - c.e > this.GAP)) return 0; return (this.on[u] ? now : c.e) - c.s; },   // (your speech going on right now)
   talking(now) { const out = new Set(); if (!this.here()) return out; for (const [u, t] of Object.entries(this.on)) if (now - (this.run[u] || t) <= this.NOISE) out.add(u); return out; },
-  takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): not while the ring's been on 20 seconds straight, and only with a pause every 20 seconds or so
+  takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): not while the ring's been on a minute straight, and only with a pause every 30 seconds or so
     const b = this.best; this.best = {};
     for (const [u, c] of Object.entries(this.sp)) {
-      if (c.noise || (this.on[u] && now - (this.run[u] || now) > 20e3)) continue;
-      const ms = (this.on[u] ? now : c.e) - c.s; if (ms < 3000 || ms > this.LONG || (c.br || 0) < Math.floor(ms / 20e3)) continue;
+      if (c.noise || (this.on[u] && now - (this.run[u] || now) > 60e3)) continue;
+      const ms = (this.on[u] ? now : c.e) - c.s; if (ms < 3000 || ms > this.LONG || (c.br || 0) < Math.floor(ms / 30e3)) continue;
       if (!b[u] || ms > b[u][0]) b[u] = [ms, c.s];
     }
     return Object.keys(b).length ? b : null;
@@ -1700,7 +1700,7 @@ const StatsUI = {
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b data-lvm="${tot[1]}">${nf(tot[1] + Object.values(la.msgs).reduce((a, v) => a + v, 0))}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
       if (ui.metric === "stream") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time screen sharing in the call. Counted since BetterBAC 0.6.5.</p>';
       if (ui.metric === "cam") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time with a camera on in the call. Counted since BetterBAC 0.6.5. A camera showing the same picture for a minute (frozen, covered or pointed at a wall) doesn\'t count: BetterBAC checks a tiny thumbnail on the screen of someone in the call, and nothing of it leaves their computer.</p>';
-      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 90 seconds straight (like white noise or music in a mic).</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
+      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 5 minutes straight (like white noise or music in a mic).</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
       if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : ui.metric === "stream" ? "Nobody's been counted screen sharing yet." : ui.metric === "cam" ? "Nobody's been counted with a camera on yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
