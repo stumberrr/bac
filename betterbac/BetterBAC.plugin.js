@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.1.3
+ * @version 0.1.4
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -230,7 +230,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.1.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.1.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -478,8 +478,24 @@ const Tab = {
     if (!s) { ol.innerHTML = '<li class="bbac-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; return; }
     const list = (s.lb && s.lb[this.board]) || [];
     if (!list.length) { ol.innerHTML = '<li class="bbac-muted">Nothing here yet.</li>'; return; }
-    const fmt = { time: v => hm(v), week: v => hm(v), long: v => hm(v), msgs: v => nf(v) + " msgs", weekMsgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[this.board];
-    list.slice(0, 25).forEach((x, i) => ol.appendChild(this.row(x[0], fmt(x[1]), i + 1, this.board === "long" && x[2] ? "Started " + when(x[2], true) : "")));
+    const timeBoard = ["time", "week", "long"].includes(this.board);
+    const fmt = { msgs: v => nf(v) + " msgs", weekMsgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[this.board] || (v => hms(v));
+    list.slice(0, 25).forEach((x, i) => {
+      const li = this.row(x[0], fmt(x[1]), i + 1, this.board === "long" && x[2] ? "Started " + when(x[2], true) : "");
+      if (timeBoard) { li.dataset.uid = x[0]; li.dataset.base = x[1]; }   // call time keeps counting for whoever's in the call (Tab.tick)
+      ol.appendChild(li);
+    });
+    this.tickBoard(Date.now());
+  },
+  tickBoard(now) {   // everyone in the call right now: their time goes up every second (the server's total + the time since it was counted)
+    const s = App.stats; if (!s || !this.page || !App.callInfo().live) return;
+    const live = new Set(Discord.gc() ? Discord.inCall() : (s.inNow || []).map(x => x[0])), ref = s.proc || s.at, starts = new Map((s.inNow || []).map(x => [x[0], x[1]]));
+    for (const li of this.page.querySelectorAll(".bbac-lb li[data-uid]")) {
+      const uid = li.dataset.uid; if (!live.has(uid)) continue;
+      let v = +li.dataset.base + Math.max(0, now - ref);
+      if (this.board === "long") { const st = starts.get(uid); v = st ? Math.max(+li.dataset.base, now - st) : +li.dataset.base; }
+      const t = hms(v), el = li.querySelector(".bbac-val"); if (el.textContent !== t) el.textContent = t;
+    }
   },
   drawNow() {
     const box = this.page && this.page.querySelector(".bbac-now"); if (!box) return;
@@ -532,6 +548,7 @@ const Tab = {
     const s = App.stats, last = s && s.last;
     this.page.querySelector(".bbac-last").textContent = last ? `Last checked ${ago(last)}` + (App.me.admin ? ` · ${s.watching || 0} ${s.watching === 1 ? "install" : "installs"} watching` : "") : "";
     for (const el of this.page.querySelectorAll(".bbac-sess[data-start]")) { const st = +el.dataset.start; if (st) el.textContent = "in for " + hms(now - st); }
+    this.tickBoard(now);
     if (now - App.statsAt > CONFIG.STATS_EVERY) this.load();
   },
 };
@@ -540,10 +557,20 @@ const Tab = {
 const Updater = {
   timer: 0, asked: null, close: null,
   newer(a, b) { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; },
-  async latest() {   // the newest BetterBAC.plugin.js on GitHub: the API first (no delay after a push), then raw as a backup
-    for (const [url, opt] of [[CONFIG.UPDATE_API, { headers: { Accept: "application/vnd.github.raw", "User-Agent": "BetterBAC" } }], [CONFIG.UPDATE_URL + "?t=" + Date.now(), {}]]) {
-      try { const r = await P.fetch(url, opt), txt = await r.text(); if (P.ok(r) && txt.includes("module.exports") && /@version\s+[\d.]+/.test(txt)) return txt; } catch (e) { /* try the next one */ }
+  last: "not yet",
+  async latest() {   // the newest BetterBAC.plugin.js on GitHub: the API first (no delay after a push), then raw and the BAC site as backups
+    const tries = [["GitHub API", CONFIG.UPDATE_API, { headers: { Accept: "application/vnd.github.raw", "User-Agent": "BetterBAC" } }], ["GitHub raw", CONFIG.UPDATE_URL + "?t=" + Date.now(), {}], ["BAC site", CONFIG.SITE + "betterbac/BetterBAC.plugin.js?t=" + Date.now(), {}]];
+    const notes = [];
+    for (const [name, url, opt] of tries) {
+      try {
+        const r = await P.fetch(url, opt); let txt = await r.text();
+        if (P.ok(r) && txt.trim().startsWith("{")) { try { const j = JSON.parse(txt); if (j.content) txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g, "")), c => c.charCodeAt(0))); } catch (e) { /* not JSON after all */ } }
+        const v = (/@version\s+([\d.]+)/.exec(txt) || [])[1];
+        if (P.ok(r) && v && txt.includes("module.exports")) { this.last = `${name} has ${v} (${new Date().toLocaleTimeString()})`; return txt; }
+        notes.push(name + ": " + r.status);
+      } catch (e) { notes.push(name + ": " + (e && e.message || e)); }
     }
+    this.last = "failed: " + notes.join(", ");
     return null;
   },
   async check(manual, startup) {   // startup: Discord just started or refreshed, so a new version installs right away
@@ -604,6 +631,7 @@ function settingsPanel() {
       "People BetterBAC sees in it: " + inc.length,
       "Last report: " + (Reporter.okAt ? ago(Reporter.okAt) : "not yet") + " · " + Reporter.status + " · " + Reporter.queue.length + " messages waiting",
       "Milestones known: " + Milestones.list.length,
+      "Update check: " + Updater.last,
     ].join("\n");
   };
   fill(); const t = setInterval(() => { if (!root.isConnected) return clearInterval(t); fill(); }, 1000);
