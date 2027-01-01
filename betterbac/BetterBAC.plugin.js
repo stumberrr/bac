@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.6
+ * @version 0.4.7
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -67,6 +67,7 @@ const FEATURES = [
   ["nameBadges", "Dots next to names in the GC", "A small dot next to Active BetterBAC Users (people who used it in the past 7 days), with their call time when you hover it."],
   ["profileBadge", "Active BetterBAC User badge", "A badge in the Discord profiles of Active BetterBAC Users. Click it to see their BetterBAC profile."],
   ["chime", "Milestone chime", "A short sound with milestone popups and celebrations."],
+  ["achSound", "Mortimer for achievements", "Mortimer's guarantee line with each achievement celebration (in place of the chime)."],
   ["hourly", "Mortimer every hour", "Each time the call reaches another hour, Mortimer says \u201cWe reached another hour in the call!\u201d Only while you're in the call."],
   ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
@@ -262,7 +263,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -490,25 +491,38 @@ function chime() {   // a little rising chime, made here (no sound files)
    hours in the call), a popup says so, with a little confetti. Only while you're in the call or looking at the GC, and only for
    what happens while you're there (nothing saved up from before). The numbers come from the leaderboards, every 2 minutes. */
 const Cheers = {
-  snap: null, at: 0, busy: false, queue: [], showing: false,
+  snap: null, stats: null, at: 0, busy: false, queue: [], showing: false, recN: 0,
   here() { return Discord.inCall().includes(Discord.me()) || Discord.viewing() === CONFIG.GC; },
   tick(now) {
-    if (!settings.cheers || !this.here()) { this.snap = null; return; }   // (off or away: start over, so nothing from while you were gone shows up)
-    if (this.busy || now - this.at < 2 * MIN) return;
-    this.at = now; this.busy = true;
-    P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok && settings.cheers && this.here()) this.look(r.j); }).catch(() => {}).then(() => { this.busy = false; });
+    if (!settings.cheers || !this.here()) { this.snap = null; this.stats = null; return; }   // (off or away: start over, so nothing from while you were gone shows up)
+    if (!this.busy && now - this.at >= 2 * MIN) {   // the leaderboards every 2 minutes (messages, streaks)
+      this.at = now; this.busy = true;
+      P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok && settings.cheers && this.here()) { this.stats = r.j; this.look(r.j, Date.now()); } }).catch(() => {}).then(() => { this.busy = false; });
+    } else if (this.stats && this.snap) this.look(this.stats, now);   // in between: call time keeps counting for whoever's in the call, so those show right on time
+    this.record();
   },
-  numbers(s) {   // for everyone: their achievements, and how many thousands of messages, days and hundreds of hours in the call
-    const out = {}, peak = s.rec && s.rec.peak;
+  numbers(s, now) {   // for everyone: their achievements, and how many thousands of messages, days and hundreds of hours in the call
+    const out = {}, peak = s.rec && s.rec.peak, live = new Set(Discord.inCall()), ref = s.proc || s.at || now, starts = new Map((s.inNow || []).map(x => [x[0], x[1]]));
     for (const [uid, p] of Object.entries(s.people || {})) {
-      const q = { t: p.t || 0, ms: p.ms || 0, bs: p.bs || 0, st: p.st || 0, p: !!p.p, crowd: !!(peak && (peak.list || []).includes(uid)) };
+      const going = live.has(uid) && starts.has(uid);   // still in the call: the server's number + the time since it counted
+      const q = { t: (p.t || 0) + (going ? Math.max(0, now - ref) : 0), ms: p.ms || 0, bs: going ? Math.max(p.bs || 0, now - starts.get(uid)) : p.bs || 0, st: p.st || 0, p: !!p.p, crowd: !!(peak && (peak.list || []).includes(uid)) };
       out[uid] = { b: new Set(badgesOf(q, true).map(b => b[0]).filter(id => id !== "bb")), k: Math.floor(q.ms / 1000), d: Math.floor(q.t / DAY), h: Math.floor(q.t / (100 * HOUR)), n: p.n || p.u || "Someone", a: p.a || "", q };
     }
     return out;
   },
-  look(s) {
-    const now = this.numbers(s), was = this.snap; this.snap = now;
-    if (!was) return;
+  record() {   // more people in the call than ever: right away (the leaderboards catch up later, and that one isn't said twice)
+    const s = this.stats, peak = s && s.rec && s.rec.peak; if (!peak || !this.snap) return;
+    const ids = Discord.inCall(); if (ids.length <= Math.max(peak.n || 0, this.recN) || ids.length < 3) return;
+    this.recN = ids.length;
+    const names = ids.map(u => (this.snap[u] || {}).n).filter(Boolean), b = BADGES.find(x => x[1] === "c");
+    this.queue.push({ ach: true, uid: null, pic: "", fam: "c", name: `Record crowd: ${nf(ids.length)} people at once`, who: names.length > 4 ? names.slice(0, 4).join(", ") + ` and ${names.length - 4} more` : names.join(", ") || "Everyone in it", what: b ? b[3] : "", share: "" });
+    this.next(true);
+  },
+  look(s, at) {
+    const now = this.numbers(s, at || Date.now()), was = this.snap;
+    if (!was) { this.snap = now; return; }
+    this.snap = Object.assign({}, was);   // what's known: the most of each (so the leaderboards catching up doesn't say it again)
+    for (const [uid, n] of Object.entries(now)) { const o = was[uid]; this.snap[uid] = o ? Object.assign({}, n, { b: new Set([...o.b, ...n.b]), k: Math.max(o.k, n.k), d: Math.max(o.d, n.d), h: Math.max(o.h, n.h) }) : n; }
     const all = Object.values(now), crowd = [];
     const share = b => { const base = all.filter(p => b[1] === "m" ? p.q.ms > 0 : p.q.t > 0), has = base.filter(p => { try { return b[4](p.q); } catch (e) { return false; } }).length; return base.length ? Math.floor(has / base.length * 100) + "% have it" : ""; };
     for (const [uid, n] of Object.entries(now)) {
@@ -526,7 +540,8 @@ const Cheers = {
       }
       for (const [, text] of nums) this.queue.push({ uid, pic: n.a, t: text, sub: "" });
     }
-    if (crowd.length) {   // a new record crowd: one popup for everyone in it
+    if (crowd.length && ((s.rec && s.rec.peak && s.rec.peak.n) || 0) > this.recN) {   // a new record crowd: one popup for everyone in it (unless it was just said, live)
+      this.recN = s.rec.peak.n;
       const who = crowd.map(u => now[u].n), b = BADGES.find(x => x[1] === "c");
       this.queue.push({ ach: true, uid: null, pic: "", fam: "c", name: `Record crowd: ${nf(s.rec.peak.n)} people at once`, who: who.length > 4 ? who.slice(0, 4).join(", ") + ` and ${who.length - 4} more` : who.join(", "), what: b ? b[3] : "", share: "" });
     }
@@ -553,14 +568,32 @@ const Cheers = {
     box.addEventListener("click", e => { if (e.target.closest(".bbac-pop-x")) return; if (c.uid) Tab.profile(c.uid); else Tab.open(); });
     document.body.appendChild(box); setTimeout(bye, c.ach ? 11000 : 8000);
     if (settings.confetti && !matchMedia("(prefers-reduced-motion: reduce)").matches) confetti(c.ach ? 4500 : 2600);
-    if (settings.chime && (first || c.ach)) chime();
+    if (c.ach && settings.achSound) Clips.play("poly/sfx/vo-guarantee.mp3"); else if (settings.chime && (first || c.ach)) chime();
   },
 };
 
 /* Mortimer, every hour: each time the call clock passes another hour while you're in the call, Mortimer says "We reached another
    hour in the call!" (Stumberr made the line with ElevenLabs; it's on the BAC site, in betterbac/sounds). On until you turn it off. */
+const Clips = {   // BAC sound files from the site, played at the Sounds volume (kept after the first time)
+  bufs: new Map(), ctx: null,
+  async play(file) {
+    const url = CONFIG.SITE + file; let buf = this.bufs.get(url);
+    if (!buf) {
+      try { const r = await P.fetch(url); if (P.ok(r)) buf = await r.arrayBuffer(); } catch (e) { buf = null; }
+      if (!buf) { try { const r = await fetch(url); if (r.ok) buf = await r.arrayBuffer(); } catch (e) { buf = null; } }
+      if (!buf) return false; this.bufs.set(url, buf);
+    }
+    try {
+      if (!this.ctx || this.ctx.state === "closed") this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
+      const ab = await this.ctx.decodeAudioData(buf.slice(0)), src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      g.gain.value = Math.max(0, Math.min(1, (settings.soundVolume ?? 80) / 100)); src.buffer = ab; src.connect(g); g.connect(this.ctx.destination); src.start();
+      return true;
+    } catch (e) { return false; }
+  },
+};
 const Hourly = {
-  FILE: "betterbac/sounds/mortimer-another-hour.mp3", hour: null, buf: null, ctx: null,
+  FILE: "betterbac/sounds/mortimer-another-hour.mp3", hour: null,
   check(now) {
     const c = App.callInfo(), hr = c && c.start && c.live ? Math.floor((now - c.start) / HOUR) : null, was = this.hour;
     this.hour = hr;
@@ -568,21 +601,7 @@ const Hourly = {
     if (!settings.hourly || !Discord.inCall().includes(Discord.me())) return;
     setTimeout(() => this.play(), now - celebratedAt < 3000 ? 1500 : 0);
   },
-  async play() {
-    const url = CONFIG.SITE + this.FILE;
-    if (!this.buf) {
-      try { const r = await P.fetch(url); if (P.ok(r)) this.buf = await r.arrayBuffer(); } catch (e) { this.buf = null; }
-      if (!this.buf) { try { const r = await fetch(url); if (r.ok) this.buf = await r.arrayBuffer(); } catch (e) { this.buf = null; } }
-      if (!this.buf) return false;
-    }
-    try {
-      if (!this.ctx || this.ctx.state === "closed") this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
-      const ab = await this.ctx.decodeAudioData(this.buf.slice(0)), src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-      g.gain.value = Math.max(0, Math.min(1, (settings.soundVolume ?? 80) / 100)); src.buffer = ab; src.connect(g); g.connect(this.ctx.destination); src.start();
-      return true;
-    } catch (e) { return false; }
-  },
+  play() { return Clips.play(this.FILE); },
 };
 
 /* ================================== 7b. WHEN BAC CALLS YOU: THE RING SCREEN AND RINGTONES ================================== */
@@ -1726,7 +1745,7 @@ const Tab = {
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
-      settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: p => { if (p !== "settings" && settings.lastPage !== p) { settings.lastPage = p; saveSettings(); } }, loadPage: () => settings.lastPage,
+      settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: () => {}, loadPage: () => null,   // (the tab always opens on Overview: nothing's remembered)
       addme: async () => { if (!Discord.gc() || !Reporter.okAt) return []; const r = await P.json(CONFIG.API + "/bb/addme/list?key=" + Reporter.key); return r.ok ? r.j.list || [] : []; },
       buttons: () => {
         const b = [];
@@ -1819,12 +1838,12 @@ const SettingsPage = {
     toggles(card("Timers", "Wherever Discord shows its own call timer, Discord's stays and BetterBAC's stays out."), ["headerTimer", "jumpStart", "dmTimer", "msgTimer", "voiceTimer"]);
     const ring = card("When the call rings you"); toggles(ring, ["ringScreen", "ringtone"]); this.rings = h("div", "bbs-rings"); ring.appendChild(this.rings); this.drawRings(); toggles(ring, ["ringTell"]);
     toggles(card("Milestones and celebrations"), ["milestones", "cheers", "confetti", "chime"]);
-    const snd = card("Sounds"); toggles(snd, ["hourly"]);
+    const snd = card("Sounds"); toggles(snd, ["hourly", "achSound"]);
     const sv = document.createElement("input"); sv.type = "range"; sv.min = 0; sv.max = 100; sv.value = settings.soundVolume ?? 80; sv.className = "bbs-vol"; sv.setAttribute("aria-label", "Sounds volume");
     sv.onchange = () => { settings.soundVolume = +sv.value; saveSettings(); };
     const hear = h("button", "bbs-btn", "Play it"); hear.onclick = async () => { hear.disabled = true; if (!(await Hourly.play())) P.toast("Couldn't play it. Check your connection.", "warn"); setTimeout(() => { hear.disabled = false; }, 3600); };
     const sc = h("div", "bbs-ringc"); sc.appendChild(h("span", "bbs-muted", "Volume")); sc.appendChild(sv); sc.appendChild(hear);
-    row(snd, "Hear it", "Mortimer's line, at this volume.", sc);
+    row(snd, "Hear it", "Mortimer's hourly line, at this volume.", sc);
     toggles(card("Around Discord"), ["tab", "nameBadges", "profileBadge"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {

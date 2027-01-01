@@ -514,6 +514,15 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.7 (January 2027)
+- **Celebrations right on time:** between its checks of the leaderboards (every 2 minutes), BetterBAC counts call time forward
+  for whoever's still in the call (the server's number + the time since it counted), so call time achievements, days and
+  hundreds of hours pop up the second they happen instead of a few minutes later. A new record crowd shows the moment the call
+  has more people than ever (and isn't said again when the leaderboards catch up).
+- **Mortimer for achievements** (Settings → Sounds, on): Mortimer's guarantee line (`poly/sfx/vo-guarantee.mp3`) plays with each
+  achievement celebration, in place of the chime, at the Sounds volume.
+- The tab always opens on Overview (it doesn't remember the last page any more).
+
 ### BetterBAC 0.4.6 (January 2027)
 - **The average number of people in the call** now shows wherever everyone's time added up does: each hour of Today (point at a
   bar), the leaderboards' Today / This week / This month / All time summary, and the calendar's days (History). It's everyone's
