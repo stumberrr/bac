@@ -76,6 +76,22 @@ body.idle .bar .ic,body.idle .pill{opacity:0}body.idle{cursor:none}
 .face div{min-width:0;display:flex;flex-direction:column;line-height:1.15}
 .face b{font-size:calc(14px*var(--k));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .face small{font-size:calc(12px*var(--k));color:var(--mut);font-variant-numeric:tabular-nums}
+.tv{display:grid;gap:calc(14px*var(--k));width:100%;animation:tvIn .6s ease}
+.tv h2{margin:0 0 calc(4px*var(--k));font-size:calc(30px*var(--k));letter-spacing:.01em;text-align:center}
+.tv .cols{margin:0}body.tvon .hero,body.tvon #cols,body.tvon #cols2{display:none!important}.tvl{list-style:none;margin:calc(10px*var(--k)) 0 0;padding:0;display:grid;gap:calc(8px*var(--k))}
+.tvl li{display:flex;align-items:center;gap:calc(10px*var(--k));font-size:calc(18px*var(--k));min-width:0}
+.tvl .r{width:1.6em;text-align:right;color:var(--mut);font-weight:800;font-variant-numeric:tabular-nums;flex:none}
+.tvl img,.tvl .ini{width:calc(32px*var(--k));height:calc(32px*var(--k));border-radius:50%;flex:none;object-fit:cover}
+.tvl .ini{display:grid;place-items:center;background:var(--chip,rgba(255,255,255,.15));font-weight:800;font-size:calc(14px*var(--k))}
+.tvl .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.tvl .v{font-variant-numeric:tabular-nums;font-weight:800}
+.tvrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(230px*var(--k)),1fr));gap:calc(12px*var(--k))}
+.tvrec .blk b{display:block;font-size:calc(30px*var(--k));margin:calc(6px*var(--k)) 0 calc(2px*var(--k));font-variant-numeric:tabular-nums}
+.tvrec .who{font-weight:700}.tvrec small{color:var(--mut);font-size:calc(13px*var(--k))}
+.tvdots{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;z-index:5}
+.tvdots i{width:8px;height:8px;border-radius:50%;background:var(--ink);opacity:.3;transition:opacity .3s}.tvdots i.on{opacity:.95}
+@keyframes tvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.tv{animation:none}}
 .more{align-self:center;color:var(--mut);font-size:13px;padding:0 6px}
 .nobody{margin-top:8px;color:var(--mut);font-size:calc(14px*var(--k))}
 .nx{font-weight:800;font-size:calc(clamp(24px,4.4vw,36px)*var(--k));font-variant-numeric:tabular-nums;margin:6px 0 2px}
@@ -137,10 +153,12 @@ label.row{cursor:pointer}
     <section class="blk" id="who"><div class="h"><b id="cnt">-</b><span id="cntT">in the call</span></div><div class="faces" id="faces"></div></section>
     <section class="blk" id="next"><div class="h">Next</div><div class="nx" id="nxN"></div><div class="mut" id="nxIn"></div><div class="prog"><i id="nxBar"></i></div><div class="mut" id="nxWhen"></div></section>
   </div>
+  <div class="tv" id="tv" hidden></div>
   <div class="cols" id="cols2"><section class="blk" id="today"><div class="h">Today</div><div class="chips" id="todayC"></div></section></div>
   <footer class="foot" id="foot"><a href="tracker.html#bbstats" target="_blank" rel="noopener" id="lb">Leaderboards</a><span id="chk"></span></footer>
 </main>
 
+<div class="tvdots" id="tvdots" hidden></div>
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shT">
   <div class="sheetin">
     <header><h2 id="shT">Customize</h2><button class="ic" id="shX" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
@@ -157,6 +175,10 @@ label.row{cursor:pointer}
       <label class="row">Next milestone<input type="checkbox" class="sw" data-show="next"></label>
       <label class="row">Today<input type="checkbox" class="sw" data-show="today"></label>
       <label class="row">Last checked<input type="checkbox" class="sw" data-show="chk"></label>
+    </div>
+    <div class="grp"><h3>TV mode</h3>
+      <label class="row">Take turns with today's leaderboards, this week's and the records<input type="checkbox" class="sw" data-opt="tv"></label>
+      <div class="row"><span>Each one shows for</span><div class="seg" data-k="every"><button data-v="15">15 s</button><button data-v="30">30 s</button><button data-v="60">1 min</button></div></div>
     </div>
     <div class="grp"><h3>Screen</h3>
       <label class="row" id="wakeR">Keep the screen on<input type="checkbox" class="sw" id="wake"></label>
@@ -191,11 +213,12 @@ label.row{cursor:pointer}
   const when = (t, time) => new Date(t).toLocaleString(undefined, Object.assign({ month: "short", day: "numeric", year: "numeric" }, time ? { hour: "numeric", minute: "2-digit" } : {}));
 
   /* ---- your layout (saved on this device) ---- */
-  const DEF = { theme: "call", clock: "boxes", size: "m", show: { secs: true, day: true, sub: true, who: true, next: true, today: true, chk: true }, idle: true, wake: false };
+  const DEF = { theme: "call", clock: "boxes", size: "m", show: { secs: true, day: true, sub: true, who: true, next: true, today: true, chk: true }, idle: true, wake: false, tv: false, every: "30" };
   let opt = DEF;
   try { const o = JSON.parse(localStorage.getItem("bac-live") || "null"); if (o) opt = Object.assign({}, DEF, o, { show: Object.assign({}, DEF.show, o.show) }); } catch (e) { /* */ }
   const qs = new URLSearchParams(location.search);   // (live.html?theme=black&clock=line&size=l, for a screen you set up once)
-  for (const k of ["theme", "clock", "size"]) if (qs.get(k)) opt[k] = qs.get(k);
+  for (const k of ["theme", "clock", "size", "every"]) if (qs.get(k)) opt[k] = qs.get(k);
+  if (qs.get("tv")) opt.tv = qs.get("tv") !== "0";
   const save = () => { try { localStorage.setItem("bac-live", JSON.stringify(opt)); } catch (e) { /* */ } };
   function applyLook() {
     body.className = body.className.replace(/\b(th|sz)-\S+/g, "").trim() + ` th-${opt.theme} sz-${opt.size}`;
@@ -203,7 +226,7 @@ label.row{cursor:pointer}
     for (const el of document.querySelectorAll("[data-show]")) el.checked = !!opt.show[el.dataset.show];
     for (const el of document.querySelectorAll("[data-opt]")) el.checked = !!opt[el.dataset.opt];
     $("day").hidden = !opt.show.day; $("sub").hidden = !opt.show.sub; $("chk").hidden = !opt.show.chk;
-    lastKey = ""; draw(Date.now());
+    lastKey = ""; draw(Date.now()); tvSet();
     const meta = document.querySelector('meta[name="theme-color"]'); meta.content = opt.theme === "light" ? "#f3f4fa" : opt.theme === "black" ? "#000000" : "#101119";
   }
 
@@ -219,6 +242,42 @@ label.row{cursor:pointer}
   }
   setInterval(() => { if (document.visibilityState === "visible") load(); }, 60e3);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - gotAt > 30e3) load(); if (document.visibilityState === "visible") wakeOn(); });
+
+  /* ---- TV mode: the live view takes turns with today's leaderboards, this week's and the records (from /bb/stats, every 5 minutes) ---- */
+  let stats = null, statsAt = 0, tvI = 0, tvT = 0;
+  const PANELS = ["call", "today", "week", "records"];
+  async function loadStats() {
+    try { const r = await fetch(API + "/bb/stats", { cache: "no-store" }); if (r.ok) { stats = await r.json(); statsAt = Date.now(); } } catch (e) { /* the live view still works */ }
+  }
+  const person = uid => (stats && stats.people && stats.people[uid]) || {};
+  const face = uid => { const p = person(uid), n = p.n || "?"; return p.a ? `<img src="${esc(p.a)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ini',textContent:'${esc(n.slice(0, 1).toUpperCase()).replace(/'/g, "")}'}))">` : `<span class="ini">${esc(n.slice(0, 1).toUpperCase())}</span>`; };
+  const top = (list, fmt, empty) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v">${fmt(v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
+  const day = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  function tvHtml(k) {
+    if (!stats) return `<p class="subl" style="text-align:center">Loading the leaderboards…</p>`;
+    const n = v => nf(v);
+    if (k === "today") return `<h2>Today</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.today && stats.today.time, hms, "Nobody yet today.")}</section><section class="blk"><div class="h">Messages</div>${top(stats.today && stats.today.msgs, n, "No messages yet today.")}</section></div>`;
+    if (k === "week") return `<h2>This week</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.lb && stats.lb.week, hms, "Nobody yet this week.")}</section><section class="blk"><div class="h">Messages</div>${top(stats.lb && stats.lb.weekMsgs, n, "No messages yet this week.")}</section></div>`;
+    const r = stats.rec || {}, items = [];
+    if (r.peak) items.push(["Most people at once", r.peak.n + " people", "", when(r.peak.at, true)]);
+    if (r.long) items.push(["Longest session", hms(r.long.ms), person(r.long.uid).n || "", (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true), r.long.end ? null : r.long]);
+    if (r.msgDay) items.push(["Most messages in one day", nf(r.msgDay.n), person(r.msgDay.uid).n || "", day(r.msgDay.day)]);
+    const st = Object.entries(stats.people || {}).filter(([, p]) => p.st > 0), best = Math.max(0, ...st.map(([, p]) => p.st)), tied = st.filter(([, p]) => p.st === best);
+    if (best && tied.length <= 5) items.push(["Longest streak", best + (best === 1 ? " day" : " days"), tied.map(([, p]) => p.n).join(", "), "days in a row in the call" + (tied.length > 1 ? " (tied)" : "")]);
+    return `<h2>Records</h2>${items.length ? `<div class="tvrec">${items.map(([t, v, who, note, going]) => `<section class="blk"><div class="h">${t}</div><b${going ? ` data-long="${esc(going.uid)}" data-base="${+going.ms || 0}"` : ""}>${esc(v)}</b>${who ? `<div class="who">${esc(who)}</div>` : ""}<small>${esc(note)}</small></section>`).join("")}</div>` : `<p class="subl" style="text-align:center">No records yet.</p>`}`;
+  }
+  function tvShow() {
+    const k = PANELS[tvI % PANELS.length], on = opt.tv && k !== "call";
+    $("tv").hidden = !on; body.classList.toggle("tvon", on);
+    if (on) { $("tv").innerHTML = tvHtml(k); $("tv").style.animation = "none"; void $("tv").offsetWidth; $("tv").style.animation = ""; }
+    $("tvdots").hidden = !opt.tv; $("tvdots").innerHTML = PANELS.map((x, i) => `<i class="${i === tvI % PANELS.length ? "on" : ""}" title="${x}"></i>`).join("");
+  }
+  function tvSet() {
+    clearInterval(tvT); if (!opt.tv) { tvI = 0; tvShow(); return; }
+    if (!stats || Date.now() - statsAt > 5 * MIN) loadStats().then(tvShow);
+    tvShow();
+    tvT = setInterval(() => { if (document.visibilityState !== "visible") return; tvI = (tvI + 1) % PANELS.length; if (PANELS[tvI] !== "call" && Date.now() - statsAt > 5 * MIN) loadStats(); tvShow(); }, (Number(opt.every) || 30) * S);
+  }
 
   /* ---- drawing ---- */
   let lastKey = "";
@@ -238,6 +297,10 @@ label.row{cursor:pointer}
   function draw(now) {
     const st = C.state(now), to = st.end ? st.end : now, key = Math.floor(now / S) + "|" + (gotAt || 0);
     if (key === lastKey) return; lastKey = key;
+    for (const el of document.querySelectorAll("#tv [data-long]")) {   // TV mode: a longest session that's still going keeps counting while they're in the call
+      const still = live && !st.ended && stats && live.in.some(x => x[0] === el.dataset.long), t = hms(+el.dataset.base + (still ? Math.max(0, now - (stats.proc || stats.at || now)) : 0));
+      if (el.textContent !== t) el.textContent = t;
+    }
     const [c1, c2, ct] = st.colors, r = document.documentElement.style; r.setProperty("--c1", c1); r.setProperty("--c2", c2); r.setProperty("--ct", ct);
     // status
     const checked = st.checked, stale = checked && now - checked > 10 * MIN;
@@ -290,7 +353,7 @@ label.row{cursor:pointer}
   addEventListener("keydown", e => { if (e.key === "Escape") sheet.hidden = true; });
   for (const seg of document.querySelectorAll(".seg")) seg.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; opt[seg.dataset.k] = b.dataset.v; save(); applyLook(); });
   for (const el of document.querySelectorAll("[data-show]")) el.onchange = () => { opt.show = Object.assign({}, opt.show, { [el.dataset.show]: el.checked }); save(); applyLook(); };
-  for (const el of document.querySelectorAll("[data-opt]")) el.onchange = () => { opt[el.dataset.opt] = el.checked; save(); idle(); };
+  for (const el of document.querySelectorAll("[data-opt]")) el.onchange = () => { opt[el.dataset.opt] = el.checked; save(); idle(); if (el.dataset.opt === "tv") tvSet(); };
   // full screen, and keeping the screen on
   const fsOk = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
   $("fsB").hidden = !fsOk;

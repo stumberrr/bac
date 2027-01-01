@@ -536,6 +536,10 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - **Customize** (the sliders button, saved on the device): theme (Call colors, Dark, Black, Light), clock (Boxes, Days, Hours),
   size, what shows, keep the screen on, hide the buttons when idle, full screen. A screen set up once can use the address:
   `live.html?theme=black&clock=line&size=l`.
+- **TV mode** (Customize → TV mode, off until turned on): the page takes turns showing the clock, today's leaderboards (call time
+  and messages), this week's and the records, for a second screen or a meetup. Each one shows for 15 seconds, 30 seconds or a
+  minute, with dots at the bottom. It uses `/bb/stats` (the same as the tracker, every 5 minutes). A still-going longest session
+  keeps counting. Address: `live.html?tv=1&every=30&size=l`.
 - **It's an app:** `live.webmanifest` + `live-sw.js` (the service worker, registered for live.html only, so the games aren't
   touched). Add to Home Screen works on phones and computers, and it opens offline (the clock keeps counting). Icons:
   `img/icons/live-*.png`.
