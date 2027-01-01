@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.4
+ * @version 0.6.6
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -155,6 +155,11 @@ const Discord = {
     for (const [u, v] of Object.entries(this.voiceStates())) { const f = v ? (v.selfMute || v.mute || v.self_mute ? 1 : 0) | (v.selfDeaf || v.deaf || v.self_deaf ? 2 : 0) : 0; if (f) out[String(u)] = f; }
     return out;
   },
+  media() {   // who's screen sharing (1) or has a camera on (2), and 4 when this install can see their camera hasn't changed for a minute
+    const out = {};
+    for (const [u, v] of Object.entries(this.voiceStates())) { if (!v) continue; const s = v.selfStream || v.self_stream, c = v.selfVideo || v.self_video, f = (s ? 1 : 0) | (c ? 2 : 0) | (c && !s && CamCheck.still(String(u)) ? 4 : 0); if (f) out[String(u)] = f; }
+    return out;
+  },
   myVoice() { try { return this.Selected.getVoiceChannelId(); } catch (e) { return null; } },
   viewing() { try { return this.Selected.getChannelId(); } catch (e) { return null; } },
   person(uid) { try { const u = this.Users.getUser(uid); return u ? [u.username || null, u.globalName || u.global_name || null, u.avatar || null] : null; } catch (e) { return null; } },
@@ -226,7 +231,7 @@ const Reporter = {
     const body = { v: App.version, key: this.key, me, gc, callKnown: call !== undefined, seen: now - Discord.connectedAt > 60e3 };
     let mk = "", pk = "";
     if (gc) {
-      if (call && call.msg) body.call = { msg: call.msg, in: Discord.inCall(), vs: Discord.voiceFlags() };
+      if (call && call.msg) body.call = { msg: call.msg, in: Discord.inCall(), vs: Discord.voiceFlags(), md: Discord.media() };
       else if (call === null) { body.call = null; if (this.goneAt) body.gone = { at: this.goneAt }; }
       if (this.ended) body.ended = this.ended;
       const members = Discord.members(), ids = new Set([...members, ...(body.call ? body.call.in : []), me]), people = {};
@@ -299,7 +304,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -348,7 +353,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); Passes.tick(now); TempMute.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -402,6 +407,7 @@ const TopBtn = {
 // the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
 const Talk = {
   on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {}, known: {},
+  load() { const s = P.load("speechDone", null); if (s && s.day === et(Date.now()).day && s.done) { this.done = s.done; this.best = Object.assign({}, s.done); } },   // (after a reload: today's speeches again, and sent again in case the server missed them)
   NOISE: 90e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 90 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
@@ -426,6 +432,7 @@ const Talk = {
     if (!this.best[u] || ms > this.best[u][0]) this.best[u] = [ms, c.s];
     if (!this.done[u] || ms > this.done[u][0]) this.done[u] = [ms, c.s];   // (kept here too: the leaderboard shows it before the server has it)
     if (ms > (this.known[u] || 0)) Reporter.soonish(2000);   // (a new best: tell the server now, not at the next report)
+    P.save("speechDone", { day: et(Date.now()).day, done: this.done });   // (a reload of Discord keeps today's, till the server has them)
   },
   effect(e) {   // a soundboard sound: Discord lights their ring while it plays, but that's not talking (sounds are 5 seconds at most)
     if (!e || !e.soundId || !this.here()) return; const u = String(e.userId || ""); if (!u) return;
@@ -445,9 +452,11 @@ const Talk = {
       if (!this.on[u] && now - c.e > this.GAP) { this.finish(u); if (this.done[u]) out[u] = Math.max(out[u] || 0, this.done[u][0]); continue; }   // (it just ended)
       if (c.noise || (this.on[u] && now - (this.run[u] || now) > this.NOISE)) continue;
       const ms = (this.on[u] ? now : c.e) - c.s; if (ms >= 3000 && ms <= this.LONG && ms > (out[u] || 0)) out[u] = ms;
+      if (ms > (this.known[u] || 0) + 3000 && ms - ((this.sentMs || (this.sentMs = {}))[u] || 0) >= 10000) { this.sentMs[u] = ms; Reporter.soonish(2000); }   // (beating their best right now: the server gets it every 10 seconds or so)
     }
     return out;
   },
+  ongoing(u, now) { const c = this.sp[u]; if (!c || c.noise || !this.here() || (this.on[u] && now - (this.run[u] || now) > this.NOISE) || (!this.on[u] && now - c.e > this.GAP)) return 0; return (this.on[u] ? now : c.e) - c.s; },   // (your speech going on right now)
   talking(now) { const out = new Set(); if (!this.here()) return out; for (const [u, t] of Object.entries(this.on)) if (now - (this.run[u] || t) <= this.NOISE) out.add(u); return out; },
   takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): not while the ring's been on 20 seconds straight, and only with a pause every 20 seconds or so
     const b = this.best; this.best = {};
@@ -590,7 +599,7 @@ const Away = {
 // what's been seen once isn't said again (the first check only remembers what's there).
 const Passes = {   // every leaderboard as it is right now (the server's numbers + what this install saw since), every 5 seconds
   at: 0, sAt: 0, busy: false, s: null, prev: null, day: null, said: {}, snd: 0, shown: [],
-  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks", duos: "Best duos" },
+  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks", duos: "Best duos", stream: "Screen sharing", cam: "Camera" },
   PER: { day: " today", week: " this week", month: " this month", all: "" },
   tick(now) {
     if ((!settings.passAlerts && !settings.top3Alerts) || !Reporter.okAt || !Discord.gc()) { this.prev = null; return; }
@@ -616,6 +625,8 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
       if (add) for (const [u, v] of Object.entries(add)) if (!vals.has(u) && v > 0 && ok(u)) vals.set(u, v);
       out[key] = [...vals].sort((a, b) => b[1] - a[1]).map(x => x[0]);
     }
+    const md = Discord.media() || {};
+    for (const [m, ok] of [["stream", f => f & 1], ["cam", f => (f & 2) && !(f & 4)]]) { const vals = new Map(((s.lb || {})[m] || []).map(x => [String(x[0]), x[1] + (on && live.has(String(x[0])) && ok(md[x[0]] || 0) ? Math.max(0, now - ref) : 0)])); out[m + "|"] = [...vals].sort((a, b) => b[1] - a[1]).map(x => x[0]); }
     const fl = Discord.voiceFlags() || {}, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];   // best duos: pairs ("a&b"), counting up while both are in, unmuted and undeafened
     out["duos|"] = (s.duos || []).map(([a, b, ms]) => [a + "&" + b, ms + (both(a, b) ? Math.max(0, now - ref) : 0)]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
     return out;
@@ -654,6 +665,28 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     const m = pick.find(c => c.good !== undefined);
     if (m && settings.passSounds !== false && now - this.snd > 15000) { this.snd = now; Clips.play(m.good ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {}); }   // (a good sound up, a bad one down)
   },
+};
+
+// A camera showing the same picture for a minute (frozen, covered, pointed at a wall) doesn't count on the Camera leaderboard.
+// Only a camera that's already on your screen in the call is looked at: a 16x9 thumbnail every 10 seconds, and nothing of it leaves your computer.
+const CamCheck = {
+  last: {}, diffs: {}, at: 0, cv: null,
+  tick(now) {
+    if (now - this.at < 10e3) return; this.at = now;
+    const seen = new Set();
+    for (const v of document.querySelectorAll("video")) {
+      const tile = v.closest("[data-selenium-video-tile]"); if (!tile || v.readyState < 2 || !v.videoWidth) continue;
+      const u = String(tile.getAttribute("data-selenium-video-tile") || ""); if (!/^\d{15,21}$/.test(u) || seen.has(u)) continue; seen.add(u);
+      try {
+        const c = this.cv || (this.cv = document.createElement("canvas")); c.width = 16; c.height = 9;
+        const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, 16, 9);
+        const px = g.getImageData(0, 0, 16, 9).data, prev = this.last[u]; this.last[u] = px;
+        if (prev) { let d = 0; for (let i = 0; i < px.length; i += 4) d += Math.abs(px[i] - prev[i]) + Math.abs(px[i + 1] - prev[i + 1]) + Math.abs(px[i + 2] - prev[i + 2]); this.diffs[u] = (this.diffs[u] || []).concat(d / 432).slice(-6); }
+      } catch (e) { /* (can't look at this one) */ }
+    }
+    for (const u of Object.keys(this.last)) if (!seen.has(u)) { delete this.last[u]; delete this.diffs[u]; }
+  },
+  still(u) { const l = this.diffs[u]; return !!(l && l.length >= 6 && l.every(d => d < 2)); },
 };
 
 // Temp mute: Discord's own right-click "Mute" (just for you), with a timer that unmutes them again, even after a restart.
@@ -1543,6 +1576,7 @@ const StatsUI = {
       if (!ids.length) { box.innerHTML = '<div class="bbs-muted">Nobody right now.</div>'; return; }
       const vf = flagsNow(), deaf = ids.filter(u => vf[u] & 2).length, mute = ids.filter(u => vf[u] === 1).length;
       box.innerHTML = `<div class="bbs-nowsum">${[`${ids.length} ${ids.length === 1 ? "person" : "people"} in the call`, deaf ? deaf + " deafened" : "", mute ? mute + " muted" : ""].filter(Boolean).join(" · ")}</div>` + ids.map(uid => `<div class="bbs-person${vf[uid] & 2 ? " deaf" : ""}" data-p="${esc(uid)}">${avatar(uid)}<div><b>${esc(who(uid).name)}${vf[uid] ? ` <i class="bbs-vf" data-tip="${vf[uid] & 2 ? "Deafened" : "Muted"}">${vf[uid] & 2 ? VF_DEAF : VF_MUTE}</i>` : ""}</b><span class="bbs-sess" data-start="${starts.get(uid) || ""}">${starts.get(uid) ? "" : "just joined"}</span></div></div>`).join("");
+      if (env.tempMute && ids.length > 1) box.insertAdjacentHTML("beforeend", '<div class="bbs-muted bbs-tmhint">Someone too loud? Click their name for Temp mute (just for you), or right-click them in Discord.</div>');
     }
     const OVP = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const ovFrom = k => { const t = sday(); return k === "week" ? addDay(t, -new Date(t + "T12:00:00Z").getUTCDay()) : k === "month" ? t.slice(0, 8) + "01" : "2026-01-01"; };   // (All time: every hour BetterBAC has)
@@ -1598,7 +1632,7 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"], ["days", "Days in the call"], ["duos", "Best duos"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"], ["days", "Days in the call"], ["duos", "Best duos"], ["stream", "Screen sharing"], ["cam", "Camera"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const boardList = s => {   // the list for the metric and period picked
       const lb = s.lb || {}, t = s.today || {};
       if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
@@ -1613,6 +1647,7 @@ const StatsUI = {
       for (const o of [m, tk, sp]) for (const u of Object.keys(o)) if (!ok(u)) delete o[u];
       return { msgs: m, talk: tk, sp };
     }
+    const mdNow = () => (env.media ? env.media() : (ui.stats && ui.stats.md) || {}), mdOn = (metric, u) => { const f = mdNow()[u] || 0; return metric === "stream" ? !!(f & 1) : (f & 2) && !(f & 4); };
     function liveList(list, metric, s, la) {   // a leaderboard as it is right now: [uid, value now, the server's value, ...], biggest first
       const now = Date.now(), live = liveSet(), ref = s.proc || s.at, starts = new Map((s.inNow || []).map(x => [x[0], x[1]])), on = call().live;
       const out = list.map(x => {
@@ -1622,9 +1657,11 @@ const StatsUI = {
         if (metric === "msgs") v += la.msgs[x[0]] || 0;
         if (metric === "talk") v += la.talk[x[0]] || 0;
         if (metric === "speech" && (la.sp[x[0]] || 0) > v) v = la.sp[x[0]];   // (a speech going on right now, longer than their best)
+        if ((metric === "stream" || metric === "cam") && on && live.has(x[0]) && mdOn(metric, x[0])) v += Math.max(0, now - ref);
         return [x[0], v, x[1], ...x.slice(2)];
       });
       const add = metric === "msgs" ? la.msgs : metric === "talk" ? la.talk : metric === "speech" ? la.sp : null;
+      if ((metric === "stream" || metric === "cam") && on) { const has = new Set(list.map(x => x[0])); for (const u of live) if (!has.has(u) && people()[u] && mdOn(metric, u)) out.push([u, Math.max(0, now - ref), 0]); }   // (started today: shows right away)
       if (add) { const has = new Set(list.map(x => x[0])); for (const [u, v] of Object.entries(add)) if (!has.has(u) && v > 0) out.push([u, v, 0]); }
       return out.sort((a, b) => b[1] - a[1]);
     }
@@ -1661,13 +1698,15 @@ const StatsUI = {
         const rows = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START); return avgText(rows.reduce((a, x) => a + (x[1] || 0), 0), rows.reduce((a, x) => a + (x[4] || 0), 0));
       })();
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b data-lvm="${tot[1]}">${nf(tot[1] + Object.values(la.msgs).reduce((a, v) => a + v, 0))}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
-      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 90 seconds straight (like white noise or music in a mic).</p>';
+      if (ui.metric === "stream") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time screen sharing in the call. Counted since BetterBAC 0.6.5.</p>';
+      if (ui.metric === "cam") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time with a camera on in the call. Counted since BetterBAC 0.6.5. A camera showing the same picture for a minute (frozen, covered or pointed at a wall) doesn\'t count: BetterBAC checks a tiny thumbnail on the screen of someone in the call, and nothing of it leaves their computer.</p>';
+      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 90 seconds straight (like white noise or music in a mic).</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
-      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : "Nothing here yet."}</li>`; return; }
+      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : ui.metric === "stream" ? "Nobody's been counted screen sharing yet." : ui.metric === "cam" ? "Nobody's been counted with a camera on yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
       const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days"), days: v => nf(v) + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
       const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
-      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}${x[0] === fl ? " flash" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[2]}" data-kind="${ui.metric}"` : ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech" ? ` data-lvu="${esc(x[0])}"` : ""}>${fmt(x[1])}</span></li>`).join("");
+      ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}${x[0] === fl ? " flash" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[2]}" data-kind="${ui.metric}"` : ["msgs", "talk", "speech", "stream", "cam"].includes(ui.metric) ? ` data-lvu="${esc(x[0])}"` : ""}>${fmt(x[1])}</span></li>`).join("");
       tickTimes(Date.now());
     }
     function tickTimes(now) {   // call time keeps counting for whoever's in the call: the server's number + the time since it was counted
@@ -1938,7 +1977,9 @@ const StatsUI = {
       const w = who(d.uid), all = badgesOf(pp, true);
       const years = [...new Set(d.days.map(x => +x[0].slice(0, 4)).concat([+today.slice(0, 4)]))].sort();
       const starOn = env.stars && env.stars.has(d.uid), starB = env.stars && d.uid !== (env.me && env.me()) ? `<button class="bbs-btn sm bbs-starb${starOn ? " on" : ""}" data-star="${esc(d.uid)}" data-tip="Join alerts: BetterBAC tells you when they join the call, or unmute or undeafen"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 2.5 2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.3l6.6-.8 2.9-6Z"/></svg><span>${starOn ? "Starred" : "Star"}</span></button>` : "";
-      put(`<div class="bbs-profwrap"><div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}${starB}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
+      const tmL = env.tempMute && d.uid !== (env.me && env.me()) ? env.tempMute.left(d.uid) : null;
+      const tmB = tmL == null ? "" : `<select class="bbs-sel sm bbs-tmsel" data-tmute="${esc(d.uid)}" data-tip="Mute them just for you for a while (they're unmuted by themselves when it's up). Also in Discord: right-click them, Temp mute"><option value="">${tmL ? "Temp muted · " + hms(tmL) + " left" : "Temp mute"}</option>${tmL ? '<option value="off">Unmute now</option>' : ""}<option value="600000">10 minutes</option><option value="3600000">1 hour</option><option value="eod">Rest of the day</option><option value="custom">Custom\u2026</option></select>`;
+      put(`<div class="bbs-profwrap"><div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}${starB}${tmB}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
         <div class="bbs-grid">
           <div data-goboard="time|all" data-tip="See the call time leaderboard"><span>Call time</span><b data-uid="${esc(d.uid)}" data-base="${d.tms}">${hms(d.tms)}</b><small>${rank("time")}</small></div>
           <div data-goboard="time|week" data-tip="See this week's leaderboard"><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
@@ -2199,6 +2240,11 @@ const StatsUI = {
       const c = e.target.closest("[data-cmp]"), pw = c && c.closest(".bbs-profwrap"), d = pw && ui.pd.get(pw); if (c && c.value && d) openCompare(d.uid, c.value);
       const pk = e.target.closest("[data-ppick]"); if (pk && pk.value) { ui.pUid = pk.value; drawProfilePage(); }
       const bp = e.target.closest("[data-bpick]"); if (bp && bp.value) { ui.bUid = bp.value; drawBuddies(); }
+      const tm = e.target.closest("[data-tmute]"); if (tm && tm.value && env.tempMute) {
+        const u = tm.dataset.tmute, v = tm.value, T = env.tempMute;
+        if (v === "off") T.unmute(u); else if (v === "custom") T.custom(u); else if (v === "eod") { const dd = new Date(); dd.setHours(24, 0, 0, 0); T.mute(u, dd - Date.now()); } else T.mute(u, +v);
+        const l = T.left(u); tm.options[0].textContent = l ? "Temp muted · " + hms(l) + " left" : "Temp mute"; tm.value = "";
+      }
     });
     root.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.f; if (k && k in form) form[k] = e.target.value; if (e.target.classList.contains("bbs-sugt")) $(".bbs-sugn").textContent = e.target.value.length + " / 1000"; });
 
@@ -2227,7 +2273,7 @@ const StatsUI = {
       if (ui.page === "boards" && ui.stats && ui.metric !== "duos") {   // the leaderboards move while you look: a new order redraws, new messages and talking change the numbers in place
         const s = ui.stats, la = liveAdd(s), ll = liveList(boardList(s), ui.metric, s, la);
         if (lbSig(ll) !== ui.lbSig) drawBoard();
-        if (ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech") {
+        if (["msgs", "talk", "speech", "stream", "cam"].includes(ui.metric)) {
           const f = ui.metric === "msgs" ? v => nf(v) + " msgs" : v => hms(v), by = new Map(ll.map(x => [x[0], [x[1], x[2]]])), talking = env.talkingNow ? env.talkingNow() : new Set();
           ui.upTill = ui.upTill || {};
           for (const el of $$(".bbs-lb [data-lvu]")) {
@@ -2237,6 +2283,7 @@ const StatsUI = {
             if (el.classList.contains("bbs-up") !== up) el.classList.toggle("bbs-up", up);
           }
         }
+        const msp = $(".bbs-lbsum [data-myspeech]"); if (msp) { const ms = env.mySpeech(), tx = ms >= 1000 ? hms(ms) : "not talking"; if (msp.textContent !== tx) msp.textContent = tx; msp.classList.toggle("bbs-up", ms >= 1000); }
         const mc = $(".bbs-lbsum [data-lvm]"); if (mc) { const tx = nf(+mc.dataset.lvm + Object.values(la.msgs).reduce((a, v) => a + v, 0)); if (mc.textContent !== tx) mc.textContent = tx; }
       }
       if (ui.page === "history" && ui.stats) { const f = fameItems(); if (f.sig !== ui.fameSig) drawFame(); }   // (Records: a new record right now shows right away)
@@ -2414,7 +2461,8 @@ const Tab = {
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       sugCheck: () => { SugAlerts.at = 0; SugAlerts.st = null; },
-      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()),   // (what's happened since the server counted: the leaderboards move right away)
+      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()),
+      tempMute: settings.tempMute && Discord.Audio ? { left: u => TempMute.left(u), mute: (u, ms) => TempMute.mute(u, ms), unmute: u => TempMute.unmute(u, true), custom: u => TempMute.custom(u) } : null, media: () => (Discord.gc() ? Discord.media() : null),   // (what's happened since the server counted: the leaderboards move right away)
       stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
       gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
@@ -2731,7 +2779,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
@@ -2804,7 +2852,7 @@ module.exports = class BetterBAC {
   constructor(meta) { if (meta && meta.version) App.version = meta.version; }
   start() {
     P.css(NAME, CSS);
-    Discord.init(); Reporter.init(); Reporter.listen(); Discord.on("SPEAKING", e => Talk.speak(e)); Discord.on("VOICE_CHANNEL_EFFECT_SEND", e => Talk.effect(e));
+    Discord.init(); Reporter.init(); Reporter.listen(); Talk.load(); Discord.on("SPEAKING", e => Talk.speak(e)); Discord.on("VOICE_CHANNEL_EFFECT_SEND", e => Talk.effect(e));
     if (!Discord.Dispatcher || !Discord.Users) P.toast("BetterBAC couldn't find parts of Discord it needs. It may need an update.", "warn");
     Milestones.refresh();
     Ring.hook(); Ring.watchMyRings(); RingPool.load();

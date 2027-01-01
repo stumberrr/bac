@@ -595,6 +595,16 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   every 20 seconds), so reloading Discord doesn't lose them; a new best is sent right away instead of at the next report.
 - Pass alerts include Best duos ("E & F passed you and X on Best duos", and top 10 switches for everyone).
 
+### BetterBAC 0.6.5 and 0.6.6
+- **Screen sharing** and **Camera** leaderboards (`lb.stream`, `lb.cam`, counted from `md` in reports: 1 sharing,
+  2 camera, 4 the camera's picture hasn't changed for a minute). A frozen, covered or still camera doesn't count: an install
+  that has the camera on screen in the call compares 16x9 thumbnails every 10 seconds (nothing leaves the computer).
+- The Longest speech board shows "Your speech right now" while you talk.
+- Temp mute is easier to find: a Temp mute picker on everyone's profile in the BAC tab, and a hint under who's in the call.
+- 0.6.6, longest speech after a reload: today's speeches are kept through a reload (and sent again), a speech beating a
+  best is sent every 10 seconds or so, and the stats add any new best straight away (`speechAt` in `bb_state`: the stats
+  are rebuilt once a minute, but a newer best from `bb_speech` is added to them when they're sent).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

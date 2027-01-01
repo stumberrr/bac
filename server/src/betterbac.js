@@ -194,7 +194,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -217,6 +217,9 @@ async function report(req, env, H) {
     const vs = {}; for (const [u, f] of Object.entries(b.call.vs).slice(0, 40)) if (SNOW.test(u) && [1, 2, 3].includes(+f)) vs[u] = +f;
     const j = JSON.stringify(vs); if (j !== (S.vs || "{}")) st.push(setState(env, "vs", j));
     S.vsNow = j;   // (for call buddies: the flags now; S.vs is still the ones from before)
+    const md = {}; for (const [u, f] of Object.entries((b.call.md && typeof b.call.md === "object" ? b.call.md : {})).slice(0, 40)) if (SNOW.test(u) && +f > 0 && +f < 8) md[u] = +f;   // who's screen sharing (1) or has a camera on (2; 4: the picture hasn't changed for a minute)
+    const mj = JSON.stringify(md); if (mj !== (S.md || "{}")) st.push(setState(env, "md", mj));
+    S.mdNow = mj;
   }
   // who's in the GC right now (only someone in the GC can see that)
   if (b.gc && Array.isArray(b.members)) {
@@ -243,7 +246,10 @@ async function report(req, env, H) {
 async function talkNews(env, now, b, k, S, opted, me) {
   if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
   const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 60 * 60e3 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // each person's longest speech since its last report (or one still going)
-  if (sps.length) await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
+  if (sps.length) {
+    const res = await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
+    if (res.some(r => r && r.meta && r.meta.changes > 0)) await setState(env, "speechAt", String(now)).run();   // (a new best: the leaderboards show it right away, not when the stats are next rebuilt)
+  }
   let T = {}; try { T = JSON.parse(S.talk || "{}") || {}; } catch { T = {}; }
   const lead = T.lead || {}, mine = lead.k === k.hash;
   const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)
@@ -430,6 +436,14 @@ async function presence(env, now, c, call, S, opted, launch) {
       for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) { const kk = act[i] + "|" + act[j]; PR[kk] = (PR[kk] || 0) + dt; }   // (set is sorted, so the pair is always in the same order)
       st.push(setState(env, "pairs", JSON.stringify(PR)));
     }
+    // screen sharing and cameras (a camera with the same picture for a minute doesn't count), at both ends of the stretch
+    let mw = {}, mn = {}; try { mw = JSON.parse(S.md || "{}") || {}; } catch { mw = {}; } try { mn = JSON.parse(S.mdNow || S.md || "{}") || {}; } catch { mn = {}; }
+    const strm = set.filter(u => prev.has(u) && (mw[u] & 1) && (mn[u] & 1)), cams = set.filter(u => prev.has(u) && (mw[u] & 2) && !(mw[u] & 4) && (mn[u] & 2) && !(mn[u] & 4));
+    if (strm.length || cams.length) {
+      let MD = {}; try { MD = JSON.parse(S.media || "{}") || {}; } catch { MD = {}; } MD.s = MD.s || {}; MD.c = MD.c || {};
+      for (const u of strm) MD.s[u] = (MD.s[u] || 0) + dt; for (const u of cams) MD.c[u] = (MD.c[u] || 0) + dt;
+      st.push(setState(env, "media", JSON.stringify(MD)));
+    }
   }
   st.push(setState(env, "proc", now), setState(env, "set", sig));
   await env.DB.batch(st);
@@ -451,7 +465,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs", "media", "md"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -515,6 +529,8 @@ async function buildStats(env, now) {
   let hours = []; try { hours = JSON.parse(S.hours || "[]"); } catch { hours = []; }
   // best duos: the pairs with the most time in the call together, both unmuted and undeafened
   let PR = {}; try { PR = JSON.parse(S.pairs || "{}") || {}; } catch { PR = {}; }
+  let MDS = {}; try { MDS = JSON.parse(S.media || "{}") || {}; } catch { MDS = {}; }
+  const strmM = new Map(), camM = new Map(); for (const [u, ms] of Object.entries(MDS.s || {})) add(strmM, u, ms); for (const [u, ms] of Object.entries(MDS.c || {})) add(camM, u, ms);   // screen sharing, cameras
   const duoM = new Map(); for (const [kk, ms] of Object.entries(PR)) { const [a, c] = kk.split("|").map(root); if (a === c || outSet.has(a) || outSet.has(c)) continue; const d = a < c ? a + "|" + c : c + "|" + a; duoM.set(d, (duoM.get(d) || 0) + ms); }
   const mx = await env.DB.prepare("SELECT MAX(id) AS m FROM bb_msg").first();   // the newest message counted (BetterBAC adds the ones it saw after it, so the numbers move right away)
   return {
@@ -524,7 +540,8 @@ async function buildStats(env, now) {
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
     duos: [...duoM].sort((x, y) => y[1] - x[1]).slice(0, 50).map(([d, ms]) => [...d.split("|"), ms]),   // [one, the other, time together]
-    lb: { speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
+    md: (() => { try { return JSON.parse(S.md || "{}") || {}; } catch { return {}; } })(),   // who's screen sharing (1) or has a camera on (2; 4 frozen) now
+    lb: { stream: top(strmM), cam: top(camM), speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
     talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday), at: (TK.lead && TK.lead.at) || 0 },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]
@@ -550,11 +567,20 @@ function avatarUrl(uid, hash) {
   try { return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(uid) >> 22n) % 6n)}.png`; } catch { return null; }
 }
 async function stats(req, env, H) {
-  const now = Date.now(), c = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'stats'").first();
-  if (c) { try { const j = JSON.parse(c.v); if (now - j.at < STATS_EVERY) return H.json(req, env, j); } catch { /* rebuild */ } }
+  const now = Date.now(), rows = (await env.DB.prepare("SELECT k, v FROM bb_state WHERE k IN ('stats', 'speechAt')").all()).results, c = rows.find(r => r.k === "stats"), sa = +((rows.find(r => r.k === "speechAt") || {}).v || 0);
+  if (c) { try { const j = JSON.parse(c.v); if (now - j.at < STATS_EVERY) { if (sa > j.at) await freshSpeech(env, j); return H.json(req, env, j); } } catch { /* rebuild */ } }
   const j = await buildStats(env, now);
   await setState(env, "stats", JSON.stringify(j)).run();
   return H.json(req, env, j);
+}
+
+async function freshSpeech(env, j) {   // a longest speech that's newer than these stats: added in (each person's best, people on the leaderboards only)
+  try {
+    const ppl = j.people || {}, m = new Map(((j.lb || {}).speech || []).map(x => [x[0], x]));
+    for (const r of (await env.DB.prepare("SELECT uid, ms, at FROM bb_speech").all()).results) if (ppl[r.uid] && (!m.has(r.uid) || r.ms > m.get(r.uid)[1])) m.set(r.uid, [r.uid, r.ms, r.at]);
+    j.lb.speech = [...m.values()].sort((a, b) => b[1] - a[1]);
+  } catch { /* (as it was) */ }
+  return j;
 }
 
 /* ---------- GET /bb/person?uid=…: one person's every day, forever (with accounts merged into theirs) ---------- */
