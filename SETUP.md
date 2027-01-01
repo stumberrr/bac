@@ -615,6 +615,12 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Leaderboard pass sounds for everyone's cards too: "hey look" (BACopoly) when two others in a top 10 switch places
   (your own moves still play "hooray" up and "ohhh" down, and win when both happen; one sound per 15 seconds at most).
 
+### BetterBAC 0.6.9
+- **Daily trivia**, tucked at the bottom of the Overview (closed until you open it): one question a day made from the
+  call's own numbers (the same for everyone: seeded by the New York date), four choices, "Stumberr approved" when right,
+  and your score and streak (kept in BetterBAC's own saved data: `trivia`, `triviaStats`).
+- Profiles list every leaderboard placement (each period for call time, messages and talking; best duo); click one to go there.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

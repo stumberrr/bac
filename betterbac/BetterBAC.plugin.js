@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.8
+ * @version 0.6.9
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -304,7 +304,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.8", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.9", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -1459,6 +1459,7 @@ const StatsUI = {
       <section class="bbs-card bbs-recap" hidden><div class="bbs-cardh"><h2>Last week<span class="bbs-ovd bbs-recapd"></span></h2></div><div class="bbs-recapb"></div></section>
       <section class="bbs-card"><h2>Activity</h2><ol class="bbs-feed"></ol></section>
       <section class="bbs-card"><h2>Links</h2><div class="bbs-links"></div><div class="bbs-foot"></div></section>
+      <details class="bbs-card bbs-trivia"><summary><h2>Daily trivia</h2><span class="bbs-muted bbs-trivst"></span></summary><div class="bbs-triv"></div></details>
       </div>
       <div class="bbs-pg" data-pg="boards">
       <section class="bbs-card"><h2>Leaderboards</h2><div class="bbs-tabs bbs-metric"></div><div class="bbs-tabs bbs-period"></div><div class="bbs-lbsum"></div><ol class="bbs-lb"><li class="bbs-muted">Loading…</li></ol></section>
@@ -1670,6 +1671,41 @@ const StatsUI = {
       return (s.duos || []).map(([a, b, ms]) => [a, b, ms + (both(a, b) ? Math.max(0, now - ref) : 0), ms, both(a, b)]).sort((x, y) => y[2] - x[2]);
     }
     const duoRow = (d, i) => `<li class="bbs-duo"><span class="bbs-rank">#${i + 1}</span><span class="bbs-duoav">${avatar(d[0])}${avatar(d[1])}</span><span class="bbs-name"><span data-p="${esc(d[0])}">${esc(who(d[0]).name)}</span> &amp; <span data-p="${esc(d[1])}">${esc(who(d[1]).name)}</span></span><span class="bbs-val${d[4] ? " bbs-up" : ""}" data-duo="${esc(d[0])}|${esc(d[1])}" data-dbase="${d[3]}">${hms(d[2])}</span></li>`;
+    function trivia() {   // today's question: {q, opts, a (the right option), note}
+      const s = ui.stats, day = sday(), saved = P.load("trivia", null); if (saved && saved.day === day && saved.q) return saved;
+      if (!s) return null;
+      let seed = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7); const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+      const shuffle = l => l.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]), lb = s.lb || {}, nm = u => who(u).name;
+      const pickPeople = (list, q, note) => { if (!list || list.length < 4) return null; const a = list[0][0], opts = shuffle([a, ...shuffle(list.slice(1, 8).map(x => x[0])).slice(0, 3)]); return { q, opts: opts.map(nm), a: opts.indexOf(a), note: note(list[0]) }; };
+      const pickNum = (n, q, note, step) => { if (!(n > 0)) return null; const d = Math.max(1, step || Math.ceil(n * 0.15)), set = new Set([n]); let k = 1; while (set.size < 4) { set.add(rnd() < 0.5 ? n + d * k : Math.max(0, n - d * k)); k++; } const opts = shuffle([...set]); return { q, opts: opts.map(v => nf(v)), a: opts.indexOf(n), note }; };
+      const Q = [
+        () => pickPeople(lb.week, "Who has the most call time this week so far?", x => `${nm(x[0])}, with ${hms(x[1])}.`),
+        () => pickPeople(lb.msgs, "Who has sent the most messages in the BAC GC, ever?", x => `${nm(x[0])}, with ${nf(x[1])}.`),
+        () => pickPeople(lb.long, "Who has the longest session in the call, ever?", x => `${nm(x[0])}: ${hms(x[1])} without leaving.`),
+        () => pickPeople(lb.streak, "Who has the longest streak going right now?", x => `${nm(x[0])}: ${x[1]} days in a row.`),
+        () => pickPeople((s.talk || {}).all, "Who has talked the most in the call?", x => `${nm(x[0])}, with ${hms(x[1])} of talking.`),
+        () => pickPeople(lb.monthMsgs, "Who has sent the most messages this month?", x => `${nm(x[0])}, with ${nf(x[1])}.`),
+        () => s.rec && s.rec.peak ? pickNum(s.rec.peak.n, "What's the most people ever in the call at once?", `${s.rec.peak.n} people, ${when(s.rec.peak.at, true)}.`, 1) : null,
+        () => { const c = call(); if (!c.start) return null; const n = Math.floor((Date.now() - c.start) / DAY); return pickNum(n, "How many whole days has the call been going?", `${nf(n)} days.`, Math.max(3, Math.round(n * 0.05))); },
+        () => { const bp = bestPeriods(s); return bp.day ? (() => { const d = (s.heat || []).filter(x => x[1] > 0 && x[0] !== bp.day.day).slice(-12).map(x => x[0]); if (d.length < 3) return null; const opts = shuffle([bp.day.day, ...shuffle(d).slice(0, 3)]); return { q: "Which day had the most time in the call, everyone together?", opts: opts.map(dayName), a: opts.indexOf(bp.day.day), note: `${dayName(bp.day.day)}: ${hms(bp.day.pms)}.` }; })() : null; },
+      ];
+      for (const i of shuffle(Q.map((_, i) => i))) { const q = Q[i](); if (q && q.a >= 0) { const o = Object.assign({ day }, q); P.save("trivia", o); return o; } }
+      return null;
+    }
+    function drawTrivia() {
+      const box = $(".bbs-triv"); if (!box) return;
+      const q = trivia(), st = P.load("triviaStats", { right: 0, played: 0, streak: 0 });
+      $(".bbs-trivst").textContent = st.played ? `${st.right} right of ${st.played} · streak ${st.streak}` : "";
+      if (!q) { box.innerHTML = '<div class="bbs-muted">No question yet today.</div>'; return; }
+      box.innerHTML = `<p class="bbs-trivq">${esc(q.q)}</p><div class="bbs-trivo">${q.opts.map((o, i) => `<button class="bbs-btn${q.pick != null ? (i === q.a ? " right" : i === q.pick ? " wrong" : "") : ""}" data-triv="${i}"${q.pick != null ? " disabled" : ""}>${esc(o)}</button>`).join("")}</div>${q.pick != null ? `<p class="bbs-muted">${q.pick === q.a ? "Stumberr Approved. " : "Not this time. "}${esc(q.note || "")} A new one tomorrow.</p>` : '<p class="bbs-muted">One question a day, from the call\'s own numbers.</p>'}`;
+    }
+    function answerTrivia(i) {
+      const q = trivia(); if (!q || q.pick != null) return; q.pick = i; P.save("trivia", q);
+      const st = P.load("triviaStats", { right: 0, played: 0, streak: 0, last: null }), ok = i === q.a;
+      st.played++; if (ok) { st.right++; st.streak = st.last === addDay(q.day, -1) || st.last === q.day ? st.streak + 1 : 1; } else st.streak = 0; st.last = q.day; P.save("triviaStats", st);
+      if (ok && env.clip) env.clip("audio/stumberr-approved.mp3");   // (the trivia voice line from Keep the Call Alive)
+      drawTrivia();
+    }
     function drawBuddies() {
       const s = ui.stats; if (!s) return;
       const dl = liveDuos(s).slice(0, 15); $(".bbs-duos").innerHTML = dl.length ? dl.map(duoRow).join("") : '<li class="bbs-muted">Nobody\'s been counted together yet.</li>';
@@ -1681,6 +1717,24 @@ const StatsUI = {
       };
       if (c && Date.now() - c.at < 60e3) return show(c.d);
       api("/bb/person?uid=" + uid).then(r => { if (!r.ok) return; ui.bCache[uid] = { at: Date.now(), d: r.j }; if (ui.page === "buddies" && (ui.bUid || uid) === uid) show(r.j); }).catch(() => {});
+    }
+    function listFor(s, metric, period) {   // a leaderboard's list, as on the Leaderboards page
+      const lb = s.lb || {}, td = s.today || {};
+      if (metric === "time") return { day: td.time, week: lb.week, month: lb.month, all: lb.time }[period] || [];
+      if (metric === "msgs") return { day: td.msgs, week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[period] || [];
+      if (metric === "talk") return (s.talk || {})[period] || [];
+      return lb[metric] || [];
+    }
+    function placesHtml(uid) {   // where someone is on every leaderboard, right now
+      const s = ui.stats; if (!s) return "";
+      const la = liveAdd(s), PER = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]], rows = [];
+      for (const [m, label] of METRICS) {
+        if (m === "duos") { const dl = liveDuos(s), i = dl.findIndex(d => d[0] === uid || d[1] === uid); if (i >= 0) { const d = dl[i]; rows.push(`<div class="bbs-place"><span>${esc(label)}</span><span class="bbs-chips"><span data-goboard="duos|">#${i + 1} with ${esc(who(d[0] === uid ? d[1] : d[0]).name)}</span></span></div>`); } continue; }
+        const pers = ["time", "msgs", "talk"].includes(m) ? PER : [["", ""]], chips = [];
+        for (const [p, pl] of pers) { const ll = liveList(listFor(s, m, p || "all"), m, s, la), i = ll.findIndex(x => x[0] === uid); if (i >= 0) chips.push(`<span data-goboard="${m}|${p}">${pl ? esc(pl) + " " : ""}<b>#${i + 1}</b></span>`); }
+        if (chips.length) rows.push(`<div class="bbs-place"><span>${esc(label)}</span><span class="bbs-chips">${chips.join("")}</span></div>`);
+      }
+      return rows.length ? `<h3>Leaderboards</h3><div class="bbs-places">${rows.join("")}</div>` : "";
     }
     const lbSig = ll => ui.metric + "|" + ui.period + "|" + ll.slice(0, 50).map(x => x[0]).join(",");
     function drawBoard() {
@@ -1990,6 +2044,7 @@ const StatsUI = {
           <div><span>Days in the call</span><b>${nf(d.days.filter(x => x[1] > 0).length)}</b><small>since ${d.first && isFinite(d.first) ? esc(when(d.first)) : "-"}</small></div>
         </div>
         ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day ${esc(paceWhen)}): ${lines.map(esc).join(", ")}.</p>` : ""}
+        ${placesHtml(d.uid)}
         ${(d.buddies || []).length ? `<h3>Call buddies</h3><p class="bbs-muted bbs-budnote">Most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini">${d.buddies.map(([u, ms]) => `<li data-p="${esc(u)}">${avatar(u)}<span class="bbs-name">${esc(who(u).name)}</span><span class="bbs-val">${hms(ms)}</span></li>`).join("")}</ol>` : ""}
         <h3>Every day</h3>${years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-pyear="${y}" class="${y === +today.slice(0, 4) ? "on" : ""}">${y}</button>`).join("")}</div>` : ""}<div class="bbs-pheat"></div><div class="bbs-pday bbs-muted"></div>
         ${d.sessions.length ? `<h3>Longest sessions</h3><ol class="bbs-mini">${d.sessions.slice(0, 5).map(x => `<li><span class="bbs-name">${esc(when(x[0], true))}</span><span class="bbs-val">${hms(x[2])}</span></li>`).join("")}</ol>` : ""}
@@ -2233,6 +2288,7 @@ const StatsUI = {
       const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm],[data-tzclear]"); if (a) return adminAct(a);
       const gb = t.closest("[data-goboard]"); if (gb) { const [m, pe] = gb.dataset.goboard.split("|"); return goBoard(m, pe, pdat ? pdat.uid : ui.profile && ui.profile.uid); }
       const bp = t.closest("[data-bpick]"); if (bp) return;
+      const tv = t.closest("[data-triv]"); if (tv && !tv.disabled) return answerTrivia(+tv.dataset.triv);
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
@@ -2255,7 +2311,7 @@ const StatsUI = {
       const r = await api("/bb/stats").catch(() => ({ ok: false }));
       if (r.ok) ui.stats = r.j;
       if (env.addme) { try { ui.addList = await env.addme(); } catch (e) { ui.addList = []; } drawAdd(ui.addList); }
-      drawNow(); drawToday(); drawRecap(); drawBoard(); drawAch(); drawHist(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); if (!ui.sugAt || Date.now() - ui.sugAt > 5 * MIN) { ui.sugAt = Date.now(); drawSug(); } ui.tick(Date.now());
+      drawNow(); drawToday(); drawRecap(); drawTrivia(); drawBoard(); drawAch(); drawHist(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); if (!ui.sugAt || Date.now() - ui.sugAt > 5 * MIN) { ui.sugAt = Date.now(); drawSug(); } ui.tick(Date.now());
       if (ui.pendingBoard && ui.stats) { const pb = ui.pendingBoard; ui.pendingBoard = null; goBoard(...pb); }
       recheck(); if (ui.page === "profile" && !ui.pDrawn) drawProfilePage();
     };
@@ -2461,7 +2517,7 @@ const Tab = {
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       sugCheck: () => { SugAlerts.at = 0; SugAlerts.st = null; },
-      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()),
+      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()), clip: f => Clips.play(f).catch(() => {}),
       tempMute: settings.tempMute && Discord.Audio ? { left: u => TempMute.left(u), mute: (u, ms) => TempMute.mute(u, ms), unmute: u => TempMute.unmute(u, true), custom: u => TempMute.custom(u) } : null, media: () => (Discord.gc() ? Discord.media() : null),   // (what's happened since the server counted: the leaderboards move right away)
       stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
       gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
@@ -2779,7 +2835,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
