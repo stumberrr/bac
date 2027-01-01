@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BetterBAC · BAC</title>
+<meta name="description" content="BetterBAC: a BetterDiscord plugin for the BAC call. A live call timer, milestone popups, and a Back And Committed tab with leaderboards and stats.">
+<meta name="theme-color" content="#14151d">
+<link rel="icon" href="img/icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="img/icons/favicon-32.png">
+<style>
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/comicbd.ttf) format("truetype"),url(fonts/ComicRelief-Bold.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/Nunito-800.woff2) format("woff2")}
+:root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--cs:"Comic Sans MS","Comic Relief",cursive}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:radial-gradient(circle at 50% -10%,#2a2f5a,var(--bg) 55%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;font-weight:600;min-height:100vh}
+.wrap{max-width:820px;margin:0 auto;padding:16px 14px calc(30px + env(safe-area-inset-bottom,0px))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.back{font-weight:800;text-decoration:none;color:var(--ink);background:var(--card);border-radius:999px;padding:9px 14px;font-size:14px}
+h1{margin:0;font-family:var(--cs);font-size:clamp(26px,5vw,36px)}
+.sub{color:var(--muted);font-size:14px}
+.card{background:var(--card);border-radius:20px;padding:18px;box-shadow:0 10px 30px #0007;margin-top:16px}
+.hero{background:linear-gradient(90deg,var(--c1,#000),var(--c2,#3533CD));text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.hero p{margin:6px 0 0;line-height:1.5}
+.dl{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font:inherit;font-weight:800;font-size:16px;border:0;border-radius:14px;padding:12px 18px;background:var(--ct,#D9FFFF);color:#1a1a2e;text-decoration:none;text-shadow:none}
+.ver{font-size:13px;margin-top:8px}
+h2{margin:0 0 10px;font-size:19px}
+ol.steps{margin:0;padding-left:22px;line-height:1.55}
+ol.steps li{margin:0 0 12px;padding-left:4px}
+ol.steps b{color:#fff}
+.muted{color:var(--muted)}
+ul.feat{margin:0;padding-left:20px;line-height:1.6}
+code{background:var(--card2);border-radius:6px;padding:1px 6px;font-size:13px}
+a{color:#b9bbff}
+.note{font-size:13.5px;color:var(--muted);line-height:1.55}
+.note p{margin:0 0 8px}
+</style>
+</head><body><div class="wrap">
+<header><a class="back" href="index.html">‹ BAC</a><div><h1>BetterBAC</h1><div class="sub">A BetterDiscord plugin for the BAC call</div></div></header>
+
+<section class="card hero">
+  <p>A live timer for the BAC call, milestone popups, and a Back And Committed tab in Discord with leaderboards and stats. For Discord on a computer.</p>
+  <a class="dl" id="dl" href="betterbac/BetterBAC.plugin.js" download="BetterBAC.plugin.js">Download BetterBAC.plugin.js</a>
+  <div class="ver" id="ver"></div>
+</section>
+
+<section class="card">
+  <h2>What it adds</h2>
+  <ul class="feat">
+    <li>How long the call has been going, in the GC, the DM list, the voice panel and on the call message</li>
+    <li>A Back And Committed tab under Quests: the clock, who's in the call, leaderboards, milestones and more</li>
+    <li>A popup when the call hits a milestone</li>
+    <li>It updates itself, and every part can be turned off in its settings</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>How to install it</h2>
+  <ol class="steps">
+    <li><b>Use the regular Discord desktop app.</b> If you switched to Discord's new app (Phoenix), switch back in Discord's settings first. BetterDiscord doesn't work on Phoenix, phones or Chromebooks.</li>
+    <li><b>Get BetterDiscord</b> from <a href="https://betterdiscord.app" target="_blank" rel="noopener">betterdiscord.app</a>. Only download it from there. Run the installer, pick <b>Install BetterDiscord</b>, pick your Discord, and let it restart Discord.</li>
+    <li><b>Download BetterBAC</b> with the button above.</li>
+    <li><b>Open the plugins folder.</b> In Discord, open Settings (the gear next to your name), scroll down to the BetterDiscord section, click <b>Plugins</b>, then <b>Open Plugins Folder</b>. On Windows it's <code>%appdata%\BetterDiscord\plugins</code>.</li>
+    <li><b>Move BetterBAC.plugin.js into that folder.</b> Keep the name ending in <code>.plugin.js</code>.</li>
+    <li><b>Turn it on.</b> BetterBAC shows up in the Plugins list. Flip its switch. The gear next to it has all of its settings.</li>
+  </ol>
+</section>
+
+<section class="card note">
+  <h2>Good to know</h2>
+  <p>It updates itself when Discord starts or refreshes (Ctrl+R).</p>
+  <p>It only reads what your Discord already shows, and it never sends anything to Discord by itself. Client mods like BetterDiscord are against Discord's terms on paper, but nobody is known to have been banned just for using one.</p>
+  <p>You don't need it to be on the leaderboards: everyone in the BAC group chat is counted (call time and message counts, never what anyone says). To be left out, turn off "Count me on the leaderboards" in its settings, or email stumberrr@gmail.com. More in the <a href="privacy.html">privacy page</a>.</p>
+  <p>See the call's stats without Discord on the <a href="tracker.html">tracker</a>.</p>
+</section>
+</div>
+<script src="shared/callclock.js"></script>
+<script>
+(function () {
+  try { const c = BACCall.colors(Date.now()), r = document.documentElement.style; r.setProperty("--c1", c[0]); r.setProperty("--c2", c[1]); r.setProperty("--ct", c[2]); } catch (e) { /* default colors */ }
+  fetch("betterbac/BetterBAC.plugin.js", { cache: "no-store" }).then(r => r.text()).then(t => { const v = (/@version\s+([\d.]+)/.exec(t) || [])[1]; if (v) document.getElementById("ver").textContent = "Version " + v; }).catch(() => {});
+})();
+</script>
+</body></html>

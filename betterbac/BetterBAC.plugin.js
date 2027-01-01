@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.1.2
+ * @version 0.1.3
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -36,6 +36,7 @@ const CONFIG = {
   SITE: "https://stumberrr.github.io/bac/",
   UPDATE_URL: "https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js",
   UPDATE_API: "https://api.github.com/repos/stumberrr/bac/contents/betterbac/BetterBAC.plugin.js?ref=main",   // GitHub's API has the newest push right away (raw can lag a few minutes)
+  DOWNLOAD: "https://stumberrr.github.io/bac/betterbac.html",   // the download page (if an update can't install by itself)
   REPORT_EVERY: 75e3,          // while there's a call, tell the server what we see every 75 seconds
   REPORT_QUIET: 5 * 60e3,      // every 5 minutes when there's no call (or you're not in the GC)
   CHANGE_WAIT: 3e3,            // someone joined or left: wait 3 seconds for more changes, then tell the server
@@ -229,7 +230,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.1.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.1.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -540,7 +541,7 @@ const Updater = {
   timer: 0, asked: null, close: null,
   newer(a, b) { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; },
   async latest() {   // the newest BetterBAC.plugin.js on GitHub: the API first (no delay after a push), then raw as a backup
-    for (const [url, opt] of [[CONFIG.UPDATE_API, { headers: { Accept: "application/vnd.github.raw" } }], [CONFIG.UPDATE_URL + "?t=" + Date.now(), {}]]) {
+    for (const [url, opt] of [[CONFIG.UPDATE_API, { headers: { Accept: "application/vnd.github.raw", "User-Agent": "BetterBAC" } }], [CONFIG.UPDATE_URL + "?t=" + Date.now(), {}]]) {
       try { const r = await P.fetch(url, opt), txt = await r.text(); if (P.ok(r) && txt.includes("module.exports") && /@version\s+[\d.]+/.test(txt)) return txt; } catch (e) { /* try the next one */ }
     }
     return null;
@@ -559,17 +560,16 @@ const Updater = {
     try { if (this.close) this.close(); this.close = BdApi.UI.showNotice(`BetterBAC ${v} is available.`, { type: "info", buttons: [{ label: "Update", onClick: () => { try { this.close && this.close(); } catch (e) { /* */ } this.install(txt, v); } }] }); }
     catch (e) { try { BdApi.UI.showConfirmationModal("BetterBAC update", `BetterBAC ${v} is available. Update now?`, { confirmText: "Update", cancelText: "Later", onConfirm: () => this.install(txt, v) }); } catch (e2) { P.toast(`BetterBAC ${v} is available. Update it in its settings.`, "info"); } }
   },
-  install(txt, v) {
+  install(txt, v) {   // writes the new version over this file; BetterDiscord sees the change and reloads BetterBAC by itself
+    const failed = e => { P.log("update failed", e); P.toast("BetterBAC couldn't update by itself. Get the new version from the BAC site.", "error"); P.open(CONFIG.DOWNLOAD); };
     try {
       const fs = require("fs"), path = require("path");
       const info = BdApi.Plugins.get ? BdApi.Plugins.get(NAME) : null;
       const file = path.join(BdApi.Plugins.folder, (info && info.filename) || "BetterBAC.plugin.js");
-      fs.writeFileSync(file, txt);   // BetterDiscord sees the new file and reloads BetterBAC by itself
-      P.toast(`BetterBAC updated to ${v}.`, "success");
-    } catch (e) {
-      P.log("update failed", e);
-      P.toast("Couldn't update by itself. Download the new BetterBAC.plugin.js from the BAC site.", "error");
-    }
+      const done = () => P.toast(`BetterBAC updated to ${v}.`, "success");
+      if (typeof fs.writeFileSync === "function") { fs.writeFileSync(file, txt); done(); }
+      else fs.writeFile(file, txt, err => (err ? failed(err) : done()));
+    } catch (e) { failed(e); }
   },
   start() { setTimeout(() => this.check(false, true), 3e3); this.timer = setInterval(() => this.check(false), CONFIG.UPDATE_EVERY); },
   stop() { clearInterval(this.timer); try { this.close && this.close(); } catch (e) { /* */ } },
