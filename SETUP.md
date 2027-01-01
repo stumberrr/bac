@@ -645,6 +645,11 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - A little red number on Polls in the BAC tab, and on the Back And Committed item in the DM list: open polls you haven't
   answered (the report answer's `sug.polls`).
 
+### BetterBAC 0.7.3
+- **Progress badges** (top of Achievements, and on every profile): six badges that level up through tiers and colors
+  (Bronze, Silver, Gold, Platinum, Emerald, Ruby, Amethyst, Diamond, Legend) for call time, messages, streak, longest
+  session, talking and days in the call, each with a ring showing how close the next tier is. Worked out from the stats.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
