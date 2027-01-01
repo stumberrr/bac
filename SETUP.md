@@ -514,6 +514,9 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.3 (January 2027)
+- The Jump to the start button shows "Jump to Call Start" when you point at it, in Discord's own tooltip (like Pinned Messages).
+
 ### BetterBAC 0.4.2 (January 2027)
 - **The tab looks selected for real:** 0.4.1 highlighted Friends instead. Now it compares Discord's selected item with a plain one
   part by part (the row's background, the name, the icon) and swaps those colors: ours gets the selected ones, Friends the plain

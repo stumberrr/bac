@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.2
+ * @version 0.4.3
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -261,7 +261,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -380,7 +380,8 @@ const Spots = {
     if (b && !bar.contains(b)) { b.remove(); b = null; }
     if (!b) {
       b = document.createElement("button"); b.type = "button"; b.className = "bbac-jump";
-      b.setAttribute("aria-label", "Jump to when the call started"); b.title = "Jump to when the call started";
+      b.setAttribute("aria-label", "Jump to Call Start");
+      try { BdApi.UI.createTooltip(b, "Jump to Call Start", { side: "bottom" }); } catch (e) { b.title = "Jump to Call Start"; }   // (Discord's own tooltip, like Pinned Messages)
       b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h14a1 1 0 1 1 0 2H5a1 1 0 0 1 0-2Zm7 4a1 1 0 0 1 .7.3l5 5a1 1 0 0 1-1.4 1.4L13 10.4V20a1 1 0 1 1-2 0v-9.6l-3.3 3.3a1 1 0 0 1-1.4-1.4l5-5A1 1 0 0 1 12 7Z"/></svg>';
       b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); if (!Discord.jumpTo(App.callInfo().msg)) P.toast("Couldn't jump there from here.", "warn"); });
     }
