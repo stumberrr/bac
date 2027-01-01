@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.7
+ * @version 0.4.8
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -127,13 +127,19 @@ const Discord = {
     if (!c) return null;
     return { msg: String(c.messageId || c.message_id || ""), ringing: (c.ringing || []).map(String) };
   },
-  inCall() {   // who's in the GC's call right now
-    const V = this.Voice; if (!V) return [];
+  voiceStates() {   // Discord's voice state for everyone in the GC's call, by user
+    const V = this.Voice; if (!V) return {};
     let s = null;
     try { s = V.getVoiceStatesForChannel ? V.getVoiceStatesForChannel(CONFIG.GC) : null; } catch (e) { s = null; }
-    if (Array.isArray(s)) return s.map(x => String(x.userId || x.user_id)).filter(Boolean);
+    if (Array.isArray(s)) return Object.fromEntries(s.filter(x => x && (x.userId || x.user_id)).map(x => [String(x.userId || x.user_id), x]));
     if (!s && V.getAllVoiceStates) { try { s = {}; for (const g of Object.values(V.getAllVoiceStates() || {})) for (const [uid, v] of Object.entries(g || {})) if (v && v.channelId === CONFIG.GC) s[uid] = v; } catch (e) { s = null; } }
-    return Object.keys(s || {});
+    return s || {};
+  },
+  inCall() { return Object.keys(this.voiceStates()); },   // who's in the GC's call right now
+  voiceFlags() {   // who's muted (1) or deafened (2, or 3 with both) in the GC's call: what Discord shows everyone in the call
+    const out = {};
+    for (const [u, v] of Object.entries(this.voiceStates())) { const f = v ? (v.selfMute || v.mute || v.self_mute ? 1 : 0) | (v.selfDeaf || v.deaf || v.self_deaf ? 2 : 0) : 0; if (f) out[String(u)] = f; }
+    return out;
   },
   myVoice() { try { return this.Selected.getVoiceChannelId(); } catch (e) { return null; } },
   viewing() { try { return this.Selected.getChannelId(); } catch (e) { return null; } },
@@ -182,7 +188,7 @@ const ago = ms => { const s = Math.floor((Date.now() - ms) / SEC); return s < 60
 /* ============================================== 5. THE REPORTER ============================================== */
 // Tells the BAC server what this Discord sees. Never talks to Discord.
 const Reporter = {
-  key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", timer: 0, soon: 0,
+  key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", lastVs: "{}", vsT: 0, timer: 0, soon: 0,
   init() {
     this.key = P.load("key", null);
     if (!/^[0-9a-f]{64}$/.test(this.key || "")) { this.key = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); P.save("key", this.key); }
@@ -191,7 +197,7 @@ const Reporter = {
   schedule() { clearTimeout(this.timer); this.timer = setTimeout(() => this.send(), Discord.call() ? CONFIG.REPORT_EVERY : CONFIG.REPORT_QUIET); },
   soonish(ms = CONFIG.CHANGE_WAIT) { clearTimeout(this.soon); this.soon = setTimeout(() => this.send(), ms); },
   async send() {
-    clearTimeout(this.soon);
+    clearTimeout(this.soon); clearTimeout(this.vsT);
     const now = Date.now(), gap = now - this.lastSent;
     if (gap < CONFIG.SERVER_GAP) return this.soonish(CONFIG.SERVER_GAP - gap);
     const me = Discord.me(); if (!me) return this.schedule();
@@ -199,7 +205,7 @@ const Reporter = {
     const body = { v: App.version, key: this.key, me, gc, callKnown: call !== undefined, seen: now - Discord.connectedAt > 60e3 };
     let mk = "", pk = "";
     if (gc) {
-      if (call && call.msg) body.call = { msg: call.msg, in: Discord.inCall() };
+      if (call && call.msg) body.call = { msg: call.msg, in: Discord.inCall(), vs: Discord.voiceFlags() };
       else if (call === null) { body.call = null; if (this.goneAt) body.gone = { at: this.goneAt }; }
       if (this.ended) body.ended = this.ended;
       const members = Discord.members(), ids = new Set([...members, ...(body.call ? body.call.in : []), me]), people = {};
@@ -257,13 +263,15 @@ const Reporter = {
     Discord.on("CALL_CREATE", e => { if (isGC(e.channelId)) { this.goneAt = null; this.soonish(); App.tick(); Ring.check(); } });
     Discord.on("CALL_UPDATE", e => { if (isGC(e.channelId)) { this.soonish(); App.tick(); Ring.check(); } });
     Discord.on("CALL_DELETE", e => { if (isGC(e.channelId)) { this.goneAt = Date.now(); this.soonish(); App.tick(); Ring.check(); } });
-    Discord.on("VOICE_STATE_UPDATES", () => { Ring.check(); const sig = Discord.inCall().sort().join(","); if (sig !== this.lastSet) { this.lastSet = sig; this.soonish(); App.tick(); } });
+    Discord.on("VOICE_STATE_UPDATES", () => { Ring.check(); const sig = Discord.inCall().sort().join(","), vs = JSON.stringify(Discord.voiceFlags());
+      if (sig !== this.lastSet) { this.lastSet = sig; this.lastVs = vs; this.soonish(); App.tick(); }
+      else if (vs !== this.lastVs) { this.lastVs = vs; clearTimeout(this.vsT); this.vsT = setTimeout(() => this.send(), 8e3 + Math.random() * 4e3); } });   // (someone muted or deafened: no rush, and a few changes in a row go in one report)
   },
 };
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.8", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -968,6 +976,8 @@ const hexRgb = h => { const n = parseInt(String(h).replace("#", ""), 16); return
 const hourName = h => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
 const dayName = (day, long) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(undefined, long ? { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" } : { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }); };
 
+const VF_MUTE = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a3 3 0 0 0-3 3v5.2l6 6V5a3 3 0 0 0-3-3Zm-7 8a1 1 0 0 1 2 0 5 5 0 0 0 .4 2L5.9 13.6A7 7 0 0 1 5 10Zm14 0a7 7 0 0 1-6 6.9V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.1a7 7 0 0 1-2.2-.8l1.5-1.5A5 5 0 0 0 17 10a1 1 0 1 1 2 0ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
+const VF_DEAF = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H5a7 7 0 0 1 11.5-5.4l1.4-1.4A9 9 0 0 0 12 3Zm7.6 4.6-1.5 1.5A7 7 0 0 1 19 12h-2a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a3 3 0 0 0 3-3v-6a9 9 0 0 0-1.4-4.4ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
 const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
@@ -987,7 +997,7 @@ const StatsUI = {
       </section>
       <section class="bbs-card bbs-add" hidden></section>
       <section class="bbs-card"><h2>In the call now</h2><div class="bbs-now"><div class="bbs-muted">Loading…</div></div></section>
-      <section class="bbs-card"><h2>Today</h2><div class="bbs-today"><div class="bbs-muted">Loading…</div></div></section>
+      <section class="bbs-card"><div class="bbs-cardh"><h2 class="bbs-ovh">Today</h2><div class="bbs-tabs bbs-ovp"></div></div><div class="bbs-today"><div class="bbs-muted">Loading…</div></div></section>
       <section class="bbs-card"><h2>Activity</h2><ol class="bbs-feed"></ol></section>
       <section class="bbs-card"><h2>Links</h2><div class="bbs-links"></div><div class="bbs-foot"></div></section>
       </div>
@@ -1093,15 +1103,57 @@ const StatsUI = {
     const msList = () => ((ui.stats && ui.stats.ms) || []).map(m => ({ id: m[0], at: m[1], name: m[3], note: m[4], exact: !!m[5] }));
 
     /* ---- who's in the call, and today ---- */
+    const flagsNow = () => (env.voiceFlags && env.voiceFlags()) || (ui.stats && ui.stats.vs) || {};
     function drawNow() {
       const box = $(".bbs-now"), s = ui.stats, starts = new Map(((s && s.inNow) || []).map(x => [x[0], x[1]]));
       const ids = [...liveSet()];
       if (!call().live) { box.innerHTML = '<div class="bbs-muted">The call ended.</div>'; return; }
       if (!ids.length) { box.innerHTML = '<div class="bbs-muted">Nobody right now.</div>'; return; }
-      box.innerHTML = ids.map(uid => `<div class="bbs-person" data-p="${esc(uid)}">${avatar(uid)}<div><b>${esc(who(uid).name)}</b><span class="bbs-sess" data-start="${starts.get(uid) || ""}">${starts.get(uid) ? "" : "just joined"}</span></div></div>`).join("");
+      const vf = flagsNow(), deaf = ids.filter(u => vf[u] & 2).length, mute = ids.filter(u => vf[u] === 1).length;
+      box.innerHTML = (deaf || mute ? `<div class="bbs-nowsum">${[deaf ? deaf + " deafened" : "", mute ? mute + " muted" : ""].filter(Boolean).join(" · ")}</div>` : "") + ids.map(uid => `<div class="bbs-person${vf[uid] & 2 ? " deaf" : ""}" data-p="${esc(uid)}">${avatar(uid)}<div><b>${esc(who(uid).name)}${vf[uid] ? ` <i class="bbs-vf" data-tip="${vf[uid] & 2 ? "Deafened" : "Muted"}">${vf[uid] & 2 ? VF_DEAF : VF_MUTE}</i>` : ""}</b><span class="bbs-sess" data-start="${starts.get(uid) || ""}">${starts.get(uid) ? "" : "just joined"}</span></div></div>`).join("");
+    }
+    const OVP = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const ovFrom = k => { const t = sday(); return k === "week" ? addDay(t, -new Date(t + "T12:00:00Z").getUTCDay()) : k === "month" ? t.slice(0, 8) + "01" : "2026-01-01"; };   // (All time: every hour BetterBAC has)
+    const ovPeak = k => {   // the most at once in the period (the first time it happened) and who was in
+      const s = ui.stats || {};
+      if (k === "all") return s.rec && s.rec.peak ? { kind: "rec", n: s.rec.peak.n, list: s.rec.peak.list } : null;
+      const from = ovFrom(k), t = sday(); let b = null;
+      for (const d of s.dayPeaks || []) if (d[0] >= from && d[0] <= t && (!b || d[1] > b[1])) b = d;
+      return b && { kind: "ov", n: b[1], at: b[2], list: b[3], label: k === "week" ? "this week" : "this month" };
+    };
+    async function ovHours(k, box) {   // the hours of the day over the period, from the server (kept 3 minutes)
+      const from = ovFrom(k), to = sday(), key = from + "|" + to, c = ui.rcache[key];
+      let d = c && Date.now() - c.at < 3 * MIN ? c.d : null;
+      if (!d) {
+        const r = await api(`/bb/range?from=${from}&to=${to}`).catch(() => ({ ok: false }));
+        if ((ui.ovp || "day") !== k || !box.isConnected) return;   // (they picked something else meanwhile)
+        if (!r.ok) { box.innerHTML = '<span class="bbs-muted bbs-hfail">Couldn\'t load the hours. Trying again soon.</span>'; return; }
+        d = r.j; ui.rcache[key] = { at: Date.now(), d };
+      }
+      const rows = new Map((d.hours || []).map(x => [x[0], x])), val = i => (rows.get(i) || [i, 0])[1], mx = Math.max(1, ...[...rows.values()].map(x => x[1]));
+      const avg = i => { const x = rows.get(i), a = x ? avgPeople(x[2] || 0, x[3] || 0) : null; return a === null ? "" : ` · average ${a.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${a === 1 ? "person" : "people"}`; };
+      box.innerHTML = Array.from({ length: 24 }, (_, i) => `<i style="height:${Math.max(2, Math.round(val(i) / mx * 40))}px" data-tip="${hourName(i)} to ${hourName((i + 1) % 24)} · ${hms(val(i))} in the call, everyone together${avg(i)}"></i>`).join("");
+      let bh = -1, bv = 0; for (const [h, x] of rows) if (x[1] > bv) { bv = x[1]; bh = h; }
+      const chip = box.parentNode && box.parentNode.querySelector("[data-busy]"); if (chip && bh >= 0) { chip.innerHTML = `busiest hour <b>${hourName(bh)}</b>`; chip.hidden = false; }
+    }
+    function drawPeriod(k) {   // This week / This month / All time: the same numbers as the leaderboards, and the hours of the day
+      const box = $(".bbs-today"), s = ui.stats, tot = (s.tot || {})[k] || [0, 0, 0], lb = s.lb || {};
+      const times = ({ week: lb.week, month: lb.month, all: lb.time }[k] || []).slice(0, 12), msgs = { week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[k] || [];
+      const from = ovFrom(k), t = sday(), days = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START);
+      const av = avgText(days.reduce((a, x) => a + (x[1] || 0), 0), days.reduce((a, x) => a + (x[4] || 0), 0)), pk = ovPeak(k);
+      ui.ovPk = pk;
+      box.innerHTML = `<div class="bbs-chips"><span><b data-tot="${k}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span>${pk && pk.list && pk.list.length ? `<span class="bbs-peak" data-peak="${pk.kind}" data-tip="Click to see who was in"><b>${nf(pk.n)}</b> most at once</span>` : `<span><b>${pk ? nf(pk.n) : 0}</b> most at once</span>`}<span><b>${nf(tot[1])}</b> messages</span>${av ? `<span>${av.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}<span data-busy hidden></span></div>
+        <div class="bbs-hours" data-ovh>${'<i class="later" style="height:2px"></i>'.repeat(24)}</div>
+        ${times.length ? `<ol class="bbs-mini">${times.map(([uid, ms]) => `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val" data-uid="${esc(uid)}" data-base="${ms}">${hms(ms)}</span><span class="bbs-val2">${nf((msgs.find(x => x[0] === uid) || [0, 0])[1])} msgs</span></li>`).join("")}</ol>` : `<div class="bbs-muted">Nobody's been in the call ${k === "week" ? "this week" : k === "month" ? "this month" : ""} yet.</div>`}`;
+      ovHours(k, box.querySelector("[data-ovh]"));
+      tickTimes(Date.now());
     }
     function drawToday() {
       const box = $(".bbs-today"), s = ui.stats; if (!s) return;
+      $(".bbs-ovp").innerHTML = OVP.map(([k, l]) => `<button data-ovp="${k}" class="${k === (ui.ovp || "day") ? "on" : ""}">${l}</button>`).join("");
+      { const k = ui.ovp || "day", f = ovFrom(k), t = sday(), span = k === "week" || k === "month" ? (f === t ? shortDay(t) : `${shortDay(f)} – ${shortDay(t)}`) : "";
+        $(".bbs-ovh").innerHTML = esc((OVP.find(x => x[0] === k) || OVP[0])[1]) + (span ? `<span class="bbs-ovd">${esc(span)}</span>` : "");
+        if (k !== "day") return drawPeriod(k); }
       const h = s.heat.find(x => x[0] === sday()) || [sday(), 0, 0, 0, 0], hours = new Map((s.today.hours || []).map(x => [x[0], x[1]])), cov = new Map((s.today.hours || []).filter(x => x[2] != null).map(x => [x[0], x[2]]));
       // how long BetterBAC watched each hour: counted since 0.4.6 (for the hours before that: all of it, if it watched all day so far)
       const nowE = et(Date.now()), sinceMidnight = (nowE.h * 60 + nowE.mi) * 60e3, allDay = h[4] >= sinceMidnight * 0.98;
@@ -1355,6 +1407,7 @@ const StatsUI = {
       const s = ui.stats || {}; let pk = null, what = "";
       if (kind === "rec") { pk = s.rec && s.rec.peak; what = "The most people ever in the call at once"; }
       else if (kind === "today") { const d = (s.dayPeaks || []).find(x => x[0] === sday()); pk = d && { n: d[1], at: d[2], list: d[3], one: true }; what = "The most people in the call at once today"; }
+      else if (kind === "ov" && ui.ovPk && ui.ovPk.kind === "ov") { pk = ui.ovPk; what = "The most people in the call at once " + pk.label; }
       else if (kind === "range" && ui.rangePeak) { pk = ui.rangePeak; what = "The most people in the call at once, " + pk.label; }
       if (!pk || !pk.list) return;
       const gone = pk.n - pk.list.length;
@@ -1531,6 +1584,7 @@ const StatsUI = {
       const hg = t.closest("[data-hgo]"); if (hg) { const [md, d] = hg.dataset.hgo.split(":"); ui.hmode = md; ui.hsel = clampDay(d); ui.hmonth = ui.hsel.slice(0, 7); if (md === "month") { ui.hmonth = d.slice(0, 7); ui.hsel = clampDay(d); } go("history"); drawHist(); const c = $(".bbs-hist"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const mt = t.closest("[data-metric]"); if (mt) { ui.metric = mt.dataset.metric; return drawBoard(); }
       const pe = t.closest("[data-period]"); if (pe) { ui.period = pe.dataset.period; return drawBoard(); }
+      const op = t.closest("[data-ovp]"); if (op) { ui.ovp = op.dataset.ovp; return drawToday(); }
       const ach = t.closest("[data-ach]"); if (ach) return openAch(ach.dataset.ach);
       const hm = t.closest("[data-hmode]"); if (hm) { ui.hmode = hm.dataset.hmode; if (ui.hmode === "month") ui.hsel = clampDay(ui.hmonth + "-01"); return drawHist(); }
       const hn = t.closest("[data-hnav]"); if (hn && !hn.disabled) {
@@ -1571,6 +1625,7 @@ const StatsUI = {
     };
     ui.tick = now => {
       tickHero(now); tickTimes(now);
+      { const sig = [...liveSet()].join(",") + "|" + JSON.stringify(flagsNow()); if (sig !== ui.nowSig) { ui.nowSig = sig; if (ui.stats) drawNow(); } }   // (someone joined, left, muted or deafened)
       for (const el of $$("[data-at]")) el.textContent = dhms(+el.dataset.at - now);
       if (now - ui.t0 > CONFIG.STATS_EVERY) ui.load();
     };
@@ -1743,7 +1798,7 @@ const Tab = {
     return {
       api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
-      call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null),
+      call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
       settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: () => {}, loadPage: () => null,   // (the tab always opens on Overview: nothing's remembered)
       addme: async () => { if (!Discord.gc() || !Reporter.okAt) return []; const r = await P.json(CONFIG.API + "/bb/addme/list?key=" + Reporter.key); return r.ok ? r.j.list || [] : []; },
@@ -2028,6 +2083,10 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-peak{cursor:pointer}.bbs-chips .bbs-peak{box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}.bbs-chips .bbs-peak:hover,.bbs-fame-i.bbs-peak:hover{filter:brightness(1.2)}
 .bbs-muted{color:var(--bbs-muted);font-size:13px}.bbs-hint{margin-bottom:8px}
 .bbs-now{display:flex;flex-wrap:wrap;gap:8px}
+.bbs-cardh{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}.bbs-cardh h2{margin:0}.bbs-cardh .bbs-tabs{margin:0}
+.bbs-ovd{font-size:12px;font-weight:600;color:var(--bbs-muted);margin-left:8px}.bbs-chips [hidden]{display:none}.bbs-hfail{font-size:12px;align-self:center}
+.bbs-nowsum{width:100%;font-size:12px;color:var(--bbs-muted);margin:-2px 0 2px}
+.bbs-vf{display:inline-flex;vertical-align:-2px;margin-left:3px;color:#f23f43;font-style:normal}.bbs-person.deaf{opacity:.78}
 .bbs-person{display:flex;align-items:center;gap:8px;background:var(--bbs-card2);border-radius:12px;padding:6px 10px 6px 6px;cursor:pointer}.bbs-person.wide{cursor:default;margin-top:6px}
 .bbs-person b{display:block;font-size:13px;color:var(--bbs-head)}.bbs-sess{font-size:12px;color:var(--bbs-muted);font-variant-numeric:tabular-nums}
 .bbs-av{width:32px;height:32px;border-radius:50%;flex:none;object-fit:cover}.bbs-av.sm{width:22px;height:22px;vertical-align:middle;margin-right:5px}.bbs-av.big{width:72px;height:72px}
@@ -2105,7 +2164,7 @@ module.exports = class BetterBAC {
   }
   stop() {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
-    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); Discord.offAll(); Updater.stop();
+    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
     for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo,.bbac-jump")) el.remove();

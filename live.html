@@ -70,6 +70,7 @@ body.idle .bar .ic,body.idle .pill{opacity:0}body.idle{cursor:none}
 .h{font-size:calc(13px*var(--k));letter-spacing:.1em;text-transform:uppercase;color:var(--mut);font-weight:800;display:flex;align-items:baseline;gap:8px}
 .h b{font-size:calc(22px*var(--k));letter-spacing:0;text-transform:none;color:var(--ink)}
 .faces{display:flex;flex-wrap:wrap;gap:calc(8px*var(--k));margin-top:calc(10px*var(--k))}
+.vf{display:inline-flex;vertical-align:-2px;margin-left:4px;color:#ff6b6e;font-style:normal}.face.deaf{opacity:.72}.vfsum{margin-left:auto;font-size:calc(12px*var(--k));font-weight:700;opacity:.8;letter-spacing:0;text-transform:none}.vfsum:empty{display:none}
 .face{display:flex;align-items:center;gap:9px;background:var(--chip);border-radius:999px;padding:5px 12px 5px 5px;min-width:0;max-width:100%}
 .face img,.face .av{width:calc(34px*var(--k));height:calc(34px*var(--k));border-radius:50%;flex:none;background:var(--line);object-fit:cover}
 .face .av{display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--ink)}
@@ -150,7 +151,7 @@ label.row{cursor:pointer}
     <div class="subl" id="sub"></div>
   </section>
   <div class="cols two" id="cols">
-    <section class="blk" id="who"><div class="h"><b id="cnt">-</b><span id="cntT">in the call</span></div><div class="faces" id="faces"></div></section>
+    <section class="blk" id="who"><div class="h"><b id="cnt">-</b><span id="cntT">in the call</span><span class="vfsum" id="vfsum"></span></div><div class="faces" id="faces"></div></section>
     <section class="blk" id="next"><div class="h">Next</div><div class="nx" id="nxN"></div><div class="mut" id="nxIn"></div><div class="prog"><i id="nxBar"></i></div><div class="mut" id="nxWhen"></div></section>
   </div>
   <div class="tv" id="tv" hidden></div>
@@ -315,7 +316,12 @@ label.row{cursor:pointer}
     if (!who.hidden) {
       const n = L ? L.count : null, list = L ? [...L.in].sort((a, b) => (a[3] || now) - (b[3] || now)) : [];
       $("cnt").textContent = n == null ? "-" : nf(n); $("cntT").textContent = n === 1 ? "person in the call" : "people in the call";
-      const face = ([u, name, av, since]) => `<div class="face">${av ? `<img src="${esc(av)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av',textContent:'${esc(String(name || "?").slice(0, 1).toUpperCase())}'}))">` : `<span class="av">${esc(String(name || "?").slice(0, 1).toUpperCase())}</span>`}<div><b>${esc(name)}</b><small>${since ? "in for " + hms(now - since) : "just joined"}</small></div></div>`;
+      const MUTE = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a3 3 0 0 0-3 3v5.2l6 6V5a3 3 0 0 0-3-3Zm-7 8a1 1 0 0 1 2 0 5 5 0 0 0 .4 2L5.9 13.6A7 7 0 0 1 5 10Zm14 0a7 7 0 0 1-6 6.9V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.1a7 7 0 0 1-2.2-.8l1.5-1.5A5 5 0 0 0 17 10a1 1 0 1 1 2 0ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
+      const DEAF = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H5a7 7 0 0 1 11.5-5.4l1.4-1.4A9 9 0 0 0 12 3Zm7.6 4.6-1.5 1.5A7 7 0 0 1 19 12h-2a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a3 3 0 0 0 3-3v-6a9 9 0 0 0-1.4-4.4ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
+      const vf = f => f & 2 ? `<i class="vf" title="Deafened" aria-label="Deafened">${DEAF}</i>` : f & 1 ? `<i class="vf" title="Muted" aria-label="Muted">${MUTE}</i>` : "";
+      const deafN = list.filter(x => x[4] & 2).length, muteN = list.filter(x => x[4] === 1).length;   // (everyone still counts as in the call)
+      $("vfsum").textContent = [deafN ? deafN + " deafened" : "", muteN ? muteN + " muted" : ""].filter(Boolean).join(" · ");
+      const face = ([u, name, av, since, f]) => `<div class="face${f & 2 ? " deaf" : ""}">${av ? `<img src="${esc(av)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av',textContent:'${esc(String(name || "?").slice(0, 1).toUpperCase())}'}))">` : `<span class="av">${esc(String(name || "?").slice(0, 1).toUpperCase())}</span>`}<div><b>${esc(name)}${vf(f || 0)}</b><small>${since ? "in for " + hms(now - since) : "just joined"}</small></div></div>`;
       $("faces").innerHTML = !L ? `<div class="nobody">${failed ? "Couldn't reach the BAC server." : "Loading…"}</div>` : n === 0 ? '<div class="nobody">Nobody right now.</div>'
         : list.map(face).join("") + (n > list.length ? `<span class="more">+${n - list.length} more</span>` : "");
     }

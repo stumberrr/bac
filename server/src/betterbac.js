@@ -179,7 +179,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -190,6 +190,11 @@ async function report(req, env, H) {
     if (!SNOW.test(uid) || !Array.isArray(v)) continue;
     st.push(env.DB.prepare("INSERT INTO bb_people (uid, name, gname, avatar, first) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET name = excluded.name, gname = excluded.gname, avatar = excluded.avatar")
       .bind(uid, clean(v[0], 40), clean(v[1], 40), clean(v[2], 60), now));
+  }
+  // who's muted or deafened in the call (1 muted, 2 deafened, 3 both; only what Discord shows everyone in the call)
+  if (b.gc && b.call && b.call.vs && typeof b.call.vs === "object") {
+    const vs = {}; for (const [u, f] of Object.entries(b.call.vs).slice(0, 40)) if (SNOW.test(u) && [1, 2, 3].includes(+f)) vs[u] = +f;
+    const j = JSON.stringify(vs); if (j !== (S.vs || "{}")) st.push(setState(env, "vs", j));
   }
   // who's in the GC right now (only someone in the GC can see that)
   if (b.gc && Array.isArray(b.members)) {
@@ -386,7 +391,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -457,6 +462,7 @@ async function buildStats(env, now) {
       streak: bestStreak ? { uid: bestStreak[0], n: bestStreak[1] } : null,
     },
     hours,
+    vs: (() => { try { const v = JSON.parse(S.vs || "{}"), o = {}; for (const u of inNow) if (v[u]) o[root(u)] = v[u]; return o; } catch { return {}; } })(),   // who's muted (1) or deafened (2) in the call now
     feed: feed.filter(f => !f.uid || !outSet.has(root(f.uid))).slice(0, 60).map(f => { const d = f.data ? JSON.parse(f.data) : null; if (d && Array.isArray(d.list)) d.list = d.list.map(root).filter(u => !outSet.has(u)); return [f.id, f.at, f.kind, f.uid ? root(f.uid) : null, d]; }),
     ms: ms.map(m => [m.id, m.at, m.e, m.name, m.note, m.exact]),
     lock: S.lock === "1",
@@ -509,11 +515,14 @@ async function dayInfo(req, env, H, url) {
   return H.json(req, env, { day, people: [...per.values()].sort((a, b) => b[1] - a[1]), peak: g ? { n: g.peak, at: g.peak_at, list: JSON.parse(g.peak_list || "[]").map(root).filter(u => !outSet.has(u)) } : null, pms: g ? g.pms : 0, msgs: g ? g.msgs : 0, covered: g ? g.covered : 0, hours });
 }
 
-/* ---------- GET /bb/range?from=YYYY-MM-DD&to=YYYY-MM-DD: any stretch of days (a week, a month, a year) for everyone ---------- */
+/* ---------- GET /bb/range?from=YYYY-MM-DD&to=YYYY-MM-DD: any stretch of days (a week, a month, all time) for everyone ---------- */
+const RANGE_KEEP = 3 * 60e3, rangeCache = new Map();   // the same stretch asked again within 3 minutes: the same answer (All time is a lot to add up)
+function rangeOut(req, env, H, ck, j) { rangeCache.set(ck, { at: Date.now(), j }); if (rangeCache.size > 40) rangeCache.delete(rangeCache.keys().next().value); return H.json(req, env, j); }
 async function rangeInfo(req, env, H, url) {
   const from = String(url.searchParams.get("from") || ""), to = String(url.searchParams.get("to") || from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return H.fail(req, env, 400, "Bad dates.");
-  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 370) return H.fail(req, env, 400, "A year at most.");
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 3700) return H.fail(req, env, 400, "Ten years at most.");
+  const ck = from + "|" + to, hit = rangeCache.get(ck); if (hit && Date.now() - hit.at < RANGE_KEEP) return H.json(req, env, hit.j);
   const ip = req.headers.get("CF-Connecting-IP") || "?", rk = "bbr:" + (await sha("r|" + ip)).slice(0, 20), rl = await H.rateGet(env, rk);
   if (rl && rl.n >= 40) return H.fail(req, env, 429, "Slow down a little.", { retryAfter: Math.max(1, Math.ceil((rl.until - Date.now()) / 1000)) });
   await H.rateHit(env, rk, 60e3);
@@ -523,8 +532,10 @@ async function rangeInfo(req, env, H, url) {
   for (const r of rows) { const u = root(r.uid); if (outSet.has(u)) continue; const o = per.get(u) || [u, 0, 0, 0]; o[1] += r.ms; o[2] += r.msgs; if (r.ms > 0 && !seenDay.has(u + r.day)) { seenDay.add(u + r.day); o[3]++; } per.set(u, o); }
   const g = (await env.DB.prepare("SELECT day, peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday WHERE day >= ? AND day <= ? ORDER BY day").bind(from, to).all()).results;
   let pk = null; for (const d of g) if (d.peak > 0 && (!pk || d.peak > pk.peak)) pk = d;   // the most at once (the first time it happened)
-  const hours = (await env.DB.prepare("SELECT h, SUM(ms) ms FROM bb_hour WHERE day >= ? AND day <= ? GROUP BY h ORDER BY h").bind(from, to).all()).results.map(h => [h.h, h.ms]);
-  return H.json(req, env, { from, to, people: [...per.values()].sort((a, b) => b[1] - a[1]),
+  // each hour: everyone's time, and (for the average) their time and BetterBAC's watching in the hours it watched (counted since 0.4.6)
+  const cov = new Map((await env.DB.prepare("SELECT c.h AS h, SUM(c.ms) AS cov, SUM(COALESCE(b.ms, 0)) AS ms FROM bb_hcov c LEFT JOIN bb_hour b ON b.day = c.day AND b.h = c.h WHERE c.day >= ? AND c.day <= ? GROUP BY c.h").bind(from, to).all()).results.map(r => [r.h, [r.ms, r.cov]]));
+  const hours = (await env.DB.prepare("SELECT h, SUM(ms) ms FROM bb_hour WHERE day >= ? AND day <= ? GROUP BY h ORDER BY h").bind(from, to).all()).results.map(h => [h.h, h.ms, ...(cov.get(h.h) || [0, 0])]);
+  return rangeOut(req, env, H, ck, { from, to, people: [...per.values()].sort((a, b) => b[1] - a[1]),
     peak: pk ? { n: pk.peak, at: pk.peak_at, day: pk.day, list: JSON.parse(pk.peak_list || "[]").map(root).filter(u => !outSet.has(u)) } : null,
     pms: g.reduce((a, d) => a + d.pms, 0), msgs: g.reduce((a, d) => a + d.msgs, 0), covered: g.reduce((a, d) => a + d.covered, 0), hours, days: g.map(d => [d.day, d.pms, d.peak, d.msgs, d.covered]) });
 }
@@ -758,12 +769,13 @@ let liveCache = null;   // (the same answer for 15 seconds, however many pages a
 async function live(req, env, H) {
   const now = Date.now();
   if (liveCache && now - liveCache.at < 15e3) return H.json(req, env, liveCache.j);
-  const S = await states(env, ["cur", "set", "msv"]), c = S.cur ? await callRow(env, S.cur) : null;
+  const S = await states(env, ["cur", "set", "msv", "vs"]), c = S.cur ? await callRow(env, S.cur) : null;
+  let vs = {}; try { vs = JSON.parse(S.vs || "{}"); } catch { vs = {}; }
   const last = await env.DB.prepare("SELECT MAX(last) t FROM bb_keys WHERE blocked = 0").first();
   const ids = S.set ? S.set.split(",").filter(Boolean) : [];
   const all = ids.length ? (await env.DB.prepare("SELECT uid, name, gname, avatar, merged, out FROM bb_people").all()).results : [], root = roots(all), by = new Map(all.map(p => [p.uid, p]));
   const sess = ids.length ? new Map((await env.DB.prepare(`SELECT uid, start FROM bb_sess WHERE uid IN (${inList(ids.length)})`).bind(...ids).all()).results.map(r => [r.uid, r.start])) : new Map();
-  const shown = ids.filter(u => { const r = by.get(root(u)); return !(r && r.out) && !(by.get(u) || {}).out; }).map(u => { const p = by.get(root(u)) || by.get(u) || {}; return [root(u), p.gname || p.name || "Someone", avatarUrl(p.uid || u, p.avatar), sess.get(u) || null]; });
+  const shown = ids.filter(u => { const r = by.get(root(u)); return !(r && r.out) && !(by.get(u) || {}).out; }).map(u => { const p = by.get(root(u)) || by.get(u) || {}; return [root(u), p.gname || p.name || "Someone", avatarUrl(p.uid || u, p.avatar), sess.get(u) || null, vs[u] || 0]; });   // [who, name, picture, in since, 1 muted / 2 deafened / 3 both]
   const day = et(now).day, g = await env.DB.prepare("SELECT peak, pms, msgs, covered FROM bb_gday WHERE day = ?").bind(day).first();
   const ms = c ? (await env.DB.prepare("SELECT id, at, e, name, note, exact FROM bb_ms WHERE call = ? ORDER BY at").bind(c.msg).all()).results : [];
   const j = { now, call: c && { msg: c.msg, start: c.start, end: c.end, peak: c.peak, peakAt: c.peak_at }, last: last && last.t || null, count: ids.length, in: shown,

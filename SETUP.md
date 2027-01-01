@@ -514,6 +514,22 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.8 (January 2027)
+- **Today / This week / This month / All time** on the Overview's Today card. The totals and the list are the same numbers as
+  the leaderboards (`tot` and `lb` in `/bb/stats`, so they keep counting the same way); "most at once" is the period's biggest
+  day (All time: the record, from the calls); the hours of the day come from `/bb/range` (All time: every hour since the start).
+  Week and month show their dates next to the title.
+- **Muted and deafened:** a small icon next to anyone muted or deafened, and a line like "2 deafened · 1 muted", in the tab's
+  "In the call now" and on the live page. The count still says everyone in the call.
+  - BetterBAC reads it from Discord's voice states (what everyone in the call can see anyway) and sends it with its reports
+    (`call.vs`: 1 muted, 2 deafened, 3 both). A mute or deafen sends a report 8 to 12 seconds later (a few in a row go in one).
+  - Server: kept in `bb_state` `vs` (only when it changes); `/bb/live` gives each person a fifth number (0 none, 1 muted,
+    2 or 3 deafened) and `/bb/stats` has `vs`. Older BetterBACs send nothing, which changes nothing.
+  - In Discord the tab shows it live from Discord itself; the web tracker and the live page show the server's (up to about
+    15 seconds behind, plus the report).
+- `/bb/range` allows up to ten years (was one), each hour is `[hour, time, time in watched hours, watched]`, and the same range
+  asked again within 3 minutes gets the same answer.
+
 ### BetterBAC 0.4.7 (January 2027)
 - **Celebrations right on time:** between its checks of the leaderboards (every 2 minutes), BetterBAC counts call time forward
   for whoever's still in the call (the server's number + the time since it counted), so call time achievements, days and
