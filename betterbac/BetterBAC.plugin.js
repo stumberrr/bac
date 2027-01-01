@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.1
+ * @version 0.4.2
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -53,6 +53,7 @@ const CONFIG = {
 // Every feature has a switch (in BetterDiscord: Plugins > BetterBAC > settings). [setting, label, what it does, starts on?]
 const FEATURES = [
   ["headerTimer", "Timer in the GC header", "How long the call has been going, at the top of the BAC GC."],
+  ["jumpStart", "Jump to the start", "A button next to that timer that takes you to the \u201cstarted a call\u201d message."],
   ["dmTimer", "Timer in the DM list", "Next to the BAC GC in your DMs, when Discord doesn't show its own call timer there."],
   ["msgTimer", "Timer on the call message", "On the \"started a call\" message in the GC, in hours:minutes:seconds."],
   ["voiceTimer", "Timer in the voice panel", "The timer under \"Voice Connected\" while you're in the call."],
@@ -65,6 +66,7 @@ const FEATURES = [
   ["nameBadges", "Dots next to names in the GC", "A small dot next to Active BetterBAC Users (people who used it in the past 7 days), with their call time when you hover it."],
   ["profileBadge", "Active BetterBAC User badge", "A badge in the Discord profiles of Active BetterBAC Users. Click it to see their BetterBAC profile."],
   ["chime", "Milestone chime", "A short sound with milestone popups."],
+  ["hourly", "Mortimer every hour", "Each time the call reaches another hour, Mortimer says \u201cWe reached another hour in the call!\u201d Only while you're in the call."],
   ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
 
@@ -100,6 +102,13 @@ const Discord = {
     this.Dispatcher = find(F.byKeys("dispatch", "subscribe", "unsubscribe"), { searchExports: true }) || find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function");
     this.VoiceActions = find(F.byKeys("selectVoiceChannel"), { searchExports: true }) || find(F.byKeys("selectVoiceChannel"));
     this.transitionTo = find(F.byStrings("transitionTo - Transitioning to"), { searchExports: true });
+    this.Jump = find(F.byKeys("jumpToMessage"), { searchExports: true }) || find(F.byKeys("jumpToMessage"));
+  },
+  jumpTo(msg) {   // a message in the GC, the way a message link goes there (only when you click the button)
+    if (!msg) return false;
+    if (this.transitionTo) { try { this.transitionTo(`/channels/@me/${CONFIG.GC}/${msg}`); return true; } catch (e) { /* try the other way */ } }
+    if (this.Jump && this.Jump.jumpToMessage) { try { this.Jump.jumpToMessage({ channelId: CONFIG.GC, messageId: msg, flash: true }); return true; } catch (e) { /* */ } }
+    return false;
   },
   on(type, fn) { if (!this.Dispatcher) return; const f = e => { try { fn(e || {}); } catch (err) { P.log(type, err); } }; this.Dispatcher.subscribe(type, f); this.subs.push([type, f]); },
   offAll() { for (const [t, f] of this.subs) { try { this.Dispatcher.unsubscribe(t, f); } catch (e) { /* */ } } this.subs = []; },
@@ -252,7 +261,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -298,6 +307,7 @@ const App = {
     for (const el of document.querySelectorAll(".bbac-timer-text")) { const t = el.dataset.fmt === "hms" ? h : text; if (el.textContent !== t) el.textContent = t; }
     for (const el of document.querySelectorAll(".bbac-timer")) el.title = tip;
     Milestones.check(now);
+    Hourly.check(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -357,9 +367,25 @@ const Spots = {
   },
   header() {
     const head = document.querySelector('section[aria-label="Channel header"]') || document.querySelector('[class*="chat_"] section[class*="title"]');
-    if (!settings.headerTimer || !App.callInfo().live || Discord.viewing() !== CONFIG.GC || !head) return this.drop("head");
+    const here = App.callInfo().live && Discord.viewing() === CONFIG.GC && head;
+    if (!settings.headerTimer || !here) this.drop("head");
+    else { const bar = head.querySelector('[class*="toolbar"]') || head; this.put("head", head, null, t => bar.prepend(t)); }
+    this.jump(here ? head : null);
+  },
+  jump(head) {   // next to the header timer: a button that goes to the "started a call" message
+    const c = App.callInfo();
+    if (!head || !settings.jumpStart || !c.msg) { for (const el of document.querySelectorAll(".bbac-jump")) el.remove(); return; }
     const bar = head.querySelector('[class*="toolbar"]') || head;
-    this.put("head", head, null, t => bar.prepend(t));
+    let b = document.querySelector(".bbac-jump");
+    if (b && !bar.contains(b)) { b.remove(); b = null; }
+    if (!b) {
+      b = document.createElement("button"); b.type = "button"; b.className = "bbac-jump";
+      b.setAttribute("aria-label", "Jump to when the call started"); b.title = "Jump to when the call started";
+      b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h14a1 1 0 1 1 0 2H5a1 1 0 0 1 0-2Zm7 4a1 1 0 0 1 .7.3l5 5a1 1 0 0 1-1.4 1.4L13 10.4V20a1 1 0 1 1-2 0v-9.6l-3.3 3.3a1 1 0 0 1-1.4-1.4l5-5A1 1 0 0 1 12 7Z"/></svg>';
+      b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); if (!Discord.jumpTo(App.callInfo().msg)) P.toast("Couldn't jump there from here.", "warn"); });
+    }
+    const t = bar.querySelector(".bbac-head");
+    if (t) { if (t.nextElementSibling !== b) t.insertAdjacentElement("afterend", b); } else if (bar.firstElementChild !== b) bar.prepend(b);
   },
   dm() {   // the GC's row in the DM list: on the right, in hours:minutes:seconds like Discord's own call timer
     const a = document.querySelector(`a[href="/channels/@me/${CONFIG.GC}"]`);
@@ -424,7 +450,9 @@ const Milestones = {
     }
   },
 };
+let celebratedAt = 0;   // (so Mortimer waits for the chime when a milestone lands on the hour)
 function celebrate(m, late) {   // the popup, confetti and chime
+  celebratedAt = Date.now();
   const box = document.createElement("div"); box.className = "bbac-pop";
   box.innerHTML = `<div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
   box.querySelector(".bbac-pop-t").textContent = "The call hit " + m.name;
@@ -454,6 +482,34 @@ function chime() {   // a little rising chime, made here (no sound files)
     setTimeout(() => A.close(), 1500);
   } catch (e) { /* no sound */ }
 }
+
+/* Mortimer, every hour: each time the call clock passes another hour while you're in the call, Mortimer says "We reached another
+   hour in the call!" (Stumberr made the line with ElevenLabs; it's on the BAC site, in betterbac/sounds). On until you turn it off. */
+const Hourly = {
+  FILE: "betterbac/sounds/mortimer-another-hour.mp3", hour: null, buf: null, ctx: null,
+  check(now) {
+    const c = App.callInfo(), hr = c && c.start && c.live ? Math.floor((now - c.start) / HOUR) : null, was = this.hour;
+    this.hour = hr;
+    if (hr === null || was === null || hr !== was + 1) return;   // (only right as it passes: not when Discord opens or wakes up)
+    if (!settings.hourly || !Discord.inCall().includes(Discord.me())) return;
+    setTimeout(() => this.play(), now - celebratedAt < 3000 ? 1500 : 0);
+  },
+  async play() {
+    const url = CONFIG.SITE + this.FILE;
+    if (!this.buf) {
+      try { const r = await P.fetch(url); if (P.ok(r)) this.buf = await r.arrayBuffer(); } catch (e) { this.buf = null; }
+      if (!this.buf) { try { const r = await fetch(url); if (r.ok) this.buf = await r.arrayBuffer(); } catch (e) { this.buf = null; } }
+      if (!this.buf) return false;
+    }
+    try {
+      if (!this.ctx || this.ctx.state === "closed") this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
+      const ab = await this.ctx.decodeAudioData(this.buf.slice(0)), src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      g.gain.value = Math.max(0, Math.min(1, (settings.soundVolume ?? 80) / 100)); src.buffer = ab; src.connect(g); g.connect(this.ctx.destination); src.start();
+      return true;
+    } catch (e) { return false; }
+  },
+};
 
 /* ================================== 7b. WHEN BAC CALLS YOU: THE RING SCREEN AND RINGTONES ================================== */
 // When the BAC call rings you (and you're not in it), BetterBAC can show its own screen (who's ringing you, the call's
@@ -1459,30 +1515,44 @@ const Tab = {
     if (this.offNav) { document.removeEventListener("click", this.offNav, true); this.offNav = null; }
     this.select(false);
   },
-  // While the page is open, our item looks selected and the one Discord has selected doesn't. It copies the look from Discord's
-  // own items (so it fits any theme) as inline styles, which Discord leaves alone when it redraws. Discord does put its own
-  // look back now and then, so this runs again every second while the page is open.
+  // While the page is open, our item looks selected and the one Discord has selected doesn't. Discord's items are all built the
+  // same way, so it compares the selected one with a plain one, part by part: wherever their colors differ (the row's background,
+  // the name, the icon), the selected one gets the plain colors and ours gets the selected ones. They're inline styles, which
+  // Discord leaves alone when it redraws; it does put its own look back now and then, so this runs again every second.
   select(on) {
-    const cls = el => (el.getAttribute && el.getAttribute("class")) || "";
-    const sel = el => /selected/i.test(cls(el)) || el.getAttribute("aria-current") === "page" || el.getAttribute("aria-selected") === "true";
-    const painted = root => [root, ...root.querySelectorAll("*")].find(e => { const b = getComputedStyle(e).backgroundColor; return b && b !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(b); });
-    const pathOf = (root, el) => { const p = []; while (el && el !== root) { p.unshift([...el.parentElement.children].indexOf(el)); el = el.parentElement; } return p; };
-    const at = (root, p) => p.reduce((e, i) => e && e.children[i], root);
     const PROP = { Bg: "background-color", Fg: "color" };
     const put = (el, k, v) => { if (!(("bbacWas" + k) in el.dataset)) el.dataset["bbacWas" + k] = el.style.getPropertyValue(PROP[k]); el.style.setProperty(PROP[k], v, "important"); };
     const undo = el => { for (const k of ["Bg", "Fg"]) if (("bbacWas" + k) in el.dataset) { const w = el.dataset["bbacWas" + k]; if (w) el.style.setProperty(PROP[k], w); else el.style.removeProperty(PROP[k]); delete el.dataset["bbacWas" + k]; } delete el.dataset.bbacTab; };
     if (!on) { for (const el of document.querySelectorAll("[data-bbac-tab]")) undo(el); this.look = null; return; }
     const mine = document.querySelector(".bbac-nav"), list = mine && mine.parentElement; if (!list) return;
-    const items = [...list.children].filter(el => el !== mine && el.querySelector("a")), on_ = items.filter(el => sel(el) || [...el.querySelectorAll("*")].some(sel));
-    const plain = items.find(el => !on_.includes(el));
-    for (const it of on_) {
-      const hl = painted(it); if (!hl || hl.dataset.bbacTab) continue;
-      const cs = getComputedStyle(hl), p = pathOf(it, hl);
-      if (!this.look) this.look = { bg: cs.backgroundColor, fg: cs.color, p };   // what "selected" looks like, for ours
-      const twin = plain && (at(plain, p) || plain.querySelector("a"));
-      put(hl, "Bg", "transparent"); put(hl, "Fg", getComputedStyle(twin || list).color); hl.dataset.bbacTab = "off";
+    const cls = el => el.getAttribute("class") || "";
+    const marked = el => /selected/i.test(cls(el)) || el.getAttribute("aria-current") === "page" || el.getAttribute("aria-selected") === "true";
+    const nodes = root => [root, ...root.querySelectorAll("*")];
+    const pathOf = (root, el) => { const p = []; while (el && el !== root) { p.unshift([...el.parentElement.children].indexOf(el)); el = el.parentElement; } return p; };
+    const at = (root, p) => p.reduce((e, i) => e && e.children[i], root);
+    const scope = mine.closest('ul, [role="list"]') || list;
+    const items = [...scope.querySelectorAll('li, [role="listitem"]')].filter(el => el !== mine && !mine.contains(el) && !el.contains(mine) && el.querySelector("a") && !el.querySelector('li, [role="listitem"]'));
+    const chosen = items.filter(el => nodes(el).some(marked)), plain = items.filter(el => !chosen.includes(el) && !el.matches(":hover"));
+    const ref = plain.find(el => el.querySelector('a[href="/message-requests"]')) || plain.find(el => !/\/channels\/@me\/\d/.test((el.querySelector("a") || {}).getAttribute ? el.querySelector("a").getAttribute("href") || "" : "")) || plain[0];
+    if (ref) for (const it of chosen) {
+      const w = it.getBoundingClientRect().width || 1, diffs = [];
+      for (const e of nodes(it)) {
+        if (e.dataset.bbacTab) continue;
+        const p = pathOf(it, e), t = at(ref, p); if (!t) continue;
+        const a = getComputedStyle(e), b = getComputedStyle(t), wide = e.getBoundingClientRect().width >= w * 0.6;
+        const bg = wide && a.backgroundColor !== b.backgroundColor, fg = a.color !== b.color;
+        if (bg || fg) diffs.push({ e, p, bg: bg ? [a.backgroundColor, b.backgroundColor] : null, fg: fg ? [a.color, b.color] : null });
+      }
+      if (diffs.length && !this.look) this.look = diffs.map(d => ({ p: d.p, bg: d.bg && d.bg[0], fg: d.fg && d.fg[0] }));   // what "selected" looks like, for ours
+      for (const d of diffs) { if (d.bg) put(d.e, "Bg", d.bg[1]); if (d.fg) put(d.e, "Fg", d.fg[1]); d.e.dataset.bbacTab = "off"; }
     }
-    if (mine && this.look) { const t = at(mine, this.look.p) || mine.querySelector("a") || mine; if (!t.dataset.bbacTab) { put(t, "Bg", this.look.bg); put(t, "Fg", this.look.fg); t.dataset.bbacTab = "on"; } }
+    const paint = (t, bg, fg) => { if (!t || t.dataset.bbacTab) return; if (bg) put(t, "Bg", bg); if (fg) put(t, "Fg", fg); t.dataset.bbacTab = "on"; };
+    if (this.look && this.look.some(x => x.bg)) for (const x of this.look) paint(at(mine, x.p), x.bg, x.fg);
+    else {   // (nothing to copy from, or Discord draws its highlight some other way: Discord's own colors for a selected item)
+      if (this.look) for (const x of this.look) if (x.fg) paint(at(mine, x.p), null, x.fg);
+      const t = [...mine.querySelectorAll("*")].find(e => /interactive/i.test(cls(e))) || (mine.querySelector("a") || mine).parentElement || mine;
+      if (t && !t.dataset.bbacTab) { put(t, "Bg", "var(--background-modifier-selected, rgba(78, 80, 88, 0.6))"); put(t, "Fg", "var(--interactive-active, #fff)"); t.dataset.bbacTab = "on"; }
+    }
   },
   open(page) {
     if (this.page) { if (this.ui) this.ui.go(page || "overview"); return; }
@@ -1619,9 +1689,15 @@ const SettingsPage = {
     const dim = () => { for (const [k, up] of Object.entries(SUBS)) if (rows[k]) rows[k].classList.toggle("off", !settings[up]); if (this.rings) this.rings.classList.toggle("off", !settings.ringtone); };
     const toggles = (c, keys) => { for (const k of keys) { const [l, d] = feat[k]; rows[k] = row(c, l, d, sw(settings[k], on => { settings[k] = on; saveSettings(); App.place(); dim(); }), SUBS[k] ? "sub" : ""); } };
     box.appendChild(h("p", "bbs-sintro", "BetterBAC reads what your Discord already shows about the BAC GC and tells the BAC server (never Discord). Turn off anything you don't want."));
-    toggles(card("Timers", "Wherever Discord shows its own call timer, Discord's stays and BetterBAC's stays out."), ["headerTimer", "dmTimer", "msgTimer", "voiceTimer"]);
+    toggles(card("Timers", "Wherever Discord shows its own call timer, Discord's stays and BetterBAC's stays out."), ["headerTimer", "jumpStart", "dmTimer", "msgTimer", "voiceTimer"]);
     const ring = card("When the call rings you"); toggles(ring, ["ringScreen", "ringtone"]); this.rings = h("div", "bbs-rings"); ring.appendChild(this.rings); this.drawRings(); toggles(ring, ["ringTell"]);
     toggles(card("Milestones"), ["milestones", "confetti", "chime"]);
+    const snd = card("Sounds"); toggles(snd, ["hourly"]);
+    const sv = document.createElement("input"); sv.type = "range"; sv.min = 0; sv.max = 100; sv.value = settings.soundVolume ?? 80; sv.className = "bbs-vol"; sv.setAttribute("aria-label", "Sounds volume");
+    sv.onchange = () => { settings.soundVolume = +sv.value; saveSettings(); };
+    const hear = h("button", "bbs-btn", "Play it"); hear.onclick = async () => { hear.disabled = true; if (!(await Hourly.play())) P.toast("Couldn't play it. Check your connection.", "warn"); setTimeout(() => { hear.disabled = false; }, 3600); };
+    const sc = h("div", "bbs-ringc"); sc.appendChild(h("span", "bbs-muted", "Volume")); sc.appendChild(sv); sc.appendChild(hear);
+    row(snd, "Hear it", "Mortimer's line, at this volume.", sc);
     toggles(card("Around Discord"), ["tab", "nameBadges", "profileBadge"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
@@ -1723,6 +1799,8 @@ const CSS = `
 .bbac-top h1{margin:0;font-size:24px;color:var(--header-primary,#fff)}.bbac-sub{font-size:12px;color:var(--text-muted,#aaa)}
 .bbac-x{background:var(--background-secondary,#2b2d31);border:0;color:var(--interactive-normal,#ccc);width:36px;height:36px;border-radius:10px;font-size:16px;cursor:pointer}
 .bbac-body{margin-top:4px}
+[data-bbac-tab="off"]::before,[data-bbac-tab="off"]::after{background:transparent!important;box-shadow:none!important}
+.bbac-jump{display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:24px;margin:0 6px 0 2px;padding:0 2px;background:none;border:0;border-radius:4px;color:var(--interactive-normal,#b5bac1);cursor:pointer}.bbac-jump:hover{color:var(--interactive-hover,#dbdee1)}
 .bbac-side{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--background-primary,#313338);color:var(--text-normal,#dbdee1);font-family:var(--font-primary,inherit)}
 .bbac-sidetop{flex:none;height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--background-modifier-accent,rgba(255,255,255,.08));color:var(--interactive-normal,#b5bac1)}
 .bbac-sidetop h1{margin:0;font-size:16px;font-weight:600;color:var(--header-primary,#fff)}.bbac-sidetop .bbac-sub{margin-left:2px}

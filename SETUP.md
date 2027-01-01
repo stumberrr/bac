@@ -514,6 +514,17 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.2 (January 2027)
+- **The tab looks selected for real:** 0.4.1 highlighted Friends instead. Now it compares Discord's selected item with a plain one
+  part by part (the row's background, the name, the icon) and swaps those colors: ours gets the selected ones, Friends the plain
+  ones. If it can't tell, ours gets Discord's own "selected" colors anyway.
+- **Jump to the start:** a button next to the timer at the top of the GC goes to the "started a call" message (the same as a
+  message link). Settings → Timers → Jump to the start (on).
+- **Mortimer every hour:** each time the call reaches another hour, Mortimer says "We reached another hour in the call!", only
+  while you're in the call (not when Discord opens or wakes up later). Settings → Sounds (on), with a volume and Play it. The
+  line is `betterbac/sounds/mortimer-another-hour.mp3` (your ElevenLabs file, renamed, the silence at the end trimmed and the
+  volume matched to the other BAC clips).
+
 ### BetterBAC 0.4.1 (January 2027)
 - **The tab is a proper tab:** clicking Back And Committed leaves wherever you were, like Discord's own tabs (it goes to Friends
   underneath, so the GC or a DM isn't left open and read). It looks selected, and the item Discord had selected doesn't. The
