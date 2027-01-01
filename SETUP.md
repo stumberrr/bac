@@ -514,6 +514,21 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### The live page, January 2027 update
+- **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
+  minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
+  6 PM); after midnight it says Overnight (until 6 AM). Busy is 20% or more above how busy the call usually is overall, quiet
+  20% or more below, otherwise about usual. Customize → Show → "How busy tonight usually is".
+- **A banner when a milestone is close:** a day before any milestone, a week before the big ones (every 100 days, and years),
+  above the clock with a countdown. It stays in TV mode.
+- **The whole screen celebrates a milestone** (TV mode too): "The BAC call just hit 400 days" with confetti, for a minute or
+  until you click. It shows if the page is open when it happens, or opened within 10 minutes after; each milestone once per
+  device (`bac-live-party` in its storage).
+- **TV mode:** two more panels, Busiest times (the same grid as the BAC tab's) and Last week (the week's totals, up or down
+  from the week before, the busiest day, and the top 5 in the call and in messages; from January 1, 2027, like the tab).
+  Panels with nothing to show yet are skipped. A **QR code** in the bottom right opens the live page on your phone (made
+  ahead of time, in the page: no library). `?hist=YYYY-MM-DD` changes where history starts (for testing).
+
 ### BetterBAC 0.5.3 (January 2027)
 - Ctrl+Shift+B takes the place of Discord's own Ctrl+Shift+B (the soundboard) cleanly: BetterBAC listens on the window in
   the capture phase (before anything else in the page) and stops the keys there (keydown, keypress and keyup), so the

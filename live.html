@@ -89,6 +89,16 @@ body.idle .bar .ic,body.idle .pill{opacity:0}body.idle{cursor:none}
 .tvrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(230px*var(--k)),1fr));gap:calc(12px*var(--k))}
 .tvrec .blk b{display:block;font-size:calc(30px*var(--k));margin:calc(6px*var(--k)) 0 calc(2px*var(--k));font-variant-numeric:tabular-nums}
 .tvrec .who{font-weight:700}.tvrec small{color:var(--mut);font-size:calc(13px*var(--k))}
+.msban{display:flex;align-items:center;gap:10px;padding:8px 18px;border-radius:999px;background:rgba(0,0,0,.22);font-weight:800;font-size:calc(15px*var(--k));max-width:100%;flex-wrap:wrap;justify-content:center;text-align:center}.msban b{font-variant-numeric:tabular-nums}.msban[hidden]{display:none}
+.wx{margin-top:calc(4px*var(--k))}.wx b{font-weight:800}
+.tvqr{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:5;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:calc(12px*var(--k));font-weight:800;opacity:.94}.tvqr svg{width:calc(96px*var(--k));height:calc(96px*var(--k));display:block}.tvqr[hidden]{display:none}
+.party{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,rgba(0,0,0,.45),rgba(0,0,0,.78));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:pIn .5s ease;cursor:pointer}.party[hidden]{display:none}.party canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pbox{position:relative;text-align:center;padding:24px}.pk{font-size:calc(22px*var(--k));font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.9}.pn{font-size:calc(104px*var(--k));font-weight:900;line-height:1.05;margin:10px 0 8px;text-shadow:0 6px 30px rgba(0,0,0,.35)}.pw{font-size:calc(18px*var(--k));font-weight:700;opacity:.9}
+@keyframes pIn{from{opacity:0;transform:scale(1.04)}}
+.bzg{display:grid;grid-template-columns:auto repeat(24,minmax(0,1fr));gap:calc(3px*var(--k));align-items:center;margin-top:calc(8px*var(--k));font-size:calc(12px*var(--k));font-weight:800}.bzg .hh{grid-column:span 3;opacity:.75;white-space:nowrap;overflow:hidden}.bzg .dd{opacity:.85;padding-right:calc(6px*var(--k))}
+.bzg i{display:block;aspect-ratio:1/1;border-radius:calc(4px*var(--k));background:color-mix(in srgb,var(--ink) calc(var(--a) * 100%),transparent)}.bzg i.none{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 18%,transparent)}.bzg i.now{outline:2px solid var(--ink);outline-offset:1px}
+.tvchips{display:flex;flex-wrap:wrap;gap:calc(8px*var(--k));justify-content:center;margin:calc(4px*var(--k)) 0 calc(6px*var(--k))}.tvchips span{background:rgba(0,0,0,.2);border-radius:999px;padding:calc(6px*var(--k)) calc(12px*var(--k));font-size:calc(15px*var(--k))}.tvchips b{font-weight:800}
+.tv h2 small{font-size:.5em;opacity:.8;font-weight:700;margin-left:.4em}
 .tvdots{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;z-index:5}
 .tvdots i{width:8px;height:8px;border-radius:50%;background:var(--ink);opacity:.3;transition:opacity .3s}.tvdots i.on{opacity:.95}
 @keyframes tvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -145,10 +155,12 @@ label.row{cursor:pointer}
   <button class="ic" id="setB" aria-label="Customize" title="Customize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </div>
 <main class="app">
+  <div class="msban" id="msban" hidden></div>
   <section class="hero">
     <div class="day" id="day">The BAC call</div>
     <div class="clock" id="clock"></div>
     <div class="subl" id="sub"></div>
+    <div class="subl wx" id="wx" hidden></div>
   </section>
   <div class="cols two" id="cols">
     <section class="blk" id="who"><div class="h"><b id="cnt">-</b><span id="cntT">in the call</span><span class="vfsum" id="vfsum"></span></div><div class="faces" id="faces"></div></section>
@@ -160,6 +172,8 @@ label.row{cursor:pointer}
 </main>
 
 <div class="tvdots" id="tvdots" hidden></div>
+<div class="tvqr" id="tvqr" hidden><svg viewBox="-2 -2 33 33" shape-rendering="crispEdges" aria-hidden="true"><rect x="-2" y="-2" width="33" height="33" rx="1.5" fill="#fff"/><path fill="#000" d="M0 0h7v1h-7zM13 0h1v1h-1zM19 0h2v1h-2zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h3v1h-3zM13 1h4v1h-4zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h5v1h-5zM15 2h2v1h-2zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM11 3h5v1h-5zM17 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h2v1h-2zM13 4h1v1h-1zM16 4h1v1h-1zM18 4h3v1h-3zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h4v1h-4zM15 5h1v1h-1zM17 5h2v1h-2zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h2v1h-2zM16 7h1v1h-1zM18 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h5v1h-5zM9 8h10v1h-10zM20 8h1v1h-1zM22 8h5v1h-5zM2 9h2v1h-2zM5 9h1v1h-1zM7 9h3v1h-3zM11 9h2v1h-2zM14 9h1v1h-1zM16 9h9v1h-9zM28 9h1v1h-1zM0 10h4v1h-4zM5 10h3v1h-3zM10 10h1v1h-1zM14 10h4v1h-4zM20 10h2v1h-2zM23 10h2v1h-2zM4 11h1v1h-1zM11 11h2v1h-2zM15 11h1v1h-1zM18 11h1v1h-1zM21 11h3v1h-3zM25 11h1v1h-1zM27 11h1v1h-1zM3 12h6v1h-6zM10 12h1v1h-1zM12 12h3v1h-3zM17 12h1v1h-1zM19 12h1v1h-1zM25 12h2v1h-2zM0 13h2v1h-2zM5 13h1v1h-1zM9 13h5v1h-5zM16 13h9v1h-9zM28 13h1v1h-1zM1 14h1v1h-1zM3 14h1v1h-1zM6 14h3v1h-3zM10 14h2v1h-2zM14 14h2v1h-2zM18 14h1v1h-1zM20 14h1v1h-1zM23 14h4v1h-4zM1 15h3v1h-3zM5 15h1v1h-1zM8 15h1v1h-1zM10 15h3v1h-3zM14 15h3v1h-3zM19 15h2v1h-2zM23 15h2v1h-2zM27 15h1v1h-1zM0 16h1v1h-1zM3 16h1v1h-1zM5 16h2v1h-2zM11 16h1v1h-1zM13 16h2v1h-2zM17 16h1v1h-1zM23 16h1v1h-1zM25 16h2v1h-2zM0 17h1v1h-1zM3 17h3v1h-3zM8 17h1v1h-1zM13 17h1v1h-1zM16 17h5v1h-5zM22 17h3v1h-3zM26 17h1v1h-1zM28 17h1v1h-1zM0 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM10 18h3v1h-3zM14 18h4v1h-4zM21 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM0 19h1v1h-1zM2 19h4v1h-4zM7 19h1v1h-1zM9 19h2v1h-2zM12 19h1v1h-1zM16 19h1v1h-1zM19 19h6v1h-6zM27 19h1v1h-1zM0 20h1v1h-1zM5 20h2v1h-2zM10 20h1v1h-1zM17 20h8v1h-8zM26 20h3v1h-3zM8 21h4v1h-4zM13 21h1v1h-1zM17 21h2v1h-2zM20 21h1v1h-1zM24 21h5v1h-5zM0 22h7v1h-7zM9 22h1v1h-1zM11 22h1v1h-1zM13 22h5v1h-5zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h3v1h-3zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h3v1h-3zM12 23h2v1h-2zM20 23h1v1h-1zM24 23h1v1h-1zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM8 24h1v1h-1zM11 24h2v1h-2zM14 24h2v1h-2zM17 24h1v1h-1zM20 24h5v1h-5zM26 24h3v1h-3zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h2v1h-2zM16 25h1v1h-1zM18 25h1v1h-1zM20 25h1v1h-1zM23 25h1v1h-1zM25 25h4v1h-4zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h1v1h-1zM10 26h1v1h-1zM12 26h2v1h-2zM15 26h4v1h-4zM22 26h6v1h-6zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h2v1h-2zM13 27h1v1h-1zM15 27h1v1h-1zM18 27h4v1h-4zM23 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM10 28h3v1h-3zM14 28h2v1h-2zM17 28h1v1h-1zM19 28h1v1h-1zM21 28h2v1h-2zM24 28h3v1h-3z"/></svg><span>Open this on your phone</span></div>
+<div class="party" id="party" hidden><canvas id="partyC"></canvas><div class="pbox"><div class="pk">The BAC call just hit</div><div class="pn" id="partyN"></div><div class="pw" id="partyW"></div></div></div>
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shT">
   <div class="sheetin">
     <header><h2 id="shT">Customize</h2><button class="ic" id="shX" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
@@ -174,11 +188,12 @@ label.row{cursor:pointer}
       <label class="row">When it started<input type="checkbox" class="sw" data-show="sub"></label>
       <label class="row">Who's in the call<input type="checkbox" class="sw" data-show="who"></label>
       <label class="row">Next milestone<input type="checkbox" class="sw" data-show="next"></label>
+      <label class="row">How busy tonight usually is<input type="checkbox" class="sw" data-show="wx"></label>
       <label class="row">Today<input type="checkbox" class="sw" data-show="today"></label>
       <label class="row">Last checked<input type="checkbox" class="sw" data-show="chk"></label>
     </div>
     <div class="grp"><h3>TV mode</h3>
-      <label class="row">Take turns with today's leaderboards, this week's and the records<input type="checkbox" class="sw" data-opt="tv"></label>
+      <label class="row">Take turns with today's leaderboards, this week's, busiest times, last week and the records<input type="checkbox" class="sw" data-opt="tv"></label>
       <div class="row"><span>Each one shows for</span><div class="seg" data-k="every"><button data-v="15">15 s</button><button data-v="30">30 s</button><button data-v="60">1 min</button></div></div>
     </div>
     <div class="grp"><h3>Screen</h3>
@@ -212,9 +227,12 @@ label.row{cursor:pointer}
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const hms = ms => { const s = Math.max(0, Math.floor(ms / S)); return Math.floor(s / 3600) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60); };   // (never rounds up)
   const when = (t, time) => new Date(t).toLocaleString(undefined, Object.assign({ month: "short", day: "numeric", year: "numeric" }, time ? { hour: "numeric", minute: "2-digit" } : {}));
+  const hourName = h => (h % 12 || 12) + (h < 12 ? " AM" : " PM"), DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const addDay = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+  const ppl = x => `${x.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${x === 1 ? "person" : "people"}`;
 
   /* ---- your layout (saved on this device) ---- */
-  const DEF = { theme: "call", clock: "boxes", size: "m", show: { secs: true, day: true, sub: true, who: true, next: true, today: true, chk: true }, idle: true, wake: false, tv: false, every: "30" };
+  const DEF = { theme: "call", clock: "boxes", size: "m", show: { secs: true, day: true, sub: true, who: true, next: true, wx: true, today: true, chk: true }, idle: true, wake: false, tv: false, every: "30" };
   let opt = DEF;
   try { const o = JSON.parse(localStorage.getItem("bac-live") || "null"); if (o) opt = Object.assign({}, DEF, o, { show: Object.assign({}, DEF.show, o.show) }); } catch (e) { /* */ }
   const qs = new URLSearchParams(location.search);   // (live.html?theme=black&clock=line&size=l, for a screen you set up once)
@@ -244,21 +262,103 @@ label.row{cursor:pointer}
   setInterval(() => { if (document.visibilityState === "visible") load(); }, 60e3);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - gotAt > 30e3) load(); if (document.visibilityState === "visible") wakeOn(); });
 
-  /* ---- TV mode: the live view takes turns with today's leaderboards, this week's and the records (from /bb/stats, every 5 minutes) ---- */
-  let stats = null, statsAt = 0, tvI = 0, tvT = 0;
-  const PANELS = ["call", "today", "week", "records"];
+  /* ---- how busy the call usually is (/bb/busy, every 30 minutes): tonight's "weather" under the clock, and TV mode's busiest times ---- */
+  let busy = null, busyAt = 0;
+  async function loadBusy() { try { const r = await fetch(API + "/bb/busy", { cache: "no-store" }); if (r.ok) { busy = await r.json(); busyAt = Date.now(); wxKey = ""; } } catch (e) { /* the clock still works */ } }
+  loadBusy(); setInterval(() => { if (document.visibilityState === "visible") loadBusy(); }, 30 * MIN);
+  function busyView(now) {   // each day of the week and hour: in your time when you're a whole number of hours from New York (otherwise New York's)
+    if (!busy || !Array.isArray(busy.cells)) return null;
+    const off = tz => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(now).map(x => [x.type, x.value])); return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(now / MIN) * MIN) / MIN); };
+    let here = null; try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { here = null; }
+    const df = here ? off(here) - off("America/New_York") : 0, yours = df % 60 === 0, shift = yours ? df / 60 : 0, zone = yours && here ? here : "America/New_York";
+    const cell = (w, h) => { const x = ((w * 24 + h - shift) % 168 + 168) % 168; return busy.cells[Math.floor(x / 24)][x % 24]; };
+    const avg = (w, h) => { const [m, c] = cell(w, h); return c >= 30 * MIN ? Math.floor(m / c * 10) / 10 : null; };   // (once BetterBAC watched half an hour of it; never rounded up)
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "short", hour: "2-digit" }).formatToParts(now).map(x => [x.type, x.value]));
+    return { cell, avg, nowW: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), nowH: +p.hour % 24, label: yours && here !== "America/New_York" ? "your time" : "New York time" };
+  }
+  let wxKey = "", wxHtml = "";
+  function weather(now) {   // "Tonight: busy · usually 4.1 people around 9 PM" (tonight against how busy the call usually is overall)
+    const k = Math.floor(now / MIN) + "|" + busyAt; if (k === wxKey) return wxHtml; wxKey = k; wxHtml = "";
+    const v = busyView(now); if (!v) return "";
+    const night = v.nowH < 6, hours = []; for (let h = night ? v.nowH : Math.max(v.nowH, 18); h < (night ? 6 : 24); h++) hours.push(h);
+    let m = 0, c = 0, best = null, am = 0, ac = 0;
+    for (const h of hours) { const [a, b] = v.cell(v.nowW, h); m += a; c += b; const x = v.avg(v.nowW, h); if (x !== null && (!best || x > best[1])) best = [h, x]; }
+    for (let w = 0; w < 7; w++) for (let h = 0; h < 24; h++) { const [a, b] = v.cell(w, h); am += a; ac += b; }
+    if (c < 30 * MIN || !best || am <= 0) return "";
+    const r = (m / c) / (am / ac), level = r >= 1.2 ? "busy" : r <= 0.8 ? "quiet" : "about usual";
+    return (wxHtml = `${night ? "Overnight" : "Tonight"}: <b>${level}</b> · usually ${esc(ppl(best[1]))} around ${hourName(best[0])}`);
+  }
+
+  /* ---- a milestone: the whole screen celebrates (TV mode too), for a minute or until you click ---- */
+  let partyT = 0;
+  const partySeen = new Set((() => { try { return JSON.parse(localStorage.getItem("bac-live-party") || "[]"); } catch (e) { return []; } })());
+  function partyCheck(st, now) {
+    if (!$("party").hidden) return;
+    const m = (st.ms || []).filter(x => x.at <= now && now - x.at < 10 * MIN && !partySeen.has(x.at) && !(st.end && st.end < x.at)).pop(); if (!m) return;
+    partySeen.add(m.at); try { localStorage.setItem("bac-live-party", JSON.stringify([...partySeen].slice(-30))); } catch (e) { /* */ }
+    $("partyN").textContent = m.n; $("partyW").textContent = when(m.at, true);
+    $("party").hidden = false; confettiRun($("partyC"), 10 * S);
+    clearTimeout(partyT); partyT = setTimeout(() => { $("party").hidden = true; }, 60 * S);
+  }
+  $("party").onclick = () => { $("party").hidden = true; };
+  function confettiRun(cv, ms) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const g = cv.getContext("2d"), k = Math.min(2, window.devicePixelRatio || 1), W = cv.width = innerWidth * k, H = cv.height = innerHeight * k, css = getComputedStyle(document.documentElement);
+    const cols = ["--c1", "--c2", "--ct"].map(v => css.getPropertyValue(v).trim()).filter(Boolean).concat(["#ffffff", "#FAE46C", "#3ddc97"]);
+    const ps = Array.from({ length: 240 }, () => ({ x: Math.random() * W, y: -Math.random() * H * 0.7, vx: (Math.random() - 0.5) * 2.2 * k, vy: (2 + Math.random() * 3.2) * k, s: (6 + Math.random() * 8) * k, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.22, c: cols[Math.floor(Math.random() * cols.length)] }));
+    const t0 = performance.now();
+    (function frame(t) {
+      g.clearRect(0, 0, W, H);
+      for (const p of ps) { p.x += p.vx; p.y += p.vy; p.r += p.vr; if (p.y > H + 20 && t - t0 < ms - 3000) { p.y = -20; p.x = Math.random() * W; } g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.fillStyle = p.c; g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); g.restore(); }
+      if (t - t0 < ms && !$("party").hidden) requestAnimationFrame(frame); else g.clearRect(0, 0, W, H);
+    })(t0);
+  }
+
+  /* ---- TV mode: the live view takes turns with today's leaderboards, this week's, busiest times, last week and the records (from /bb/stats, every 5 minutes) ---- */
+  let stats = null, statsAt = 0, tvI = 0, tvT = 0, lw = null;
+  const PANELS = ["call", "today", "week", "busy", "lastweek", "records"], HIST = qs.get("hist") || "2027-01-01";   // (history starts January 1, 2027, like the BAC tab's)
+  function weekBounds() { const t = stats && stats.day; if (!t) return null; const sun = addDay(t, -new Date(t + "T12:00:00Z").getUTCDay()), wk0 = addDay(sun, -7), from = wk0 < HIST ? HIST : wk0, to = addDay(sun, -1); return to < from ? null : { wk0, from, to }; }
+  async function loadLastWeek() {   // last week's people (asked once a week)
+    const b = weekBounds(); if (!b) return; const key = b.from + "|" + b.to; if (lw && lw.key === key) return;
+    try { const r = await fetch(`${API}/bb/range?from=${b.from}&to=${b.to}`, { cache: "no-store" }); if (r.ok) lw = { key, d: await r.json() }; } catch (e) { /* later */ }
+  }
+  function lastWeek() {
+    const b = weekBounds(); if (!b) return null;
+    const rows = (stats.heat || []).filter(x => x[0] >= b.from && x[0] <= b.to), sum = (r, i) => r.reduce((a, x) => a + (x[i] || 0), 0), pms = sum(rows, 1); if (!pms) return null;
+    const pf = addDay(b.wk0, -7), prev = pf >= HIST ? (stats.heat || []).filter(x => x[0] >= pf && x[0] < b.wk0) : [], ppms = prev.length === 7 ? sum(prev, 1) : 0;
+    const d = lw && lw.key === b.from + "|" + b.to ? lw.d : null, people = d ? d.people || [] : [];
+    return { b, rows, pms, msgs: sum(rows, 3), peak: Math.max(0, ...rows.map(x => x[2] || 0)), covered: sum(rows, 4), chg: b.from === b.wk0 && ppms > 0 ? Math.trunc((pms - ppms) / ppms * 100) : null,
+      best: rows.reduce((a, x) => (!a || x[1] > a[1] ? x : a), null), topT: people.filter(x => x[1] > 0).sort((a, c) => c[1] - a[1]).map(x => [x[0], x[1]]), topM: people.filter(x => x[2] > 0).sort((a, c) => c[2] - a[2]).map(x => [x[0], x[2]]), loaded: !!d };
+  }
+  const panelOk = k => k === "busy" ? !!busyView(Date.now()) : k === "lastweek" ? !!(stats && lastWeek()) : true;
   async function loadStats() {
     try { const r = await fetch(API + "/bb/stats", { cache: "no-store" }); if (r.ok) { stats = await r.json(); statsAt = Date.now(); } } catch (e) { /* the live view still works */ }
   }
   const person = uid => (stats && stats.people && stats.people[uid]) || {};
   const face = uid => { const p = person(uid), n = p.n || "?"; return p.a ? `<img src="${esc(p.a)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ini',textContent:'${esc(n.slice(0, 1).toUpperCase()).replace(/'/g, "")}'}))">` : `<span class="ini">${esc(n.slice(0, 1).toUpperCase())}</span>`; };
-  const top = (list, fmt, empty, ticks) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v"${ticks ? ` data-tuid="${esc(uid)}" data-base="${+v || 0}"` : ""}>${fmt(v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
+  const liveVal = (uid, base, now = Date.now()) => base + (stats && live && !C.state(now).ended && live.in.some(x => x[0] === uid) ? Math.max(0, now - (stats.proc || stats.at || now)) : 0);   // (still in the call: the server's number + the time since it counted)
+  const top = (list, fmt, empty, ticks) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v"${ticks ? ` data-tuid="${esc(uid)}" data-base="${+v || 0}"` : ""}>${fmt(ticks ? liveVal(uid, +v || 0) : v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
   const day = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   function tvHtml(k) {
     if (!stats) return `<p class="subl" style="text-align:center">Loading the leaderboards…</p>`;
     const n = v => nf(v);
     if (k === "today") return `<h2>Today</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.today && stats.today.time, hms, "Nobody yet today.", true)}</section><section class="blk"><div class="h">Messages</div>${top(stats.today && stats.today.msgs, n, "No messages yet today.")}</section></div>`;
     if (k === "week") return `<h2>This week</h2><div class="cols two"><section class="blk"><div class="h">In the call</div>${top(stats.lb && stats.lb.week, hms, "Nobody yet this week.", true)}</section><section class="blk"><div class="h">Messages</div>${top(stats.lb && stats.lb.weekMsgs, n, "No messages yet this week.")}</section></div>`;
+    if (k === "busy") {
+      const now = Date.now(), v = busyView(now); if (!v) return `<h2>Busiest times</h2><p class="subl" style="text-align:center">Loading…</p>`;
+      let mx = 0, mn = Infinity, best = null; for (let w = 0; w < 7; w++) for (let h = 0; h < 24; h++) { const a = v.avg(w, h); if (a === null) continue; if (a < mn) mn = a; if (a > mx) { mx = a; best = [w, h]; } }
+      if (!best) return `<h2>Busiest times</h2><p class="subl" style="text-align:center">Not enough yet.</p>`;
+      let g = '<div class="bzg"><span></span>' + [0, 3, 6, 9, 12, 15, 18, 21].map(h => `<span class="hh">${hourName(h)}</span>`).join("");
+      for (let w = 0; w < 7; w++) { g += `<span class="dd">${DAYS[w].slice(0, 3)}</span>`; for (let h = 0; h < 24; h++) { const a = v.avg(w, h); g += `<i class="${a === null ? "none" : ""}${w === v.nowW && h === v.nowH ? " now" : ""}" style="--a:${a === null ? 0 : (mx > mn ? 0.12 + 0.88 * (a - mn) / (mx - mn) : 0.6).toFixed(3)}"></i>`; } }
+      const an = v.avg(v.nowW, v.nowH);
+      return `<h2>Busiest times <small>${v.label}</small></h2><section class="blk">${g}</div><p class="subl" style="margin:calc(12px*var(--k)) 0 0;text-align:center">Busiest: <b>${DAYS[best[0]]}s, ${hourName(best[1])}</b>, average ${esc(ppl(mx))}.${an !== null ? ` Right now it's usually ${esc(ppl(an))}.` : ""}</p></section>`;
+    }
+    if (k === "lastweek") {
+      const L = lastWeek(); if (!L) return `<h2>Last week</h2><p class="subl" style="text-align:center">Nothing yet.</p>`;
+      const sd = d => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }), avg = L.covered > MIN ? Math.floor(L.pms / L.covered * 10) / 10 : null;
+      const chips = `<span><b>${hms(L.pms)}</b> in the call, everyone together${L.chg === null ? "" : L.chg === 0 ? ", the same as the week before" : `, ${L.chg > 0 ? "up" : "down"} <b>${Math.abs(L.chg)}%</b>`}</span>${L.peak ? `<span><b>${nf(L.peak)}</b> most at once</span>` : ""}<span><b>${nf(L.msgs)}</b> messages</span>${avg !== null ? `<span>average <b>${avg.toLocaleString("en-US", { maximumFractionDigits: 1 })}</b> people</span>` : ""}${L.best && L.rows.length > 1 ? `<span>busiest day <b>${new Date(L.best[0] + "T12:00:00Z").toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" })}</b></span>` : ""}`;
+      return `<h2>Last week <small>${L.b.from === L.b.to ? sd(L.b.from) : sd(L.b.from) + " – " + sd(L.b.to)}</small></h2><div class="tvchips">${chips}</div><div class="cols two"><section class="blk"><div class="h">In the call</div>${L.loaded ? top(L.topT, hms, "Nobody.") : '<p class="subl">Loading…</p>'}</section><section class="blk"><div class="h">Messages</div>${L.loaded ? top(L.topM, n, "No messages.") : '<p class="subl">Loading…</p>'}</section></div>`;
+    }
     const r = stats.rec || {}, items = [];
     if (r.peak) items.push(["Most people at once", r.peak.n + " people", "", when(r.peak.at, true)]);
     if (r.long) items.push(["Longest session", hms(r.long.ms), person(r.long.uid).n || "", (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true), r.long.end ? null : r.long]);
@@ -268,16 +368,18 @@ label.row{cursor:pointer}
     return `<h2>Records</h2>${items.length ? `<div class="tvrec">${items.map(([t, v, who, note, going]) => `<section class="blk"><div class="h">${t}</div><b${going ? ` data-long="${esc(going.uid)}" data-base="${+going.ms || 0}"` : ""}>${esc(v)}</b>${who ? `<div class="who">${esc(who)}</div>` : ""}<small>${esc(note)}</small></section>`).join("")}</div>` : `<p class="subl" style="text-align:center">No records yet.</p>`}`;
   }
   function tvShow() {
+    for (let i = 0; i < PANELS.length && opt.tv && !panelOk(PANELS[tvI % PANELS.length]); i++) tvI = (tvI + 1) % PANELS.length;   // (busiest times and last week wait until there's something)
     const k = PANELS[tvI % PANELS.length], on = opt.tv && k !== "call";
+    $("tvqr").hidden = !opt.tv;
     $("tv").hidden = !on; body.classList.toggle("tvon", on);
     if (on) { $("tv").innerHTML = tvHtml(k); $("tv").style.animation = "none"; void $("tv").offsetWidth; $("tv").style.animation = ""; }
     $("tvdots").hidden = !opt.tv; $("tvdots").innerHTML = PANELS.map((x, i) => `<i class="${i === tvI % PANELS.length ? "on" : ""}" title="${x}"></i>`).join("");
   }
   function tvSet() {
     clearInterval(tvT); if (!opt.tv) { tvI = 0; tvShow(); return; }
-    if (!stats || Date.now() - statsAt > 5 * MIN) loadStats().then(tvShow);
+    if (!stats || Date.now() - statsAt > 5 * MIN) loadStats().then(loadLastWeek).then(tvShow);
     tvShow();
-    tvT = setInterval(() => { if (document.visibilityState !== "visible") return; tvI = (tvI + 1) % PANELS.length; if (PANELS[tvI] !== "call" && Date.now() - statsAt > 5 * MIN) loadStats(); tvShow(); }, (Number(opt.every) || 30) * S);
+    tvT = setInterval(() => { if (document.visibilityState !== "visible") return; tvI = (tvI + 1) % PANELS.length; if (PANELS[tvI] !== "call" && Date.now() - statsAt > 5 * MIN) loadStats().then(loadLastWeek); tvShow(); }, (Number(opt.every) || 30) * S);
   }
 
   /* ---- drawing ---- */
@@ -315,6 +417,10 @@ label.row{cursor:pointer}
     $("pill").className = "pill" + (st.ended ? " end" : stale ? " old" : ""); $("pillT").textContent = st.ended ? "ENDED" : "LIVE";
     $("day").textContent = st.ended ? "The call ended" : `Day ${nf(st.parts.day)}`;   // full days in the call, like the tracker (never rounded up: 365 at one year)
     $("clock").innerHTML = clockHtml(st, to);
+    { const w = opt.show.wx && !st.ended ? weather(now) : ""; $("wx").hidden = !w; if (w && $("wx").innerHTML !== w) $("wx").innerHTML = w; }
+    { const m = st.next, left = m ? m.at - now : 0, big = m && (/^\d+00 days$/i.test(m.n) || /year/i.test(m.n)), on = !!m && !st.ended && left > 0 && (left <= D || (big && left <= 7 * D));   // a milestone coming up: a day before, a week before for the big ones
+      $("msban").hidden = !on; if (on) { const t = `<b>${esc(m.n)}</b> in ${C.left(left)}`; if ($("msban").innerHTML !== t) $("msban").innerHTML = t; } }
+    partyCheck(st, now);
     $("sub").innerHTML = st.ended ? `It lasted <b>${esc(C.dhms(st.end - st.start))}</b> and ended ${esc(when(st.end, true))}`
       : `Started ${esc(new Date(st.start).toLocaleString(undefined, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }))}${st.first ? "" : " (a new call)"}`;
     // who's in it
