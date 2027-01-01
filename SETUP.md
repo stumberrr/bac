@@ -552,6 +552,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   either, and that speech doesn't count. Soundboard rings never count. The stats also have `lb.days` (days in the call)
   and `duos` (the pairs with the most time together) for the next update.
 
+### BetterBAC 0.5.8
+- **Leaderboard passes** (Settings → Alerts and reminders, on): a card when someone passes you on an all-time leaderboard
+  (call time, messages, talking, longest speech, longest session, streaks), or you pass someone. **Top 3 changes** (on): a card
+  for everyone when the top 3 of one of those changes (not when it's about you: the pass card says it). Checked every
+  2 minutes from the stats; the first look only remembers; the same two people swapping back and forth: once per 30 minutes.
+- Longest speech moves live: a speech going on right now (or one that just ended) shows before the server has it.
+- Right after Discord starts, a starred person who's already in the call shows as "is in the BAC call", not "joined".
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
