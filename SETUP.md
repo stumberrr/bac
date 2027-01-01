@@ -535,6 +535,15 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   for each new suggestion, BetterBAC's and the games' (`POST /bb/admin/sugnew`: the newest 20). Checked 20 seconds after
   Discord starts and every 10 minutes; the first check only remembers what's there (`sugSeen`, `sugAdminSeen`).
 
+### BetterBAC 0.5.5 (live leaderboards)
+- The leaderboards and Records move while they're open: call time and longest session tick, and messages and talking add what
+  this install saw after the server last counted. The stats now include `msgMax` (the newest counted message) and `talk.at`.
+  Records show a new "most people at once" or "most messages in one day" right away, and today counts toward the most active
+  day, week and month as it goes.
+- Soundboard sounds don't count as talking: after a `VOICE_CHANNEL_EFFECT_SEND` with a sound, that person's ring is ignored for 6 seconds.
+- Suggestion reply cards come within about a minute: every report answer has `sug` (the newest reply to your suggestions, and
+  for admins the newest suggestion), and BetterBAC only asks for the list when it changes. Report answers also have `t`, the server's clock.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

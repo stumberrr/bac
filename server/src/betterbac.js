@@ -234,7 +234,7 @@ async function report(req, env, H) {
     await callNews(env, now, b, k, S, opted, launch);
   }
   const cur = S.cur ? await callRow(env, S.cur) : null;
-  return H.json(req, env, { ok: true, call: cur ? { msg: cur.msg, start: cur.start, end: cur.end } : null, msv: +(S.msv || 0), out: opted.has(me) });
+  return H.json(req, env, { ok: true, call: cur ? { msg: cur.msg, start: cur.start, end: cur.end } : null, msv: +(S.msv || 0), out: opted.has(me), sug: await sugStamp(env, H, k, me), t: Date.now() });   // t: the server's clock
 }
 
 /* talking (Discord's speaking light, from a BetterBAC that's in the call; never what anyone says): one install at a time counts it, so it
@@ -505,14 +505,15 @@ async function buildStats(env, now) {
       t: time.get(r) || 0, nt: night.get(r) || 0, ms: msgs.get(r) || 0, bs: (longest.get(r) || [0])[0], st: best.get(r) || 0, cs: streak.get(r) || 0 };
   }
   let hours = []; try { hours = JSON.parse(S.hours || "[]"); } catch { hours = []; }
+  const mx = await env.DB.prepare("SELECT MAX(id) AS m FROM bb_msg").first();   // the newest message counted (BetterBAC adds the ones it saw after it, so the numbers move right away)
   return {
-    at: now, day: today, proc: +(S.proc || 0) || null,   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
+    at: now, day: today, proc: +(S.proc || 0) || null, msgMax: (mx && mx.m) || null,   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
     call: cur && { msg: cur.msg, start: cur.start, end: cur.end, endSrc: cur.end_src, peak: cur.peak, peakAt: cur.peak_at, peakList: JSON.parse(cur.peak_list || "[]").map(root).filter(u => !outSet.has(u)) },
     calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
     lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
-    talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday) },   // time actually talking (Discord's speaking light)
+    talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday), at: (TK.lead && TK.lead.at) || 0 },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]
     inNow: inNow.map(u => [root(u), (open.find(s => s.uid === u) || {}).start || null]).filter(([u]) => !outSet.has(u)),
@@ -650,6 +651,14 @@ async function keyOf(env, key) {
   const k = await env.DB.prepare("SELECT * FROM bb_keys WHERE hash = ?").bind(await sha(String(key))).first();
   return k && !k.blocked ? k : null;
 }
+async function sugStamp(env, H, k, me) {   // has anything changed with your suggestions (a reply from an admin), or (admins) is there a new one? BetterBAC only asks for the list when this moves
+  try {
+    const n = await env.DB.prepare("SELECT MAX(created) AS m FROM notices WHERE user_id IN (?, ?, ?)").bind(me, "discord:" + me, (k && k.account) || me).first();
+    const out = { mine: (n && n.m) || 0 };
+    if (await keyIsAdmin(env, H, k)) { const s = await env.DB.prepare("SELECT id FROM suggestions WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); out.new = (s && s.id) || 0; }
+    return out;
+  } catch { return null; }   // (the games' tables aren't there yet: nothing to say)
+}
 async function keyIsAdmin(env, H, k) {   // a linked install of an admin (ADMIN_IDS), or of a BB_ADMINS Discord account whose BAC account is that same Discord
   if (!k || !k.account) return false;
   if (H.isAdmin(k.account)) return true;
@@ -733,8 +742,8 @@ async function mine(req, env, H, url, m) {
     return H.json(req, env, { ok: true });
   }
   if (path === "/bb/suggest/mine" && m === "GET") {   // your BetterBAC suggestions and any replies to them
-    const rows = (await env.DB.prepare("SELECT s.id, s.created, s.kind, s.text, (SELECT group_concat(n.kind || '|' || n.created || '|' || replace(n.msg, '|', '/'), '\n') FROM notices n WHERE n.sug_id = s.id) AS re FROM suggestions s WHERE s.game = 'bb' AND s.contact = ? ORDER BY s.created DESC LIMIT 20").bind("discord:" + k.uid).all()).results;
-    return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, kind: r.kind, text: r.text, replies: (r.re ? r.re.split("\n") : []).map(x => { const [kind, at, ...msg] = x.split("|"); return { kind, at: +at, msg: msg.join("|") }; }) })) });
+    const rows = (await env.DB.prepare("SELECT s.id, s.created, s.kind, s.text, s.game, (SELECT group_concat(n.kind || '|' || n.created || '|' || replace(n.msg, '|', '/'), '\n') FROM notices n WHERE n.sug_id = s.id) AS re FROM suggestions s WHERE s.game = 'bb' AND s.contact = ? ORDER BY s.created DESC LIMIT 20").bind("discord:" + k.uid).all()).results;
+    return H.json(req, env, { list: rows.map(r => ({ id: r.id, at: r.created, kind: r.kind, text: r.text, game: r.game || "ktca", replies: (r.re ? r.re.split("\n") : []).map(x => { const [kind, at, ...msg] = x.split("|"); return { kind, at: +at, msg: msg.join("|") }; }) })) });
   }
   if (path === "/bb/ring" && m === "POST") {   // I just rang these people in the BAC call (my own click in Discord)
     const to = (Array.isArray(b.to) ? b.to : []).map(String).filter(u => SNOW.test(u) && u !== k.uid).slice(0, 30);
