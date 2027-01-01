@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.2.0
+ * @version 0.2.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -57,7 +57,7 @@ const FEATURES = [
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["confetti", "Confetti", "Confetti with milestone popups."],
   ["chime", "Milestone chime", "A short sound with milestone popups."],
-  ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them.", false],
+  ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
 
 /* ============================================ 2. BETTERDISCORD ============================================ */
@@ -77,6 +77,7 @@ const P = {
 };
 const settings = Object.assign(Object.fromEntries(FEATURES.map(f => [f[0], f[3] !== false])), P.load("settings", {}));
 const saveSettings = () => P.save("settings", settings);
+if (P.load("settingsV", 1) < 2) { settings.autoUpdate = true; P.save("settingsV", 2); if (P.load("settings", null)) saveSettings(); }   // 0.2.1: updates install without asking (the old default was to ask)
 
 /* ============================================ 3. READING DISCORD ============================================ */
 // Everything here only READS what your Discord app already has in memory. Nothing here sends anything to Discord,
@@ -231,7 +232,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.2.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.2.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -284,31 +285,60 @@ const App = {
 };
 // Some people have Discord's own call timer (green, hours:minutes:seconds). Where it shows up, BetterBAC's timer takes its
 // place (same look, copied from it) instead of showing a second one. Without it, BetterBAC's timer looks like it anyway.
-const NATIVE = /^\d{1,7}:\d{2}:\d{2}$/;
+// Discord's timer is found by what it says (a time like 8761:05:09), however Discord builds it, and it's hidden with a
+// mark that Discord leaves alone when it redraws. Each spot is watched: if Discord rebuilds its timer, the mark goes back
+// on before the screen updates, so the two never show together.
+const NATIVE = /^\d{1,7}(:\d{2}){2,3}$/;
+const bare = t => String(t || "").replace(/[\u2236\uFE13\uFE55\uFF1A]/g, ":").replace(/[\s,.'\u2019\u066C\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "");
+const saysTime = el => NATIVE.test(bare(el.textContent));
 const Spots = {
+  spots: {},   // kind: { root (the part of Discord's page), fmt, place (where ours goes if Discord's isn't there), watcher }
+  seen: {},    // kind: true once Discord's own timer was found there (shown in the settings)
   make(kind, fmt, like) {
     const el = document.createElement("span"); el.className = "bbac-timer bbac-" + kind + (like ? " bbac-like " + [...like.classList].filter(c => !c.startsWith("bbac")).join(" ") : "");
     el.innerHTML = '<span class="bbac-timer-text"></span>';
     const sp = el.querySelector(".bbac-timer-text"); if (fmt) sp.dataset.fmt = fmt; sp.textContent = App.timerText(Date.now(), fmt); el.title = App.nextText();
     el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); Tab.open(); }); return el;
   },
-  drop(kind) {   // take our timer away (and give Discord's own back)
-    for (const el of document.querySelectorAll(".bbac-" + kind)) el.remove();
-    for (const el of document.querySelectorAll(`.bbac-native[data-bbac-for="${kind}"]`)) el.classList.remove("bbac-native");
-  },
   natives(root, kind) {   // Discord's own call timers inside root: hides them and returns them
     const found = [];
-    for (const el of root.querySelectorAll("*")) if (!el.children.length && !el.closest(".bbac-timer") && NATIVE.test(el.textContent.trim())) { el.classList.add("bbac-native"); el.dataset.bbacFor = kind; found.push(el); }
-    for (const el of root.querySelectorAll(".bbac-native")) if (!found.includes(el)) found.push(el);
+    for (const el of root.querySelectorAll("*")) {
+      if (el.closest(".bbac-timer") || !saysTime(el) || [...el.children].some(saysTime)) continue;   // the smallest piece that says the whole time
+      if (el.getAttribute("data-bbac-hide") !== kind) el.setAttribute("data-bbac-hide", kind);
+      found.push(el);
+    }
+    if (found.length) this.seen[kind] = true;
     return found;
   },
-  unhide() { for (const el of document.querySelectorAll(".bbac-native")) el.classList.remove("bbac-native"); },
-  // put our timer in place of Discord's (if it's there) or at a spot of our choosing
-  put(kind, root, fmt, fallback) {
-    const nat = this.natives(root, kind)[0], mine = root.querySelector(".bbac-" + kind);
-    if (nat) { if (mine && mine.previousElementSibling === nat) return; if (mine) mine.remove(); nat.insertAdjacentElement("afterend", this.make(kind, fmt, nat)); return; }
-    if (mine) return;
-    fallback(this.make(kind, fmt));
+  fix(kind) {   // our timer, once, in place of Discord's (or at our own spot when Discord's isn't there)
+    const sp = this.spots[kind]; if (!sp || !sp.root.isConnected) return;
+    const nat = this.natives(sp.root, kind)[0], mine = [...sp.root.querySelectorAll(".bbac-" + kind)];
+    for (const x of mine.slice(1)) x.remove();
+    const m = mine[0];
+    if (nat) { if (m && m.previousElementSibling === nat) return; if (m) m.remove(); nat.insertAdjacentElement("afterend", this.make(kind, sp.fmt, nat)); return; }
+    if (!m) sp.place(this.make(kind, sp.fmt));
+  },
+  put(kind, root, fmt, place) {   // keep our timer in that part of Discord's page, and watch it for changes
+    let sp = this.spots[kind];
+    if (!sp || sp.root !== root) {
+      this.unwatch(kind);
+      for (const el of document.querySelectorAll(".bbac-" + kind)) if (!root.contains(el)) el.remove();
+      sp = this.spots[kind] = { root, fmt, place, watcher: new MutationObserver(recs => { if (recs.some(r => !this.ours(r.target))) this.fix(kind); }) };
+      sp.watcher.observe(root, { childList: true, subtree: true, characterData: true });
+    } else { sp.fmt = fmt; sp.place = place; }
+    this.fix(kind);
+  },
+  ours(node) { const el = node.nodeType === 1 ? node : node.parentElement; return !!(el && el.closest(".bbac-timer")); },
+  unwatch(kind) { const sp = this.spots[kind]; if (sp) { sp.watcher.disconnect(); delete this.spots[kind]; } },
+  drop(kind) {   // take our timer away (and give Discord's own back)
+    this.unwatch(kind);
+    for (const el of document.querySelectorAll(".bbac-" + kind)) el.remove();
+    for (const el of document.querySelectorAll(`[data-bbac-hide="${kind}"]`)) el.removeAttribute("data-bbac-hide");
+  },
+  unhide() {
+    for (const k of Object.keys(this.spots)) this.unwatch(k);
+    for (const el of document.querySelectorAll("[data-bbac-hide]")) el.removeAttribute("data-bbac-hide");
+    for (const el of document.querySelectorAll(".bbac-native")) el.classList.remove("bbac-native");   // (older versions marked it this way)
   },
   header() {
     const head = document.querySelector('section[aria-label="Channel header"]') || document.querySelector('[class*="chat_"] section[class*="title"]');
@@ -319,13 +349,14 @@ const Spots = {
   dm() {   // the GC's row in the DM list: on the right, in hours:minutes:seconds like Discord's own call timer
     const a = document.querySelector(`a[href="/channels/@me/${CONFIG.GC}"]`);
     if (!a || !settings.dmTimer || !App.callInfo().live) { this.drop("dm"); return; }
-    this.put("dm", a, "hms", t => (a.querySelector('[class*="layout"]') || a).appendChild(t));
+    const row = a.closest('li, [role="listitem"]') || a.parentElement || a;   // the whole row: Discord's timer may sit outside the link
+    this.put("dm", row, "hms", t => (a.querySelector('[class*="layout"]') || a).appendChild(t));
   },
   voice() {   // under "Voice Connected" while you're in the call
     const status = document.querySelector('[class*="rtcConnectionStatus"]');
     const box = status && (status.closest('[class*="connection_"]') || status.parentElement);
     if (!settings.voiceTimer || Discord.myVoice() !== CONFIG.GC || !box) return this.drop("voice");
-    const panel = box.parentElement || box;
+    const panel = box.closest("section") || box.parentElement || box;
     this.put("voice", panel, null, t => box.insertAdjacentElement("afterend", t));
   },
   message() {   // the "started a call" message itself, in hours:minutes:seconds (like Discord on phones)
@@ -335,6 +366,19 @@ const Spots = {
       const spot = [...li.querySelectorAll("*")].find(el => /started a call/i.test(el.textContent) && ![...el.children].some(k => /started a call/i.test(k.textContent))) || li.querySelector('[class*="content"]') || li;
       spot.appendChild(t);
     });
+  },
+  info() {   // what the timer spots look like in your Discord (no messages, no pictures), to fix BetterBAC when Discord changes
+    const a = document.querySelector(`a[href="/channels/@me/${CONFIG.GC}"]`), status = document.querySelector('[class*="rtcConnectionStatus"]');
+    const parts = [["DM list", a && (a.closest('li, [role="listitem"]') || a)], ["Top bar", document.querySelector('section[aria-label="Channel header"]')],
+      ["Call message", document.getElementById(`chat-messages-${CONFIG.GC}-${App.callInfo().msg}`)], ["Voice panel", status && (status.closest("section") || status.parentElement)]];
+    const out = [`BetterBAC ${App.version}. Discord's own timer found: ${Object.keys(this.seen).map(k => ({ dm: "DM list", head: "top bar", msg: "call message", voice: "voice panel" })[k] || k).join(", ") || "nowhere"}.`];
+    for (const [name, el] of parts) {
+      if (!el) { out.push(`--- ${name}: not on screen`); continue; }
+      const c = el.cloneNode(true);
+      for (const x of [c, ...c.querySelectorAll("*")]) { for (const at of [...x.attributes]) if (!/^(class|role|aria-label|data-bbac-hide)$/.test(at.name)) x.removeAttribute(at.name); if (x.tagName.toLowerCase() === "svg") x.innerHTML = ""; }
+      out.push(`--- ${name}:\n` + c.outerHTML.slice(0, 6000));
+    }
+    return out.join("\n");
   },
 };
 
@@ -440,7 +484,7 @@ const StatsUI = {
       <section class="bbs-card bbs-hero">
         <div class="bbs-day"></div>
         <div class="bbs-units"><div><b data-u="y">0</b><span>years</span></div><div><b data-u="d">0</b><span>days</span></div><div><b data-u="h">00</b><span>hours</span></div><div><b data-u="m">00</b><span>minutes</span></div><div><b data-u="s">00</b><span>seconds</span></div></div>
-        <div class="bbs-secs"><b></b> seconds</div><div class="bbs-or"></div><div class="bbs-started"></div>
+        <div class="bbs-or"></div><div class="bbs-started"></div>
         <div class="bbs-next"><div class="bbs-next-t"></div><div class="bbs-bar"><i></i></div><div class="bbs-row"><span class="bbs-next-a"></span><span class="bbs-next-b"></span></div></div>
         <div class="bbs-btns"></div><div class="bbs-last"></div>
       </section>
@@ -487,21 +531,20 @@ const StatsUI = {
       $(".bbs-day").textContent = c.live ? "Day " + q.days.toLocaleString("en-US") : "The call ended";
       const u = { y: q.y, d: q.d, h: p2(q.h), m: p2(q.m), s: p2(q.s) };
       for (const el of $$(".bbs-units [data-u]")) { const t = String(u[el.dataset.u]); if (el.textContent !== t) el.textContent = t; }
-      $(".bbs-secs b").textContent = nf(ms / SEC);
       const wk = Math.floor(ms / (7 * DAY)), wd = Math.floor(ms % (7 * DAY) / DAY);
-      $(".bbs-or").innerHTML = [[wk, wk === 1 ? "week" : "weeks", wd ? ` ${wd} ${wd === 1 ? "day" : "days"}` : ""], [ms / DAY, "days"], [ms / HOUR, "hours"], [ms / MIN, "minutes"]].map(([n, l, x]) => `<span><b>${nf(n)}</b> ${l}${x || ""}</span>`).join("");
+      $(".bbs-or").innerHTML = [[wk, wk === 1 ? "week" : "weeks", wd ? ` ${wd} ${wd === 1 ? "day" : "days"}` : ""], [ms / DAY, "days"], [ms / HOUR, "hours"], [ms / MIN, "minutes"], [ms / SEC, "seconds"]].map(([n, l, x]) => `<span><b>${nf(n)}</b> ${l}${x || ""}</span>`).join("");
       $(".bbs-started").textContent = "Started " + exactTime(c.start) + (c.live ? "" : " · ended " + exactTime(c.end));
-      const list = msList(), m = list.find(x => x.at > now), l = [...list].reverse().find(x => x.at <= now);
+      const list = msList(), m = list.find(x => x.at > now);
       const nt = $(".bbs-next");
       if (m && c.live) {
-        nt.hidden = false; const a = l ? l.at : c.start, pc = Math.min(100, Math.max(0, (now - a) / (m.at - a) * 100));
+        nt.hidden = false; const pc = Math.min(100, Math.max(0, (now - c.start) / (m.at - c.start) * 100));   // from 0 (the start of the call)
         $(".bbs-next-t").textContent = `Next: ${m.name} in ${dhms(m.at - now)}`;
-        $(".bbs-bar i").style.width = pc.toFixed(2) + "%";
-        $(".bbs-next-a").textContent = l ? l.name : "the start";
+        $(".bbs-bar i").style.width = Math.floor(pc * 100) / 100 + "%";
+        $(".bbs-next-a").textContent = "0";
         $(".bbs-next-b").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "% · " + when(m.at, m.exact);
       } else nt.hidden = true;
       const s = ui.stats;
-      $(".bbs-last").textContent = s && s.last ? "Last checked " + ago(s.last) + (env.admin && env.admin() ? ` · ${s.watching || 0} ${s.watching === 1 ? "install" : "installs"} watching` : "") : "";
+      $(".bbs-last").textContent = env.lastChecked && s && s.last ? "Last checked " + ago(s.last) : "";
     }
     const msList = () => ((ui.stats && ui.stats.ms) || []).map(m => ({ id: m[0], at: m[1], name: m[3], note: m[4], exact: !!m[5] }));
 
@@ -518,7 +561,7 @@ const StatsUI = {
       const h = s.heat.find(x => x[0] === sday()) || [sday(), 0, 0, 0, 0], hours = new Map((s.today.hours || []).map(x => [x[0], x[1]]));
       let bh = -1, bv = 0; for (const [k, v] of hours) if (v > bv) { bv = v; bh = k; }
       const mx = Math.max(1, ...hours.values()), rows = s.today.time.slice(0, 12);
-      box.innerHTML = `<div class="bbs-chips"><span><b data-live="pms">${hms(h[1])}</b> in the call, everyone together</span><span><b>${h[2] || 0}</b> most at once</span><span><b>${nf(h[3] || 0)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}</div>
+      box.innerHTML = `<div class="bbs-chips"><span><b data-live="pms">${hms(h[1])}</b> in the call, everyone together</span>${(s.dayPeaks || []).some(x => x[0] === sday() && x[3].length) ? `<span class="bbs-peak" data-peak="today" title="See who"><b>${h[2] || 0}</b> most at once</span>` : `<span><b>${h[2] || 0}</b> most at once</span>`}<span><b>${nf(h[3] || 0)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}</div>
         <div class="bbs-hours">${Array.from({ length: 24 }, (_, i) => `<i style="height:${Math.max(2, Math.round((hours.get(i) || 0) / mx * 40))}px" title="${hourName(i)}: ${hms(hours.get(i) || 0)}"></i>`).join("")}</div>
         ${rows.length ? `<ol class="bbs-mini">${rows.map(([uid, ms]) => { const m = (s.today.msgs.find(x => x[0] === uid) || [0, 0])[1]; return `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val" data-uid="${esc(uid)}" data-base="${ms}">${hms(ms)}</span><span class="bbs-val2">${nf(m)} msgs</span></li>`; }).join("")}</ol>` : '<div class="bbs-muted">Nobody yet today.</div>'}`;
     }
@@ -577,15 +620,16 @@ const StatsUI = {
       const values = new Map(s.heat.map(h => [h[0], h[1]])), years = [...new Set([...values.keys()].map(d => +d.slice(0, 4)).concat([+sday().slice(0, 4)]))].sort();
       if (!ui.year || !years.includes(ui.year)) ui.year = +sday().slice(0, 4);
       box.innerHTML = (years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-year="${y}" class="${y === ui.year ? "on" : ""}">${y}</button>`).join("")}</div>` : "") + '<div class="bbs-muted bbs-hint">Everyone\'s time in the call together, each day. Click a day for who was in.</div>';
-      box.appendChild(heatGrid(values, ui.year, v => hms(v) + " in the call", openDay, (env.colors ? env.colors() : CONFIG.GRADIENTS[0])[1]));
+      box.appendChild(heatGrid(values, ui.year, v => hms(v) + " in the call", openDay, "#F2C94C"));
     }
     async function openDay(day) {
       const box = $(".bbs-dayinfo"); box.innerHTML = '<div class="bbs-muted">Loading…</div>';
       const r = await api("/bb/day?day=" + day).catch(() => ({ ok: false }));
       if (!r.ok) { box.innerHTML = '<div class="bbs-muted">Couldn\'t load that day.</div>'; return; }
       const d = r.j; let bh = -1, bv = 0; for (const [h, v] of d.hours) if (v > bv) { bv = v; bh = h; }
+      ui.dayPeak = d.peak ? Object.assign({ day }, d.peak) : null;
       box.innerHTML = `<div class="bbs-dayh"><b>${esc(dayName(day, true))}</b><button class="bbs-btn sm" data-close-day>Close</button></div>
-        <div class="bbs-chips"><span><b>${hms(d.pms)}</b> in the call, everyone together</span><span><b>${d.peak ? d.peak.n : 0}</b> most at once</span><span><b>${nf(d.msgs)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}${d.covered < 23 * HOUR && day < sday() ? `<span class="bbs-muted">BetterBAC watched ${hms(d.covered)} of it</span>` : ""}</div>
+        <div class="bbs-chips"><span><b>${hms(d.pms)}</b> in the call, everyone together</span>${d.peak && d.peak.list.length ? `<span class="bbs-peak" data-peak="day" title="See who"><b>${d.peak.n}</b> most at once</span>` : `<span><b>${d.peak ? d.peak.n : 0}</b> most at once</span>`}<span><b>${nf(d.msgs)}</b> messages</span>${bh >= 0 ? `<span>busiest hour <b>${hourName(bh)}</b></span>` : ""}${d.covered < 23 * HOUR && day < sday() ? `<span class="bbs-muted">BetterBAC watched ${hms(d.covered)} of it</span>` : ""}</div>
         ${d.peak && d.peak.list.length ? `<div class="bbs-muted">Most at once: ${d.peak.list.map(nameLink).join(", ")}</div>` : ""}
         ${d.people.length ? `<ol class="bbs-mini">${d.people.map(([uid, ms, m]) => `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val">${hms(ms)}</span><span class="bbs-val2">${nf(m)} msgs</span></li>`).join("")}</ol>` : '<div class="bbs-muted">Nobody was counted that day.</div>'}`;
     }
@@ -595,11 +639,11 @@ const StatsUI = {
       const s = ui.stats, box = $(".bbs-fame"); if (!s) return;
       const r = s.rec || {}, items = [];
       if (r.long) items.push(["Longest session", hms(r.long.ms), [r.long.uid], (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true)]);
-      if (r.peak) items.push(["Most people at once", r.peak.n + " people", r.peak.list, when(r.peak.at, true)]);
-      if (r.timeDay) items.push(["Most time in one day", hms(r.timeDay.ms), [r.timeDay.uid], dayName(r.timeDay.day)]);
+      if (r.peak) items.push(["Most people at once", r.peak.n + " people", r.peak.list, when(r.peak.at, true) + " · click to see who", "rec"]);
       if (r.msgDay) items.push(["Most messages in one day", nf(r.msgDay.n), [r.msgDay.uid], dayName(r.msgDay.day)]);
-      if (r.streak) items.push(["Longest streak", r.streak.n + (r.streak.n === 1 ? " day" : " days"), [r.streak.uid], "days in a row in the call"]);
-      box.innerHTML = items.length ? items.map(([t, v, list, note]) => `<div class="bbs-fame-i"><div class="bbs-muted">${esc(t)}</div><b class="bbs-fame-v">${esc(v)}</b><div class="bbs-fame-who">${list.map(uid => `<span data-p="${esc(uid)}">${avatar(uid, "sm")}${esc(who(uid).name)}</span>`).join("")}</div><div class="bbs-muted">${esc(note)}</div></div>`).join("") : '<div class="bbs-muted">Nothing yet.</div>';
+      const st = Object.entries(people()).filter(([, p]) => p.st > 0), top = Math.max(0, ...st.map(([, p]) => p.st)), tied = st.filter(([, p]) => p.st === top).map(([u]) => u);
+      if (top && tied.length <= 5) items.push(["Longest streak", top + (top === 1 ? " day" : " days"), tied, tied.length > 1 ? "days in a row in the call (tied)" : "days in a row in the call"]);   // (while more than 5 share it, it isn't shown: that'd be everyone)
+      box.innerHTML = items.length ? items.map(([t, v, list, note, peak]) => `<div class="bbs-fame-i${peak ? " bbs-peak" : ""}"${peak ? ` data-peak="${peak}" title="See who"` : ""}><div class="bbs-muted">${esc(t)}</div><b class="bbs-fame-v">${esc(v)}</b><div class="bbs-fame-who">${(peak ? list.slice(0, 6) : list).map(uid => `<span data-p="${esc(uid)}">${avatar(uid, "sm")}${esc(who(uid).name)}</span>`).join("")}${peak && list.length > 6 ? `<span>+${list.length - 6} more</span>` : ""}</div><div class="bbs-muted">${esc(note)}</div></div>`).join("") : '<div class="bbs-muted">Nothing yet.</div>';
     }
     function drawMs() {
       const ol = $(".bbs-ms"), now = Date.now(), list = msList(); if (!ui.stats) return;
@@ -637,6 +681,17 @@ const StatsUI = {
     }
 
     /* ---- profiles, compare ---- */
+    function openPeak(kind) {   // everyone who was in the call at a most-people-at-once moment
+      const s = ui.stats || {}; let pk = null, what = "";
+      if (kind === "rec") { pk = s.rec && s.rec.peak; what = "The most people ever in the call at once"; }
+      else if (kind === "today") { const d = (s.dayPeaks || []).find(x => x[0] === sday()); pk = d && { n: d[1], at: d[2], list: d[3] }; what = "The most people in the call at once today"; }
+      else if (kind === "day" && ui.dayPeak) { pk = ui.dayPeak; what = "The most people in the call at once on " + dayName(ui.dayPeak.day, true); }
+      if (!pk || !pk.list) return;
+      const gone = pk.n - pk.list.length;
+      modal(`<h2>${nf(pk.n)} ${pk.n === 1 ? "person" : "people"} in the call</h2><div class="bbs-muted">${esc(what)}, at ${esc(kind === "rec" ? when(pk.at, true) : new Date(pk.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</div>
+        <ol class="bbs-mini bbs-peaklist">${pk.list.map(uid => `<li data-p="${esc(uid)}">${avatar(uid)}<span class="bbs-name">${esc(who(uid).name)}</span><span class="bbs-val2">${esc(who(uid).user ? "@" + who(uid).user : "")}</span></li>`).join("")}</ol>
+        ${gone > 0 ? `<div class="bbs-muted">And ${gone} more who ${gone === 1 ? "isn't" : "aren't"} on the leaderboards.</div>` : ""}`);
+    }
     const modal = html => { $(".bbs-modal-body").innerHTML = html; $(".bbs-modal").hidden = false; $(".bbs-modal-box").scrollTop = 0; };
     const closeModal = () => { $(".bbs-modal").hidden = true; };
     async function openProfile(uid) {
@@ -674,7 +729,7 @@ const StatsUI = {
     function drawPHeat(year) {
       const d = ui.profile, box = $(".bbs-pheat"); if (!d || !box) return;
       const days = new Map(d.days.map(x => [x[0], x[1]]));
-      box.innerHTML = ""; box.appendChild(heatGrid(days, year, v => hms(v), day => { const row = d.days.find(x => x[0] === day); $(".bbs-pday").textContent = dayName(day, true) + ": " + (row ? `${hms(row[1])} in the call, ${nf(row[3])} messages` : "not in the call"); }, (env.colors ? env.colors() : CONFIG.GRADIENTS[0])[1]));
+      box.innerHTML = ""; box.appendChild(heatGrid(days, year, v => hms(v), day => { const row = d.days.find(x => x[0] === day); $(".bbs-pday").textContent = dayName(day, true) + ": " + (row ? `${hms(row[1])} in the call, ${nf(row[3])} messages` : "not in the call"); }, "#F2C94C"));
       for (const b of $$("[data-pyear]")) b.classList.toggle("on", +b.dataset.pyear === year);
     }
     async function openCompare(a, b) {
@@ -783,6 +838,7 @@ const StatsUI = {
       const o = t.closest("[data-open]"); if (o) return env.open(CONFIG.SITE + o.dataset.open);
       const add = t.closest("[data-add]"); if (add) return (async () => { await api("/bb/addme/done", { key: env.key(), uid: add.dataset.add, status: add.dataset.st }); ui.addList = (ui.addList || []).filter(x => x.uid !== add.dataset.add); drawAdd(ui.addList); })();
       const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit]"); if (a) return adminAct(a);
+      const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
     root.addEventListener("change", e => { const c = e.target.closest("[data-cmp]"); if (c && c.value && ui.profile) openCompare(ui.profile.uid, c.value); });
@@ -936,7 +992,9 @@ function settingsPanel() {
   const btns = h("div", "bbac-set-btns");
   const b1 = h("button", "bbac-btn", "Check for updates"); b1.onclick = () => Updater.check(true);
   const b2 = h("button", "bbac-btn", "Open Back And Committed"); b2.onclick = () => Tab.open();
-  btns.appendChild(b1); btns.appendChild(b2); root.appendChild(btns);
+  const b3 = h("button", "bbac-btn", "Copy timer info"); b3.title = "If a timer ever shows twice: this copies what the timer spots look like in your Discord (no messages), so it can be fixed.";
+  b3.onclick = async () => { const t = Spots.info(); try { await navigator.clipboard.writeText(t); } catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); } P.toast("Copied. Send it to whoever keeps BetterBAC running.", "success"); };
+  btns.appendChild(b1); btns.appendChild(b2); btns.appendChild(b3); root.appendChild(btns);
   const diag = h("pre", "bbac-diag"); root.appendChild(diag);
   const fill = () => {
     const c = Discord.call(), inc = Discord.inCall();
@@ -948,6 +1006,7 @@ function settingsPanel() {
       "Last report: " + (Reporter.okAt ? ago(Reporter.okAt) : "not yet") + " · " + Reporter.status + " · " + Reporter.queue.length + " messages waiting",
       "Milestones known: " + Milestones.list.length,
       "Update check: " + Updater.last,
+      "Discord's own call timer: " + (Object.keys(Spots.seen).length ? "found (" + Object.keys(Spots.seen).map(k => ({ dm: "DM list", head: "top bar", msg: "call message", voice: "voice panel" })[k] || k).join(", ") + "), BetterBAC's shows instead" : "not seen"),
     ].join("\n");
   };
   fill(); const t = setInterval(() => { if (!root.isConnected) return clearInterval(t); fill(); }, 1000);
@@ -956,7 +1015,7 @@ function settingsPanel() {
 
 /* ============================================ 11. START AND STOP ============================================ */
 const CSS = `
-.bbac-native{display:none!important}
+[data-bbac-hide]{display:none!important}
 .bbac-timer{cursor:pointer;white-space:nowrap}
 .bbac-timer:not(.bbac-like){display:inline-flex;align-items:center;font-family:var(--font-code,"gg mono",Consolas,"Courier New",monospace);font-size:14px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:var(--text-positive,#23a55a)}
 .bbac-timer:hover{text-decoration:underline}
@@ -976,6 +1035,7 @@ const CSS = `
 .bbac-top h1{margin:0;font-size:24px;color:var(--header-primary,#fff)}.bbac-sub{font-size:12px;color:var(--text-muted,#aaa)}
 .bbac-x{background:var(--background-secondary,#2b2d31);border:0;color:var(--interactive-normal,#ccc);width:36px;height:36px;border-radius:10px;font-size:16px;cursor:pointer}
 .bbac-body{margin-top:4px}
+.bbs{--bbs-gold:#F2C94C;--bbs-gold-bg:rgba(242,201,76,.13);--bbs-gold-line:rgba(242,201,76,.45)}
 .bbs{--bbs-card:var(--background-secondary,#2b2d31);--bbs-card2:var(--background-primary,#313338);--bbs-ink:var(--text-normal,#dbdee1);--bbs-head:var(--header-primary,#f2f3f5);--bbs-muted:var(--text-muted,#949ba4);color:var(--bbs-ink);font-family:var(--font-primary,inherit)}
 .bbs-card{background:var(--bbs-card);border-radius:14px;padding:14px;margin-top:12px}
 .bbs-card h2{margin:0 0 8px;font-size:16px;color:var(--bbs-head)}.bbs h3{margin:14px 0 6px;font-size:14px;color:var(--bbs-head)}
@@ -996,7 +1056,8 @@ const CSS = `
 .bbs-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}.bbs-btns.left{justify-content:flex-start}
 .bbs-btn{font:inherit;font-weight:700;font-size:13px;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--background-modifier-accent,rgba(255,255,255,.12));color:inherit;text-shadow:none}
 .bbs-hero .bbs-btn{background:rgba(0,0,0,.35);color:#fff}.bbs-btn.go,.bbs-hero .bbs-btn.go{background:var(--bbac-gt,#D9FFFF);color:#1a1a2e}.bbs-btn.sm{padding:5px 10px;font-size:12px}.bbs-btn.warn{background:#5a2330;color:#ffd2d9}.bbs-btn:disabled{opacity:.7;cursor:default}
-.bbs-last{font-size:12px;margin-top:10px}
+.bbs-last{font-size:12px;margin-top:10px}.bbs-last:empty{display:none}
+.bbs-peak{cursor:pointer}.bbs-chips .bbs-peak{box-shadow:inset 0 0 0 1px var(--bbs-head,#fff)}.bbs-chips .bbs-peak:hover,.bbs-fame-i.bbs-peak:hover{filter:brightness(1.2)}
 .bbs-muted{color:var(--bbs-muted);font-size:13px}.bbs-hint{margin-bottom:8px}
 .bbs-now{display:flex;flex-wrap:wrap;gap:8px}
 .bbs-person{display:flex;align-items:center;gap:8px;background:var(--bbs-card2);border-radius:12px;padding:6px 10px 6px 6px;cursor:pointer}.bbs-person.wide{cursor:default;margin-top:6px}
@@ -1004,17 +1065,17 @@ const CSS = `
 .bbs-av{width:32px;height:32px;border-radius:50%;flex:none;object-fit:cover}.bbs-av.sm{width:22px;height:22px;vertical-align:middle;margin-right:5px}.bbs-av.big{width:72px;height:72px}
 .bbs-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .bbs-tabs button{font:inherit;font-size:12px;font-weight:700;border:0;border-radius:999px;padding:6px 11px;cursor:pointer;background:var(--bbs-card2);color:var(--interactive-normal,#ccc)}
-.bbs-tabs button.on{background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));color:var(--bbac-gt,#D9FFFF);text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.bbs-tabs button.on{background:var(--bbs-gold);color:#1d1a10}
 .bbs-lb,.bbs-mini,.bbs-ms,.bbs-feed{list-style:none;margin:0;padding:0}
 .bbs-lb li,.bbs-mini li{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;cursor:pointer}.bbs-lb li:nth-child(odd),.bbs-mini li:nth-child(odd){background:var(--bbs-card2)}
-.bbs-lb li.me{outline:2px solid var(--bbac-g2,#3533CD)}
+.bbs-lb li.me{outline:2px solid var(--bbs-gold-line)}
 .bbs-rank{width:34px;color:var(--bbs-muted);font-size:12px;font-weight:700;flex:none}
 .bbs-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bbs-head);font-weight:600}.bbs-name small{display:block;color:var(--bbs-muted);font-weight:500;font-size:11.5px;white-space:normal}
 .bbs-val{font-variant-numeric:tabular-nums;font-weight:700;flex:none}.bbs-val2{font-size:12px;color:var(--bbs-muted);flex:none;font-variant-numeric:tabular-nums;text-align:right}
 .bbs-has{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text-positive,#23a55a);margin-left:7px;vertical-align:middle}
 .bbs-bl{display:inline-flex;gap:4px;margin-left:8px;flex-wrap:wrap;vertical-align:middle}.bbs-prof .bbs-bl{margin:6px 0 0}
-.bbs-badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 7px;background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));color:var(--bbac-gt,#D9FFFF);text-shadow:0 1px 2px rgba(0,0,0,.5);white-space:nowrap}.bbs-badge.big{font-size:12px;padding:3px 9px}
-.bbs-hours{display:flex;align-items:flex-end;gap:3px;height:44px;margin:6px 0 10px}.bbs-hours i{flex:1;background:var(--bbac-g2,#3533CD);border-radius:3px 3px 0 0;min-height:2px;opacity:.85}
+.bbs-badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 7px;background:var(--bbs-gold-bg);color:var(--bbs-gold);box-shadow:inset 0 0 0 1px var(--bbs-gold-line);white-space:nowrap}.bbs-badge.big{font-size:12px;padding:3px 9px}
+.bbs-hours{display:flex;align-items:flex-end;gap:3px;height:44px;margin:6px 0 10px}.bbs-hours i{flex:1;background:var(--bbs-gold);border-radius:3px 3px 0 0;min-height:2px;opacity:.8}
 .bbs-hm{overflow-x:auto;padding-bottom:4px;display:grid;grid-template-columns:auto 1fr;gap:4px 6px}
 .bbs-hm-days{display:grid;grid-template-rows:repeat(7,14px);gap:0;font-size:10px;color:var(--bbs-muted);grid-row:1}.bbs-hm-days span{line-height:14px}
 .bbs-hm-grid{display:flex;gap:0;grid-row:1}.bbs-hm-col{display:grid;grid-template-rows:repeat(7,14px)}
