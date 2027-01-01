@@ -514,6 +514,24 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.5.1 (January 2027)
+- **Right-click the BAC GC button:** Open the BAC GC, Join the call (when you're not in it), Open the BAC tab, Live page.
+  Escape, clicking elsewhere or leaving the window closes it.
+- **Shortcut:** Ctrl+Shift+B (Cmd+Shift+B on a Mac) opens the BAC GC from anywhere in Discord. Off to start (Settings →
+  Around Discord → "Shortcut to the BAC GC").
+- **Join alerts:** Star people from their profile in the tab (Star / Starred, next to their name; the list is in Settings →
+  Alerts and reminders, with Remove). While you're not in the call, a card in the top right says when someone starred joins
+  the call, or unmutes or undeafens after being muted or deafened for a minute or more (quick toggles don't count), with
+  Join the call. Straight from Discord's voice states, so it's right away. The same person: joins at most every 2 minutes,
+  unmutes at most every 5. On to start (it does nothing until you star someone); the chime plays if the chime is on.
+- **Streak reminder** (off to start): if you're on a streak of 2 days or more and haven't been in the call yet today, a card
+  at 9 PM New York time (streak days end at midnight there), once a day, with how long is left and Join the call.
+- **While you were away** (on): when Discord opens 3 hours or more after it was last open, one card with what happened
+  since: new achievements (grouped like the celebrations), new records, first-timers, the call's milestones, and how many
+  are in the call now. BetterBAC saves what it knows (everyone's achievements) every 2 minutes while Discord is open
+  (`away` in its data), and checks the leaderboards every 10 minutes for it.
+- The cards (join alerts, the reminder, while you were away) stack in the top right and go by themselves.
+
 ### BetterBAC 0.5.0 (January 2027)
 - **Last week** on the Overview: the last full week (Sunday to Saturday; nothing before `HIST_START`, so the first one is
   January 1–2 and shows from Sunday, January 3). Everyone's time together (up or down from the week before, in whole percents

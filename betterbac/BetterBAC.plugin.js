@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.0
+ * @version 0.5.1
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -59,7 +59,11 @@ const FEATURES = [
   ["msgTimer", "Timer on the call message", "On the \"started a call\" message in the GC, in hours:minutes:seconds."],
   ["voiceTimer", "Timer in the voice panel", "The timer under \"Voice Connected\" while you're in the call."],
   ["tab", "Back And Committed tab", "The tab under Quests with the timer, leaderboards and stats."],
-  ["gcButton", "BAC GC button", "A button in Discord's top bar, next to Inbox, that takes you straight to the BAC GC."],
+  ["gcButton", "BAC GC button", "A button in Discord's top bar, next to Inbox, that takes you straight to the BAC GC. Right-click it for more."],
+  ["gcShortcut", "Shortcut to the BAC GC", "Ctrl+Shift+B (Cmd+Shift+B on a Mac) takes you to the BAC GC from anywhere in Discord.", false],
+  ["joinAlerts", "Join alerts", "When someone you starred joins the BAC call, or unmutes or undeafens after a minute or more, while you're not in it. Star people from their profile in the tab."],
+  ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
+  ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
   ["confetti", "Confetti", "Confetti with milestone popups and celebrations."],
@@ -277,7 +281,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -325,6 +329,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now);
     Ring.check();
     Tab.tick(now);
   },
@@ -356,9 +361,125 @@ const TopBtn = {
     try { BdApi.UI.createTooltip(b, "BAC GC", { side: "bottom" }); } catch (e) { b.title = "BAC GC"; }   // (Discord's own tooltip, like Inbox's)
     const go = e => { e.preventDefault(); e.stopPropagation(); if (!Discord.openGC()) P.toast("Couldn't open the BAC GC from here. Find it in your DMs.", "warn"); };
     b.addEventListener("click", go); b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
+    b.addEventListener("contextmenu", e => this.menu(e));
     f.box.insertAdjacentElement("beforebegin", b);
   },
-  stop() { for (const el of document.querySelectorAll(".bbac-gcbtn")) el.remove(); },
+  menu(e) {   // right-click: the GC, join the call, the tab, the live page
+    e.preventDefault(); e.stopPropagation();
+    for (const o of document.querySelectorAll(".bbac-menu")) o.remove();
+    const inIt = Discord.inCall().includes(Discord.me()), items = [["Open the BAC GC", () => Discord.openGC()], Discord.call() && !inIt ? ["Join the call", joinNow] : null, ["Open the BAC tab", () => Tab.openSide()], ["Live page", () => P.open(CONFIG.SITE + "live.html")]].filter(Boolean);
+    const m = document.createElement("div"); m.className = "bbac-menu"; m.setAttribute("role", "menu");
+    const close = () => { m.remove(); document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", key, true); window.removeEventListener("blur", close); };
+    const away = ev => { if (!m.contains(ev.target)) close(); }, key = ev => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+    for (const [label, fn] of items) { const b = document.createElement("button"); b.className = "bbac-menu-i"; b.setAttribute("role", "menuitem"); b.textContent = label; b.onclick = ev => { ev.stopPropagation(); close(); fn(); }; m.appendChild(b); }
+    document.body.appendChild(m);
+    m.style.left = Math.max(8, Math.min(e.clientX, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.max(8, Math.min(e.clientY, innerHeight - m.offsetHeight - 8)) + "px";
+    setTimeout(() => { document.addEventListener("mousedown", away, true); document.addEventListener("keydown", key, true); window.addEventListener("blur", close); });
+  },
+  stop() { for (const el of document.querySelectorAll(".bbac-gcbtn,.bbac-menu")) el.remove(); },
+};
+// Small cards in the top right (join alerts, the streak reminder, while you were away): they stack, and go by themselves.
+const Notes = {
+  box() { let b = document.querySelector(".bbac-notes"); if (!b) { b = document.createElement("div"); b.className = "bbac-notes"; document.body.appendChild(b); } return b; },
+  show({ pic, title, text, lines, buttons = [], ms = 12000, key, cls = "" }) {
+    if (key) for (const o of document.querySelectorAll(".bbac-note")) if (o.dataset.k === key) o.remove();
+    const n = document.createElement("div"); n.className = "bbac-note" + (cls ? " " + cls : ""); if (key) n.dataset.k = key;
+    n.innerHTML = `${pic ? `<img class="bbac-note-pic" alt="" src="${esc(pic)}">` : ""}<div class="bbac-note-b"><b></b><div class="bbac-note-t"></div>${lines ? '<ul class="bbac-note-l"></ul>' : ""}<div class="bbac-note-btns"></div></div><button class="bbac-note-x" aria-label="Close">\u2715</button>`;
+    n.querySelector("b").textContent = title; n.querySelector(".bbac-note-t").textContent = text || "";
+    if (lines) for (const l of lines) { const li = document.createElement("li"); li.textContent = l; n.querySelector(".bbac-note-l").appendChild(li); }
+    const bye = () => { if (!n.isConnected) return; n.classList.add("bye"); setTimeout(() => n.remove(), 300); };
+    for (const [label, fn, main] of buttons) { const b = document.createElement("button"); b.className = "bbac-note-btn" + (main ? " go" : ""); b.textContent = label; b.onclick = () => { bye(); try { fn(); } catch (e) { P.log(e); } }; n.querySelector(".bbac-note-btns").appendChild(b); }
+    n.querySelector(".bbac-note-x").onclick = bye;
+    this.box().appendChild(n); if (ms) setTimeout(bye, ms);
+    return n;
+  },
+  stop() { for (const el of document.querySelectorAll(".bbac-notes,.bbac-menu")) el.remove(); },
+};
+const picOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest() || {}).people || {})[uid]; if (p[2]) return `https://cdn.discordapp.com/avatars/${uid}/${p[2]}.png?size=64`; if (s && s.a) return s.a; try { return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(uid) >> 22n) % 6n)}.png`; } catch (e) { return ""; } };
+const nameOf = uid => { const p = Discord.person(uid) || [], s = ((Cheers.latest() || {}).people || {})[uid]; return p[1] || (s && s.n) || p[0] || "Someone"; };
+const joinNow = () => { const r = Discord.join(); if (r !== "ok") P.toast(r === "nocall" ? "There's no BAC call going right now." : r === "nobutton" ? "Couldn't find Discord's join button. Join from the GC instead." : "You're not in the BAC GC.", "warn"); };
+
+// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the BAC GC from anywhere in Discord (off unless you turn it on)
+const Keys = {
+  on(e) { if (!settings.gcShortcut || e.code !== "KeyB" || !e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); e.stopPropagation(); if (!Discord.gc()) return P.toast("You're not in the BAC GC.", "warn"); Discord.openGC(); },
+  start() { this.fn = e => this.on(e); document.addEventListener("keydown", this.fn, true); },
+  stop() { if (this.fn) document.removeEventListener("keydown", this.fn, true); },
+};
+
+// Join alerts: people you starred. When they join the call, or unmute/undeafen after a minute or more of being muted or
+// deafened, while you're not in the call (straight from Discord, so it's right away).
+const Alerts = {
+  last: null, quiet: {}, said: {},
+  stars() { return Array.isArray(settings.stars) ? settings.stars.map(String) : []; },
+  has(uid) { return this.stars().includes(String(uid)); },
+  toggle(uid) { const u = String(uid), l = this.stars(), on = !l.includes(u); settings.stars = on ? l.concat(u) : l.filter(x => x !== u); saveSettings(); try { SettingsPage.again2 && SettingsPage.again2(); } catch (e) { /* */ } return on; },
+  check(now = Date.now()) {
+    const cur = {}; for (const [u, v] of Object.entries(Discord.voiceStates())) cur[u] = v ? (v.selfMute || v.mute ? 1 : 0) | (v.selfDeaf || v.deaf ? 2 : 0) : 0;
+    for (const [u, f] of Object.entries(cur)) { if (f) { if (!this.quiet[u]) this.quiet[u] = [now, f]; else this.quiet[u][1] |= f; } }   // (since when, and whether it was deafened or just muted)
+    const was = this.last; this.last = cur;
+    if (!was) return;   // (the first look: whoever's already there isn't news)
+    const me = Discord.me(), stars = this.stars(), away = !(me && me in cur), alert = (u, kind, title, text) => {
+      if (now - (this.said[u + kind] || 0) < (kind === "join" ? 2 : 5) * MIN) return; this.said[u + kind] = now;
+      Notes.show({ pic: picOf(u), title, text, buttons: Discord.call() ? [["Join the call", joinNow, true]] : [], key: "alert" + u, ms: 15000 });
+      if (settings.chime) chime();
+    };
+    for (const u of settings.joinAlerts && away ? stars : []) {
+      if (u === me || !(u in cur)) continue;
+      const n = Object.keys(cur).length, f = cur[u], q = this.quiet[u];
+      if (!(u in was)) alert(u, "join", `${nameOf(u)} joined the BAC call`, (f & 2 ? "Deafened for now. " : f & 1 ? "Muted for now. " : "") + `${n} ${n === 1 ? "person" : "people"} in it now.`);
+      else if (was[u] && !f && q && now - q[0] >= 60e3) alert(u, "talk", `${nameOf(u)} ${q[1] & 2 ? "undeafened" : "unmuted"} in the BAC call`, `${n} ${n === 1 ? "person" : "people"} in it now.`);
+    }
+    for (const u of Object.keys(this.quiet)) if (!cur[u]) delete this.quiet[u];   // (unmuted, undeafened or gone: start over)
+  },
+};
+
+// The streak reminder: you're on a streak (2 days or more) and haven't been in the call yet today. At 9 PM New York time,
+// once a day, since streak days end at midnight there (off unless you turn it on).
+const Streak = {
+  check(now) {
+    if (!settings.streakSaver) return;
+    const e = et(now); if (e.h < 21 || P.load("streakSaid", "") === e.day) return;
+    const s = Cheers.latest(), me = Discord.me(); if (!s || !me || s.day !== e.day) return;
+    const p = (s.people || {})[me]; if (!p || (p.cs || 0) < 2) return;
+    if (Discord.inCall().includes(me) || ((s.today && s.today.time) || []).some(x => x[0] === me && x[1] > 0)) return;   // (today counts already)
+    P.save("streakSaid", e.day);
+    const [y, mo, d] = addDay(e.day, 1).split("-").map(Number), end = etToUtc(y, mo, d, 0, 0, 0, 0);
+    Notes.show({ pic: picOf(me), title: `Your ${p.cs}-day streak ends at midnight`, text: `New York time, in ${hms(end - now)}. Be in the call before then to keep it going.`, buttons: Discord.call() ? [["Join the call", joinNow, true]] : [], key: "streak", ms: 60000 });
+  },
+};
+
+// While you were away: when Discord opens after 3 hours or more, one card with what happened since (new achievements, new
+// records, new people, the call's milestones). What's known is saved every 2 minutes while Discord is open.
+const Away = {
+  stats: null, at: 0, busy: false, shown: false, savedAt: 0,
+  tick(now) {
+    if (!this.busy && now - this.at >= 10 * MIN) {   // the leaderboards every 10 minutes (the celebrations have fresher ones while you're around)
+      this.busy = true; this.at = now;
+      P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) this.stats = r.j; }).catch(() => {}).then(() => { this.busy = false; });
+    }
+    const s = Cheers.latest(); if (!s) return;
+    if (!this.shown) { this.shown = true; try { this.summary(s, now); } catch (e) { P.log("away", e); } }
+    if (now - this.savedAt >= 2 * MIN) { this.savedAt = now; const b = {}; for (const [u, n] of Object.entries(Cheers.numbers(s, now))) b[u] = [...n.b]; P.save("away", { at: now, b }); }
+  },
+  summary(s, now) {
+    const was = P.load("away", null); if (!settings.awaySummary || !was || !was.at || now - was.at < 3 * HOUR) return;
+    const lines = [], byBadge = new Map(), had = was.b && Object.keys(was.b).length;
+    for (const [u, n] of Object.entries(Cheers.numbers(s, now))) { const o = was.b && was.b[u]; if (!o) continue; for (const id of n.b) if (!o.includes(id)) { const g = byBadge.get(id) || []; g.push(n.n); byBadge.set(id, g); } }
+    for (const [id, names] of byBadge) { const b = BADGES.find(x => x[0] === id); if (b && b[1] !== "c") lines.push(`${Cheers.names(names)} got the ${b[2]} achievement`); }
+    const who = uid => ((s.people || {})[uid] || {}).n || "Someone";
+    for (const [, at, kind, uid, dd] of (s.feed || []).slice().reverse()) {
+      if (at <= was.at) continue; const d = dd || {};
+      if (kind === "peak") lines.push(`New record: ${nf(d.n)} people in the call at once`);
+      else if (kind === "first") lines.push(`${who(uid)} joined the call for the first time`);
+      else if (kind === "ms") lines.push(`The call hit ${d.name}`);
+      else if (kind === "newcall") lines.push("A new call started");
+      else if (kind === "end") lines.push("The call ended");
+      else if (!had && (kind === "hours" || kind === "msgs" || kind === "streak")) lines.push(`${who(uid)} ${kind === "hours" ? `passed ${nf(d.n)} hours in the call` : kind === "msgs" ? `passed ${nf(d.n)} messages` : `is on a ${d.n}-day streak`}`);
+    }
+    if (!lines.length) return;
+    const n = Discord.inCall().length, since = new Date(was.at).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+    Notes.show({ title: "While you were away", text: `Since ${since}.${n ? ` ${n} ${n === 1 ? "person is" : "people are"} in the call now.` : ""}`, lines: lines.length > 6 ? lines.slice(0, 5).concat(`And ${lines.length - 5} more`) : lines, buttons: [["Open the BAC tab", () => Tab.openSide(), true]], key: "away", ms: 45000, cls: "away" });
+  },
 };
 // Some people have Discord's own call timer (green, hours:minutes:seconds). Where it shows up, it stays, and BetterBAC
 // adds nothing there. BetterBAC's timer (made to look like Discord's) only fills the spots where Discord has none.
@@ -534,6 +655,7 @@ function chime() {   // a little rising chime, made here (no sound files)
    what happens while you're there (nothing saved up from before). The numbers come from the leaderboards, every 2 minutes. */
 const Cheers = {
   snap: null, stats: null, at: 0, busy: false, queue: [], showing: false, recN: 0, saidAt: 0,
+  latest() { const a = this.stats, b = Away.stats; return !a ? b : !b ? a : (b.at || 0) > (a.at || 0) ? b : a; },
   names(l) { return l.length <= 1 ? l.join("") : l.length <= 4 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l.slice(0, 4).join(", ") + ` and ${l.length - 4} more`; },
   fold() {   // a lot at once: the first few, then one "And 3 more" (so it isn't a minute of popups)
     if (this.queue.length <= 5) return;
@@ -1511,7 +1633,8 @@ const StatsUI = {
       const paceWhen = since > fromMs ? "since " + when(since) : "over the last 2 weeks";
       const w = who(d.uid), all = badgesOf(pp, true);
       const years = [...new Set(d.days.map(x => +x[0].slice(0, 4)).concat([+today.slice(0, 4)]))].sort();
-      put(`<div class="bbs-profwrap"><div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
+      const starOn = env.stars && env.stars.has(d.uid), starB = env.stars && d.uid !== (env.me && env.me()) ? `<button class="bbs-btn sm bbs-starb${starOn ? " on" : ""}" data-star="${esc(d.uid)}" data-tip="Join alerts: BetterBAC tells you when they join the call, or unmute or undeafen"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 2.5 2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.3l6.6-.8 2.9-6Z"/></svg><span>${starOn ? "Starred" : "Star"}</span></button>` : "";
+      put(`<div class="bbs-profwrap"><div class="bbs-prof"><img class="bbs-av big" src="${esc(d.a || w.pic)}" alt=""><div><h2>${esc(d.n || w.name)}${starB}</h2><div class="bbs-muted">${w.user ? "@" + esc(w.user) : ""}${d.plugin ? " · Active BetterBAC User" : ""}${d.merged.length ? ` · includes ${d.merged.length} older ${d.merged.length === 1 ? "account" : "accounts"}` : ""}</div>${d.bac ? `<div class="bbs-bac" data-tip="Their BAC game account">${d.bac.avatar ? `<img src="${esc(d.bac.avatar)}" alt="">` : ""}<span>BAC: <b>${esc(d.bac.name)}</b></span></div>` : ""}<div class="bbs-bl">${badgeHtml(all, true) || '<span class="bbs-muted">No badges yet</span>'}</div></div></div>
         <div class="bbs-grid">
           <div data-goboard="time|all" data-tip="See the call time leaderboard"><span>Call time</span><b data-uid="${esc(d.uid)}" data-base="${d.tms}">${hms(d.tms)}</b><small>${rank("time")}</small></div>
           <div data-goboard="time|week" data-tip="See this week's leaderboard"><span>This week</span><b data-uid="${esc(d.uid)}" data-base="${week ? week[1] : 0}">${hms(week ? week[1] : 0)}</b><small>${rank("week")}</small></div>
@@ -1743,6 +1866,7 @@ const StatsUI = {
       const mt = t.closest("[data-metric]"); if (mt) { ui.metric = mt.dataset.metric; return drawBoard(); }
       const pe = t.closest("[data-period]"); if (pe) { ui.period = pe.dataset.period; return drawBoard(); }
       const op = t.closest("[data-ovp]"); if (op) { ui.ovp = op.dataset.ovp; return drawToday(); }
+      const sb = t.closest("[data-star]"); if (sb && env.stars) { const on = env.stars.toggle(sb.dataset.star); sb.classList.toggle("on", on); sb.querySelector("span").textContent = on ? "Starred" : "Star"; if (env.toast) env.toast(on ? "Starred. BetterBAC tells you when they join the call." : "Not starred anymore.", on ? "success" : "info"); return; }
       const ach = t.closest("[data-ach]"); if (ach) return openAch(ach.dataset.ach);
       const hm = t.closest("[data-hmode]"); if (hm) { ui.hmode = hm.dataset.hmode; if (ui.hmode === "month") ui.hsel = clampDay(ui.hmonth + "-01"); return drawHist(); }
       const hn = t.closest("[data-hnav]"); if (hn && !hn.disabled) {
@@ -1959,6 +2083,7 @@ const Tab = {
       api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
+      stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
       gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
       settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: () => {}, loadPage: () => null,   // (the tab always opens on Overview: nothing's remembered)
@@ -2060,7 +2185,16 @@ const SettingsPage = {
     const hear = h("button", "bbs-btn", "Play it"); hear.onclick = async () => { hear.disabled = true; if (!(await Hourly.play())) P.toast("Couldn't play it. Check your connection.", "warn"); setTimeout(() => { hear.disabled = false; }, 3600); };
     const sc = h("div", "bbs-ringc"); sc.appendChild(h("span", "bbs-muted", "Volume")); sc.appendChild(sv); sc.appendChild(hear);
     row(snd, "Hear it", "Mortimer's hourly line, at this volume.", sc);
-    toggles(card("Around Discord"), ["tab", "gcButton", "nameBadges", "profileBadge"]);
+    toggles(card("Around Discord"), ["tab", "gcButton", "gcShortcut", "nameBadges", "profileBadge"]);
+    const al = card("Alerts and reminders"); toggles(al, ["joinAlerts"]);
+    const starBox = h("div", "bbs-stars"); al.appendChild(starBox);
+    const fillStars = () => {   // the people you starred (names from Discord, or the leaderboards)
+      starBox.innerHTML = ""; const list = Alerts.stars();
+      if (!list.length) { starBox.appendChild(h("p", "bbs-snote", "Nobody starred yet. Open someone's profile in the tab and press Star.")); return; }
+      for (const uid of list) { const p = Discord.person(uid) || [], n = p[1] || p[0] || ((Cheers.latest() || {}).people || {})[uid]?.n || uid, rm = h("button", "bbs-btn sm", "Remove"); rm.onclick = () => { Alerts.toggle(uid); fillStars(); }; row(starBox, n, "", rm, "sub"); }
+    };
+    fillStars(); this.again2 = fillStars;
+    toggles(al, ["streakSaver", "awaySummary"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
@@ -2157,6 +2291,16 @@ const CSS = `
 .bbac-pop.bbac-ach{padding:16px 18px;gap:16px;border-radius:18px;background:linear-gradient(135deg,rgba(var(--fc),.96),rgba(var(--fc),.78) 55%,rgba(17,18,20,.96));color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35) inset,0 10px 40px rgba(var(--fc),.55);overflow:hidden;animation:bbacAchIn .55s cubic-bezier(.2,1.4,.4,1)}
 .bbac-pop.bbac-ach::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 45%,transparent 60%);transform:translateX(-120%);animation:bbacShine 1.6s .4s ease-out;pointer-events:none}
 .bbac-ach.f-h{--fc:59,165,92}.bbac-ach.f-l{--fc:26,188,156}.bbac-ach.f-s{--fc:240,136,62}.bbac-ach.f-m{--fc:88,101,242}.bbac-ach.f-c{--fc:235,69,158}.bbac-ach.f-b{--fc:35,165,90}
+.bbac-notes{position:fixed;top:44px;right:16px;z-index:10001;display:flex;flex-direction:column;gap:10px;width:min(340px,calc(100vw - 32px));pointer-events:none}
+.bbac-note{pointer-events:auto;display:flex;gap:12px;align-items:flex-start;padding:12px 10px 12px 14px;border-radius:12px;background:var(--background-floating,#111214);color:var(--text-normal,#dbdee1);box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.06);font-size:14px;line-height:1.35;animation:bbacNoteIn .25s ease-out}
+.bbac-note.bye{opacity:0;transform:translateX(12px);transition:.25s}@keyframes bbacNoteIn{from{opacity:0;transform:translateX(16px)}}
+.bbac-note-pic{width:36px;height:36px;border-radius:50%;flex:none;object-fit:cover}.bbac-note-b{flex:1;min-width:0}.bbac-note-b>b{display:block;color:var(--header-primary,#f2f3f5);font-size:15px}
+.bbac-note-t{color:var(--text-muted,#949ba4);font-size:13px;margin-top:2px}.bbac-note-l{margin:8px 0 0;padding-left:18px;font-size:13px}.bbac-note-l li{margin:3px 0}
+.bbac-note-btns{display:flex;gap:8px;margin-top:10px}.bbac-note-btns:empty{display:none}
+.bbac-note-btn{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:6px 12px;cursor:pointer;background:var(--background-modifier-accent,rgba(78,80,88,.48));color:var(--text-normal,#dbdee1)}.bbac-note-btn.go{background:var(--brand-500,#5865f2);color:#fff}
+.bbac-note-x{background:transparent;border:0;color:var(--interactive-normal,#b5bac1);cursor:pointer;font-size:14px;padding:2px 4px;flex:none}.bbac-note-x:hover{color:var(--interactive-hover,#dbdee1)}
+.bbac-menu{position:fixed;z-index:10002;min-width:190px;padding:6px;border-radius:8px;background:var(--background-floating,#111214);box-shadow:0 8px 16px rgba(0,0,0,.24),0 0 0 1px rgba(255,255,255,.06);display:flex;flex-direction:column}
+.bbac-menu-i{font:inherit;font-size:14px;font-weight:500;text-align:left;border:0;background:transparent;color:var(--interactive-normal,#b5bac1);padding:8px 10px;border-radius:4px;cursor:pointer}.bbac-menu-i:hover,.bbac-menu-i:focus-visible{background:var(--brand-500,#5865f2);color:#fff;outline:none}
 .bbac-ach-pic{position:relative;flex:none}.bbac-ach-pic.many{display:flex;padding-left:6px}.bbac-ach-pic.many img{width:44px;height:44px;margin-left:-16px}.bbac-ach-pic.many img:first-child{margin-left:0}.bbac-ach-pic img{width:56px;height:56px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(var(--fc),.9);background:rgba(0,0,0,.25)}
 .bbac-ach-k{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;opacity:.9}.bbac-ach-n{display:block;font-size:22px;line-height:1.15;margin:2px 0 3px;text-shadow:0 1px 8px rgba(0,0,0,.25)}
 .bbac-ach-w{font-size:13px}.bbac-ach-s{font-size:12px;opacity:.85;margin-top:2px}.bbac-ach-s:empty{display:none}
@@ -2253,6 +2397,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz{display:grid;grid-template-columns:34px repeat(24,minmax(0,1fr));gap:3px;align-items:center;font-size:11px;color:var(--bbs-muted)}.bbs-bzh{grid-column:span 3;white-space:nowrap;overflow:hidden}.bbs-bzd{font-weight:700}
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
+.bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
@@ -2334,14 +2479,14 @@ module.exports = class BetterBAC {
       if (settings.tab && !document.querySelector(".bbac-nav")) for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('a[href="/quest-home"]') || n.querySelector('a[href="/quest-home"]'))) { try { Tab.place(); } catch (e) { P.log(e); } break; }   // (the DM list just showed up: no waiting)
       if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
-    App.place(); App.tick();
+    App.place(); App.tick(); Keys.start();
     Reporter.soonish(4000);
     Updater.start();
     P.log("started", App.version);
   }
   stop() {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
-    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop();
+    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop(); Keys.stop(); Notes.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
     for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo,.bbac-jump")) el.remove();
