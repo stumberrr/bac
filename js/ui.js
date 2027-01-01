@@ -273,8 +273,11 @@ function treePointer(){
 }
 
 /* ---------- Real call strip (header) ---------- */
+// call milestones never round up: percents and days are cut down, and "time left" counts only whole days/hours/minutes
+const floorTo = (v,n) => (Math.floor(v*10**n)/10**n).toFixed(n);
+const realLeft = ms => { const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5), m = Math.floor(ms/6e4); return d >= 1 ? d+(d===1?" day":" days") : h >= 1 ? h+(h===1?" hour":" hours") : m >= 1 ? m+(m===1?" minute":" minutes") : "under a minute"; };
 function realText(){ const t = Math.floor(realMs()/1e3); return `${Math.floor(t/DAY)}d ${Math.floor(t%DAY/3600)}h ${Math.floor(t%3600/60)}m ${t%60}s`; }
-function realUi(){ const wr = WR_HOURS*36e5; $("rt").textContent = `Real call: ${realText()} · ${(realMs()/wr*100).toFixed(1)}% of the world record`; }
+function realUi(){ const wr = WR_HOURS*36e5; $("rt").textContent = `Real call: ${realText()} · ${floorTo(realMs()/wr*100,1)}% of the world record`; }
 
 /* ---------- STATS POPUP (Cookie Clicker style) ---------- */
 const Row = (l,v,tip) => `<div class="sr"><span${tip?` data-tip="${tip}"`:""}>${l}</span><b>${v}</b></div>`;
@@ -306,8 +309,8 @@ function statsHTML(){
   if (statsTab === "real") { const wr = WR_HOURS*36e5, wd = new Date(REAL_START+wr).toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"}), d = realDays();
     return `<div class="clock" style="text-align:center">${realText()}</div><div class="small" style="text-align:center">Started January 1, 2026 at midnight EST (assuming we’re still on it)</div>
       <div class="bar"><i style="width:${Math.min(100,realMs()/wr*100)}%"></i></div>
-      <div class="small">${realMs()>=wr?`🏆 We beat the world record (35,640 hours) by ${((realMs()-wr)/864e5).toFixed(1)} days!`:`The record (35,640 hours, ended April 10, 2025) falls on ${wd}: ${Math.ceil((wr-realMs())/864e5)} days to go.`}</div>
-      ${Head("Real milestones")}<div class="ms">${REAL_MILESTONES.map(([n,l])=>`<div class="${d>=n?"on":""}"><span>${l}${d>=n?"":" · in "+Math.ceil(n-d)+" days"}</span></div>`).join("")}</div>`; }
+      <div class="small">${realMs()>=wr?`🏆 We beat the world record (35,640 hours) by ${floorTo((realMs()-wr)/864e5,1)} days!`:`The record (35,640 hours, ended April 10, 2025) falls on ${wd}: ${realLeft(wr-realMs())} to go.`}</div>
+      ${Head("Real milestones")}<div class="ms">${REAL_MILESTONES.map(([n,l])=>`<div class="${d>=n?"on":""}"><span>${l}${d>=n?"":" · in "+realLeft((n-d)*864e5)}</span></div>`).join("")}</div>`; }
   return "";
 }
 let lastStats = "";

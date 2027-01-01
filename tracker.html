@@ -138,10 +138,10 @@ h2{margin:0 0 4px;font-size:18px}
     if (nx) {
       const a = ls ? ls.at : C.START, pc = Math.min(100, (now - a) / (nx.at - a) * 100);
       $("nn").textContent = nx.e + " " + nx.n; $("nl").textContent = C.left(nx.at - now); $("nd").textContent = when(nx) + (nx.note ? " · " + nx.note : "");
-      $("nb").style.width = pc.toFixed(2) + "%"; $("np").textContent = (ls ? ls.n : "The start"); $("nq").textContent = pc.toFixed(1) + "%";
+      $("nb").style.width = pc.toFixed(2) + "%"; $("np").textContent = (ls ? ls.n : "The start"); $("nq").textContent = (Math.floor(pc * 10) / 10).toFixed(1) + "%";   // (never rounds up)
     }
     const wp = Math.min(100, t / C.WR * 100);
-    $("wb").style.width = wp.toFixed(3) + "%"; $("wp").textContent = wp.toFixed(2) + "% there";
+    $("wb").style.width = wp.toFixed(3) + "%"; $("wp").textContent = (Math.floor(wp * 100) / 100).toFixed(2) + "% there";
     $("wd").textContent = t >= C.WR ? "🏆 Beaten!" : "We pass it " + new Date(C.START + C.WR).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
     document.querySelectorAll("[data-at]").forEach(s => { s.textContent = C.left(+s.dataset.at - now); });
     const hit = C.MS.find(m => m.at > prev && m.at <= now); if (hit) { party(hit, true); list(); }

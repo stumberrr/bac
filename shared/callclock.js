@@ -51,7 +51,7 @@
   function next(now) { now = now || Date.now(); return MS.find(m => m.at > now) || null; }
   function last(now) { now = now || Date.now(); let l = null; for (const m of MS) if (m.at <= now) l = m; return l; }
   function left(ms) {   // "34d 05:12:09" (or "05:12:09" under a day)
-    const s = Math.max(0, Math.ceil(ms / S)), d = Math.floor(s / 86400);
+    const s = Math.max(0, Math.floor(ms / S)), d = Math.floor(s / 86400);   // (never rounds up)
     return (d ? d + "d " : "") + p2(Math.floor(s % 86400 / 3600)) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60);
   }
   window.BACCall = { START, WR, MS, parts, short, next, last, left, year };
