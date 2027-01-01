@@ -320,6 +320,7 @@ export async function stampRoute(req, env, ctx, url, path, m, user, H) {
   if (path === "/stamps/claim" && m === "POST") {
     const b = await body(), id = String(b.id || "");
     if (!SD.CLAIMABLE.includes(id)) return H.fail(req, env, 400, "That stamp can’t be claimed.");
+    if (id === "bac_year1" && !(Date.now() >= Date.UTC(2027, 0, 1, 5) && Date.now() < Date.UTC(2027, 0, 8, 5))) return H.fail(req, env, 400, "That one was only for New Year’s week 2027.");   // (shared/newyear.js)
     const r = await env.DB.prepare("INSERT OR IGNORE INTO stamps (user_id, id, at) VALUES (?, ?, ?)").bind(user.id, id, Date.now()).run();
     const st = await stampState(env, user, A());
     if (r.meta && r.meta.changes && !st.fresh.includes(id)) st.fresh.unshift(id);   // it was new just now: show it

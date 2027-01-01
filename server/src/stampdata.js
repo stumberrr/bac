@@ -163,6 +163,7 @@
   const LIST = [
     // --- BAC: the whole site ---
     S("bac_hello", "bac", "Welcome In!", "Open your Stamp Book.", "round", "#3533cd", "bac", f => !!f.x.claim.bac_hello),
+    S("bac_year1", "bac", "One Year in the Call", "Open a BAC game during New Year's week 2027, when the call turned one.", "star", HOLO, "star", f => !!f.x.claim.bac_year1, { r: 2, event: 1 }),   // (an event stamp: not needed for the all-stamps one)
     S("bac_tour", "bac", "World Tour", "Open all four BAC games while logged in.", "ticket", "#138a8a", "plane", f => !!(f.k.save && f.p.seen && f.l.seen && f.m.seen)),
     S("bac_friend", "bac", "Friend Request", "Become friends with someone.", "heart", "#c0307a", "friends", f => f.x.friends >= 1),
     S("bac_friend5", "bac", "Social Butterfly", "Have five friends.", "scallop", "#e0559a", "friends", f => f.x.friends >= 5),
@@ -254,14 +255,14 @@
     S("m_bagel", "mon", "Golden Route", "Find the daily golden bagel in BACemon.", "round", "#d9731a", "bagel", f => f.b.g.mon >= 1, { bagel: "mon" }),
   ];
   const BY_ID = {}; LIST.forEach(s => { BY_ID[s.id] = s; const x = unlocksOf(s.id); if (x.length) s.x = x; });
-  const CLAIMABLE = ["bac_hello", "k_visit"];   // the only stamps a page may report by itself (harmless ones)
+  const CLAIMABLE = ["bac_hello", "k_visit", "bac_year1"];   // the only stamps a page may report by itself (harmless ones; bac_year1 only in New Year's week 2027)
 
   // every stamp these facts earn (milestones that count stamps go last, and "every other stamp" after that)
   function earned(f, have) {
     const got = new Set(have || []);
     for (const s of LIST) if (s.t && s.t.length < 2 && !got.has(s.id)) { try { if (s.t(f, 0)) got.add(s.id); } catch (e) {} }
     for (const s of LIST) if (s.t && s.t.length >= 2 && !got.has(s.id)) { const n = [...got].filter(id => BY_ID[id] && id !== s.id).length; if (s.t(f, n)) got.add(s.id); }
-    const all = LIST.find(s => s.all); if (all && !got.has(all.id) && LIST.every(s => s.all || got.has(s.id))) got.add(all.id);
+    const all = LIST.find(s => s.all); if (all && !got.has(all.id) && LIST.every(s => s.all || s.event || got.has(s.id))) got.add(all.id);
     return [...got].filter(id => BY_ID[id]);
   }
 

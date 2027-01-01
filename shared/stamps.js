@@ -524,7 +524,8 @@ const BACStamps = (() => {
   }
   async function claim(id) {
     if (!token() || !D.CLAIMABLE.includes(id) || have()[id]) return;
-    const r = await api("/stamps/claim", { id }); if (r.ok) { setState(r.j); if (isOpen()) draw(false); }
+    const r = await api("/stamps/claim", { id }); if (r.ok) { setState(r.j); if (isOpen()) draw(false); if (id === "bac_year1" && D.BY_ID[id] && (r.j.fresh || []).includes(id)) setTimeout(() => celebrate([id]), 1500); }   // (the New Year stamp gets its popup)
+    return r;
   }
 
   /* ---------- BAC News and the live nods ---------- */
