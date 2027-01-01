@@ -12,6 +12,7 @@ import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyR
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
 import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monAdminSaves, monMerge, monAfterMerge, monForget } from "./mon.js";
 import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave, stampCard } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
+import { BB_SCHEMA, bbUpgrade, bbRoute } from "./betterbac.js";   // 📞 BetterBAC: the BAC call tracker's reports, leaderboards and stats (betterbac.js)
 import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
@@ -40,7 +41,7 @@ function allowedOrigins(env) { return [env.SITE_ORIGIN, "http://localhost:8000",
 function corsHeaders(req, env) {
   const o = req.headers.get("Origin");
   const h = { "Vary": "Origin" };
-  if (o && allowedOrigins(env).includes(o)) {
+  if (o && (allowedOrigins(env).includes(o) || new URL(req.url).pathname.startsWith("/bb/"))) {   // (BetterBAC's data is public and its reports use a key, not a login, so any page may ask)
     h["Access-Control-Allow-Origin"] = o;
     h["Access-Control-Allow-Methods"] = "GET,PUT,POST,DELETE,OPTIONS";
     h["Access-Control-Allow-Headers"] = "Authorization,Content-Type";
@@ -125,6 +126,7 @@ function ensureSchema(env) {
       ...LIFE_SCHEMA.map(q => env.DB.prepare(q)),
       ...MON_SCHEMA.map(q => env.DB.prepare(q)),
       ...STAMP_SCHEMA.map(q => env.DB.prepare(q)),
+      ...BB_SCHEMA.map(q => env.DB.prepare(q)),
     ]);
     if (!had) await env.DB.batch([   // every account that existed before this update was a Discord account whose id is the Discord id
       env.DB.prepare("UPDATE users SET discord_id = id, discord_display = name, discord_avatar = avatar WHERE discord_id IS NULL"),
@@ -134,6 +136,7 @@ function ensureSchema(env) {
     await polyUpgrade(env);
     await monUpgrade(env);
     await stampUpgrade(env);
+    await bbUpgrade(env);
     const scols = (await env.DB.prepare("PRAGMA table_info(suggestions)").all()).results.map(c => c.name);
     if (!scols.includes("hidden")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch { /* another request added it first */ } }
     if (!scols.includes("game")) { try { await env.DB.prepare("ALTER TABLE suggestions ADD COLUMN game TEXT").run(); } catch { /* another request added it first */ } }   // 'poly' = BACopoly, 'life' = BACLife; empty = Keep the Call Alive
@@ -1604,6 +1607,7 @@ export default {
       if (path === "/mon/board" && m === "GET") return monBoard(req, env, url, polyHelpers(env));
       if ((path === "/stamps/news" || path === "/stamps/live" || path === "/stamps/stats" || path === "/stamps/who") && m === "GET") return stampRoute(req, env, ctx, url, path, m, null, stampHelpers);
       if (path === "/stamps/top" && m === "GET") return stampRoute(req, env, ctx, url, path, m, await authUser(req, env).catch(() => null), stampHelpers);   // public, plus your place if you're logged in
+      if (path.startsWith("/bb/")) return bbRoute(req, env, ctx, url, path, m, { json, fail, rateGet, rateHit, authUser, isAdmin: id => isAdmin(env, id) });   // BetterBAC (no login needed; its admin tools check for one)
       const user = await authUser(req, env);
       if (!user) return fail(req, env, 401, "Not logged in.");
       if (path.startsWith("/poly/")) { const r = await polyRoute(req, env, ctx, url, path, m, user, polyHelpers(env)); if (r) return r; }

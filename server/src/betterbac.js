@@ -1,0 +1,592 @@
+/* ==========================================================================
+   server/src/betterbac.js  |  📞 BetterBAC: the server side of the BAC call tracker
+   The BetterBAC plugin (betterbac/BetterBAC.plugin.js) tells us what the Discord app already shows about the BAC
+   group chat: whether the call is going, who's in it, and new messages (their ids and who sent them, never what
+   they say). Anyone with the plugin can report (no BAC account needed). From those reports this file keeps:
+     - everyone's call time per New York day (and the night part, 12-6 AM), their sessions and message counts
+     - the call itself: when it started, the most people in it at once (and who), and when it ended if it ever does
+     - a feed of fun moments, the milestones (admins can edit them), and the "last checked" time
+   Everyone in the GC counts unless they opt out. Admin tools need a BAC login from an account in ADMIN_IDS.
+   Times are kept in milliseconds so nothing ever gets rounded up.
+   ========================================================================== */
+
+const GC = "1333547191901622453";            // the BAC group chat
+const FIRST_CALL = "1456149942400716800";    // the big call's "started a call" message (Jan 1, 2026, 12:00:00.226 AM)
+const GAP = 6 * 60e3;          // seen again within 6 minutes = the same session, and the time in between counts
+const LEAVE_AFTER = 20e3;      // a report without someone ends their session if we last saw them 20+ seconds ago
+const PROC_EVERY = 60e3;       // count call time at most once a minute when nobody joined or left
+const STATS_EVERY = 60e3;      // rebuild the leaderboards at most once a minute
+const MSG_WINDOW = 6 * 36e5;   // only count messages sent in the last 6 hours (no making up old ones)
+const HOURS_FEED = [10, 50, 100, 250, 500, 1000, 2000, 3000, 5000, 7500, 10000];   // "passed 100 hours" moments
+const STREAK_FEED = [7, 30, 50, 100, 200, 365, 500, 730, 1000];                     // "a 30-day streak" moments
+const SNOW = /^\d{17,20}$/;
+const snowAt = id => Number((BigInt(id) >> 22n) + 1420070400000n);   // the moment a Discord id was made
+
+export const BB_SCHEMA = [
+  // everyone we've seen in the call or chatting. tms/tnight/tmsgs = totals, best = longest session (ms), out = opted out
+  "CREATE TABLE IF NOT EXISTS bb_people (uid TEXT PRIMARY KEY, name TEXT, gname TEXT, avatar TEXT, first INTEGER, last INTEGER, out INTEGER NOT NULL DEFAULT 0, merged TEXT, plugin INTEGER, ver TEXT, member INTEGER NOT NULL DEFAULT 0, tms INTEGER NOT NULL DEFAULT 0, tnight INTEGER NOT NULL DEFAULT 0, tmsgs INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0, best_at INTEGER, streak INTEGER NOT NULL DEFAULT 0, best_streak INTEGER NOT NULL DEFAULT 0, last_day TEXT, days INTEGER NOT NULL DEFAULT 0, first_call INTEGER)",
+  // each person's call time (ms), night time (12-6 AM) and messages for each New York day, forever
+  "CREATE TABLE IF NOT EXISTS bb_day (uid TEXT NOT NULL, day TEXT NOT NULL, ms INTEGER NOT NULL DEFAULT 0, night INTEGER NOT NULL DEFAULT 0, msgs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uid, day))",
+  "CREATE INDEX IF NOT EXISTS idx_bbday_day ON bb_day (day)",
+  "CREATE INDEX IF NOT EXISTS idx_bbday_ms ON bb_day (ms)",
+  "CREATE INDEX IF NOT EXISTS idx_bbday_msgs ON bb_day (msgs)",
+  // sessions: the open ones (bb_sess) and the finished ones (bb_sessions)
+  "CREATE TABLE IF NOT EXISTS bb_sess (uid TEXT PRIMARY KEY, start INTEGER NOT NULL, last INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS bb_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, ms INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_bbs_uid ON bb_sessions (uid, ms)",
+  "CREATE INDEX IF NOT EXISTS idx_bbs_ms ON bb_sessions (ms)",
+  // messages we've counted (so two plugins reporting the same message count it once); pruned after 30 days
+  "CREATE TABLE IF NOT EXISTS bb_msg (id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_bbmsg_at ON bb_msg (at)",
+  // messages from before BetterBAC, typed in by an admin: adj is added to what we count live
+  "CREATE TABLE IF NOT EXISTS bb_msgbase (uid TEXT PRIMARY KEY, adj INTEGER NOT NULL, typed INTEGER NOT NULL, at INTEGER NOT NULL)",
+  // the calls: when each started and ended, and its most people at once
+  "CREATE TABLE IF NOT EXISTS bb_calls (msg TEXT PRIMARY KEY, start INTEGER NOT NULL, end INTEGER, end_src TEXT, peak INTEGER NOT NULL DEFAULT 0, peak_at INTEGER, peak_list TEXT)",
+  // each day for everyone together: the most people at once (and who), person-time, messages, how long a plugin was watching
+  "CREATE TABLE IF NOT EXISTS bb_gday (day TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, peak_at INTEGER, peak_list TEXT, pms INTEGER NOT NULL DEFAULT 0, msgs INTEGER NOT NULL DEFAULT 0, covered INTEGER NOT NULL DEFAULT 0)",
+  // person-time for each hour of each day (the busiest hour)
+  "CREATE TABLE IF NOT EXISTS bb_hour (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
+  "CREATE TABLE IF NOT EXISTS bb_feed (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, uid TEXT, data TEXT, hidden INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS bb_ms (id INTEGER PRIMARY KEY AUTOINCREMENT, call TEXT NOT NULL, at INTEGER NOT NULL, e TEXT, name TEXT NOT NULL, note TEXT, exact INTEGER NOT NULL DEFAULT 0)",
+  // plugin installs: a random key each (we keep its hash), the Discord account it reports as, and a linked BAC account if any
+  "CREATE TABLE IF NOT EXISTS bb_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL, account TEXT, created INTEGER NOT NULL, last INTEGER NOT NULL, ver TEXT, blocked INTEGER NOT NULL DEFAULT 0, saw TEXT)",
+  "CREATE TABLE IF NOT EXISTS bb_state (k TEXT PRIMARY KEY, v TEXT)",
+  "CREATE TABLE IF NOT EXISTS bb_addme (uid TEXT PRIMARY KEY, name TEXT, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', by TEXT)",
+];
+
+/* ---------- New York time (its offsets are whole hours, so New York hours line up with UTC hours) ---------- */
+const ETF = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export function et(ms) {
+  const p = {}; for (const x of ETF.formatToParts(new Date(ms))) p[x.type] = x.value;
+  return { day: `${p.year}-${p.month}-${p.day}`, y: +p.year, mo: +p.month, d: +p.day, h: (+p.hour) % 24, mi: +p.minute, s: +p.second };
+}
+function etToUtc(y, mo, d, h, mi, s, ms) {   // a New York wall-clock time -> ms
+  for (const off of [5, 4]) { const t = Date.UTC(y, mo - 1, d, h + off, mi, s, ms), p = et(t); if (p.y === y && p.mo === mo && p.d === d && p.h === h) return t; }
+  return Date.UTC(y, mo - 1, d, h + 5, mi, s, ms);
+}
+function split(a, b) {   // [a, b) in pieces that stay inside one New York hour: [{ day, h, ms }]
+  const out = [];
+  while (a < b) { const nb = Math.min(b, (Math.floor(a / 36e5) + 1) * 36e5), p = et(a); out.push({ day: p.day, h: p.h, ms: nb - a }); a = nb; }
+  return out;
+}
+const prevDay = day => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); };
+const addDays = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+
+/* ---------- the milestones every call starts with (admins can change them) ---------- */
+function defaultMilestones(start, first) {
+  const S = 1e3, MIN = 6e4, H = 36e5, D = 864e5, p = et(start);
+  const cal = (dy, dm) => { let y = p.y + dy, mo = p.mo + dm; while (mo > 12) { mo -= 12; y++; } return etToUtc(y, mo, p.d, p.h, p.mi, p.s, start % 1000); };
+  return [
+    [start + 7 * D, "📅", "1 week", ""],
+    [start + 1e6 * S, "⏱️", "1 million seconds", "", 1],
+    [cal(0, 1), "🗓️", "1 month", ""],
+    [start + 1000 * H, "🕐", "1,000 hours", "", 1],
+    [start + 100 * D, "💯", "100 days", ""],
+    [start + 1e7 * S, "🔟", "10 million seconds", "", 1],
+    [cal(0, 6), "🌗", "Half a year", ""],
+    [start + 200 * D, "✌️", "200 days", ""],
+    [start + 5000 * H, "🕔", "5,000 hours", "", 1],
+    ...(first ? [[start + 246 * D, "⭐", "246 days", ""]] : []),
+    [start + 300 * D, "🔥", "300 days", ""],
+    [cal(1, 0), "🎆", "1 year", first ? "New Year's 2027" : ""],
+    [start + 400 * D, "🎂", "400 days", ""],
+    [start + 1e4 * H, "🧠", "10,000 hours", "", 1],
+    [start + 500 * D, "🎉", "500 days", ""],
+    [cal(1, 6), "🌗", "1½ years", ""],
+    [start + 5e7 * S, "🔢", "50 million seconds", "", 1],
+    [start + 600 * D, "🚀", "600 days", ""],
+    [start + 1e6 * MIN, "⏳", "1 million minutes", "", 1],
+    [cal(2, 0), "🎆", "2 years", ""],
+    [start + 2e4 * H, "🕰️", "20,000 hours", "", 1],
+    [start + 1000 * D, "💎", "1,000 days", ""],
+    [cal(3, 0), "🎆", "3 years", ""],
+    [start + 1e8 * S, "💯", "100 million seconds", "", 1],
+    [start + 1337 * D, "👾", "1,337 days", ""],
+    [cal(4, 0), "🎆", "4 years", ""],
+    [start + 35640 * H, "🏆", "Beat the world record", "The record is 35,640 hours (it ended April 10, 2025).", 1],
+    [cal(5, 0), "🎆", "5 years", ""],
+    [start + 2000 * D, "🌠", "2,000 days", ""],
+    [cal(10, 0), "🎆", "10 years", ""],
+    [start + 1e9 * S, "🌌", "1 billion seconds", "", 1],
+  ];
+}
+async function seedMilestones(env, msg, start) {
+  const have = await env.DB.prepare("SELECT COUNT(*) n FROM bb_ms WHERE call = ?").bind(msg).first();
+  if (have && have.n) return;
+  await env.DB.batch(defaultMilestones(start, msg === FIRST_CALL).map(m => env.DB.prepare("INSERT INTO bb_ms (call, at, e, name, note, exact) VALUES (?, ?, ?, ?, ?, ?)").bind(msg, m[0], m[1], m[2], m[3], m[4] ? 1 : 0)));
+  await bumpMs(env);
+}
+const bumpMs = env => env.DB.prepare("INSERT INTO bb_state (k, v) VALUES ('msv', '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1").run();
+
+export async function bbUpgrade(env) {   // the big call and its milestones are there from the start
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO bb_calls (msg, start, peak) VALUES (?, ?, 0)").bind(FIRST_CALL, snowAt(FIRST_CALL)).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('cur', ?)").bind(FIRST_CALL).run();
+  if (r.meta && r.meta.changes) await seedMilestones(env, FIRST_CALL, snowAt(FIRST_CALL));
+}
+
+/* ---------- small helpers ---------- */
+const enc = new TextEncoder();
+async function sha(s) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function states(env, keys) {
+  const r = (await env.DB.prepare(`SELECT k, v FROM bb_state WHERE k IN (${keys.map(() => "?").join(",")})`).bind(...keys).all()).results;
+  const o = {}; for (const x of r) o[x.k] = x.v; return o;
+}
+const setState = (env, k, v) => env.DB.prepare("INSERT INTO bb_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v));
+const feedStmt = (env, at, kind, uid, data) => env.DB.prepare("INSERT INTO bb_feed (at, kind, uid, data) VALUES (?, ?, ?, ?)").bind(at, kind, uid || null, data == null ? null : JSON.stringify(data));
+const inList = n => Array(n).fill("?").join(",") || "''";
+const clean = (v, n) => v == null || v === "" ? null : String(v).slice(0, n);
+const unend = (env, msg) => [   // it didn't end after all: clear the end and take "the call ended" out of the feed
+  env.DB.prepare("UPDATE bb_calls SET end = NULL, end_src = NULL WHERE msg = ?").bind(msg),
+  env.DB.prepare("UPDATE bb_feed SET hidden = 1 WHERE kind = 'end' AND data LIKE ?").bind('%"msg":"' + msg + '"%')];
+const callRow = (env, msg) => env.DB.prepare("SELECT * FROM bb_calls WHERE msg = ?").bind(msg).first();
+async function endCall(env, c, at, src) {   // the call ended (src: 'discord' = Discord said so, 'plugins' = two plugins stopped seeing it, 'replaced', 'admin')
+  if (c.end && (c.end_src === "discord" || c.end_src === "admin")) return;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE bb_calls SET end = ?, end_src = ? WHERE msg = ?").bind(at, src, c.msg),
+    ...(c.end ? [] : [feedStmt(env, at, "end", null, { msg: c.msg, ms: at - c.start })]),
+  ]);
+  c.end = at; c.end_src = src;
+}
+
+/* ---------- POST /bb/report: what one plugin sees right now ---------- */
+async function report(req, env, H) {
+  const now = Date.now();
+  if (+(req.headers.get("Content-Length") || 0) > 100000) return H.fail(req, env, 413, "Too big.");
+  let b; try { b = await req.json(); } catch { return H.fail(req, env, 400, "Bad report."); }
+  const key = String(b && b.key || ""), me = String(b && b.me || "");
+  if (!/^[0-9a-f]{64}$/.test(key) || !SNOW.test(me)) return H.fail(req, env, 400, "Bad report.");
+  const hash = await sha(key), ver = clean(b.v, 16);
+  let k = await env.DB.prepare("SELECT * FROM bb_keys WHERE hash = ?").bind(hash).first();
+  if (k && k.uid !== me) return H.fail(req, env, 403, "This BetterBAC install belongs to another Discord account. Reinstall BetterBAC.");
+  if (k && k.blocked) return H.fail(req, env, 403, "This BetterBAC install was blocked by an admin.");
+  if (k && now - k.last < 8000) return H.fail(req, env, 429, "Too soon.", { retry: 8000 - (now - k.last) });
+  if (!k) {   // a new install: at most 5 a day from one place
+    const ip = req.headers.get("CF-Connecting-IP") || "?", rk = "bbkey:" + ip, rl = await H.rateGet(env, rk);
+    if (rl && rl.n >= 5) return H.fail(req, env, 429, "Too many new installs.");
+    await H.rateHit(env, rk, 864e5);
+    await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
+    k = { hash, uid: me, account: null, last: 0, saw: null };
+  }
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours"]);
+  const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
+    env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
+  if (!S.launch) st.push(setState(env, "launch", now));
+  const launch = +(S.launch || now);
+
+  // names and pictures (the plugin sends these when they change)
+  if (b.people && typeof b.people === "object") for (const [uid, v] of Object.entries(b.people).slice(0, 80)) {
+    if (!SNOW.test(uid) || !Array.isArray(v)) continue;
+    st.push(env.DB.prepare("INSERT INTO bb_people (uid, name, gname, avatar, first) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET name = excluded.name, gname = excluded.gname, avatar = excluded.avatar")
+      .bind(uid, clean(v[0], 40), clean(v[1], 40), clean(v[2], 60), now));
+  }
+  // who's in the GC right now (only someone in the GC can see that)
+  if (b.gc && Array.isArray(b.members)) {
+    const mem = [...new Set(b.members.map(String).filter(x => SNOW.test(x)))].slice(0, 30);
+    if (mem.length) {
+      st.push(env.DB.prepare(`UPDATE bb_people SET member = 0 WHERE member = 1 AND uid NOT IN (${inList(mem.length)})`).bind(...mem));
+      for (const uid of mem) st.push(env.DB.prepare("INSERT INTO bb_people (uid, first, member) VALUES (?, ?, 1) ON CONFLICT(uid) DO UPDATE SET member = 1").bind(uid, now));
+    }
+  }
+  await env.DB.batch(st);
+
+  const opted = new Set((await env.DB.prepare("SELECT uid FROM bb_people WHERE out = 1").all()).results.map(r => r.uid));
+  if (b.gc) {
+    await countMessages(env, now, b, opted);
+    await callNews(env, now, b, k, S, opted, launch);
+  }
+  const cur = S.cur ? await callRow(env, S.cur) : null;
+  return H.json(req, env, { ok: true, call: cur ? { msg: cur.msg, start: cur.start, end: cur.end } : null, msv: +(S.msv || 0), out: opted.has(me) });
+}
+
+/* new and deleted messages in the GC (ids and authors only) */
+async function countMessages(env, now, b, opted) {
+  const good = [];
+  for (const m of Array.isArray(b.msgs) ? b.msgs.slice(0, 500) : []) {
+    if (!Array.isArray(m)) continue;
+    const id = String(m[0]), uid = String(m[1]);
+    if (!SNOW.test(id) || !SNOW.test(uid) || opted.has(uid)) continue;
+    const at = snowAt(id); if (at < now - MSG_WINDOW || at > now + 60e3) continue;
+    good.push({ id, uid, at, day: et(at).day });
+  }
+  if (good.length) {
+    const ins = await env.DB.batch(good.map(g => env.DB.prepare("INSERT OR IGNORE INTO bb_msg (id, uid, day, at) VALUES (?, ?, ?, ?)").bind(g.id, g.uid, g.day, g.at)));
+    const per = new Map(), gd = new Map();
+    good.forEach((g, i) => { if (!(ins[i] && ins[i].meta && ins[i].meta.changes)) return; const kk = g.uid + "|" + g.day; per.set(kk, (per.get(kk) || 0) + 1); gd.set(g.day, (gd.get(g.day) || 0) + 1); });
+    const st = [];
+    for (const [kk, n] of per) {
+      const [uid, day] = kk.split("|");
+      st.push(env.DB.prepare("INSERT INTO bb_day (uid, day, msgs) VALUES (?, ?, ?) ON CONFLICT(uid, day) DO UPDATE SET msgs = msgs + excluded.msgs").bind(uid, day, n));
+      st.push(env.DB.prepare("INSERT INTO bb_people (uid, first, last, tmsgs) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET tmsgs = tmsgs + excluded.tmsgs, last = excluded.last").bind(uid, now, now, n));
+    }
+    for (const [day, n] of gd) st.push(env.DB.prepare("INSERT INTO bb_gday (day, msgs) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET msgs = msgs + excluded.msgs").bind(day, n));
+    if (st.length) await env.DB.batch(st);
+  }
+  const del = Array.isArray(b.del) ? [...new Set(b.del.map(String).filter(x => SNOW.test(x)))].slice(0, 500) : [];
+  if (del.length) {
+    const rows = (await env.DB.prepare(`SELECT id, uid, day FROM bb_msg WHERE id IN (${inList(del.length)})`).bind(...del).all()).results;
+    const st = [];
+    for (const r of rows) st.push(
+      env.DB.prepare("DELETE FROM bb_msg WHERE id = ?").bind(r.id),
+      env.DB.prepare("UPDATE bb_day SET msgs = MAX(0, msgs - 1) WHERE uid = ? AND day = ?").bind(r.uid, r.day),
+      env.DB.prepare("UPDATE bb_gday SET msgs = MAX(0, msgs - 1) WHERE day = ?").bind(r.day),
+      env.DB.prepare("UPDATE bb_people SET tmsgs = MAX(0, tmsgs - 1) WHERE uid = ?").bind(r.uid));
+    if (st.length) await env.DB.batch(st);
+  }
+  if (Math.random() < .01) await env.DB.prepare("DELETE FROM bb_msg WHERE at < ?").bind(now - 30 * 864e5).run();
+}
+
+/* is the call going, did it end, did a new one start, and who's in it */
+async function callNews(env, now, b, k, S, opted, launch) {
+  let cur = S.cur || null;
+  const call = b.call && typeof b.call === "object" && SNOW.test(String(b.call.msg || "")) ? b.call : null;
+  // Discord itself said when a call ended (the plugin saw the call message change): that's exact
+  if (b.ended && SNOW.test(String(b.ended.msg || "")) && Number.isFinite(+b.ended.at)) {
+    const c = await callRow(env, String(b.ended.msg)), at = +b.ended.at;
+    if (c && at >= c.start && at <= now + 60e3) await endCall(env, c, at, "discord");
+  }
+  if (call) {
+    const msg = String(call.msg);
+    let c = await callRow(env, msg);
+    if (!c) {
+      await env.DB.prepare("INSERT OR IGNORE INTO bb_calls (msg, start, peak) VALUES (?, ?, 0)").bind(msg, snowAt(msg)).run();
+      await seedMilestones(env, msg, snowAt(msg));
+      c = await callRow(env, msg);
+    }
+    if (c.end && c.end_src === "discord") return;   // Discord already said this one's over
+    const st = [];
+    if (k.saw !== msg) st.push(env.DB.prepare("UPDATE bb_keys SET saw = ? WHERE hash = ?").bind(msg, k.hash));
+    if (cur !== msg) {   // a different call than the one we were following: a new call started
+      if (cur) { const old = await callRow(env, cur); if (old && !old.end) await endCall(env, old, Math.min(c.start, now), "replaced"); }
+      st.push(feedStmt(env, c.start, "newcall", null, { msg }), setState(env, "cur", msg));
+      cur = msg;
+    }
+    if (c.end) { st.push(...unend(env, msg)); c.end = null; c.end_src = null; }   // it's still going after all
+    if (S.gone) st.push(setState(env, "gone", ""));
+    if (st.length) await env.DB.batch(st);
+    // call time: reports from linked installs win while one is around (harder to fake)
+    const trusted = k.account || !(await env.DB.prepare("SELECT 1 FROM bb_keys WHERE account IS NOT NULL AND blocked = 0 AND last > ? AND hash != ? LIMIT 1").bind(now - 3 * 60e3, k.hash).first());
+    if (trusted) await presence(env, now, c, call, S, opted, launch);
+  } else if (b.callKnown && b.seen && cur && k.saw === cur) {
+    // this Discord has seen the call before and doesn't see it now. Two different installs saying so = it ended.
+    const c = await callRow(env, cur);
+    if (!c || c.end) return;
+    let g = {}; try { g = JSON.parse(S.gone || "{}") || {}; } catch { g = {}; }
+    if (g.msg !== cur) g = { msg: cur, since: now, at: null, keys: [] };
+    if (!g.keys.includes(k.hash)) g.keys.push(k.hash);
+    const saw = b.gone && Number.isFinite(+b.gone.at) ? +b.gone.at : null;   // when that Discord saw the call go away
+    if (saw && saw >= c.start && saw <= now) g.at = g.at ? Math.min(g.at, saw) : saw;
+    if (g.keys.length >= 2) await endCall(env, c, g.at || g.since, "plugins");
+    await setState(env, "gone", JSON.stringify(g)).run();
+  }
+}
+
+async function presence(env, now, c, call, S, opted, launch) {
+  const set = [...new Set((Array.isArray(call.in) ? call.in : []).map(String).filter(x => SNOW.test(x) && !opted.has(x)))].slice(0, 40).sort();
+  const sig = set.join(","), lastProc = +(S.proc || 0);
+  if (sig === (S.set || "") && now - lastProc < PROC_EVERY) return;   // nobody joined or left: count it next time
+  const open = new Map((await env.DB.prepare("SELECT uid, start, last FROM bb_sess").all()).results.map(r => [r.uid, r]));
+  const ids = [...new Set([...set, ...open.keys()])];
+  const pp = new Map(ids.length ? (await env.DB.prepare(`SELECT uid, tms, best, streak, best_streak, last_day, first_call FROM bb_people WHERE uid IN (${inList(ids.length)})`).bind(...ids).all()).results.map(r => [r.uid, r]) : []);
+  const st = [], hourAdd = new Map(), dayAdd = new Map(), today = et(now).day;
+  const close = (uid, s) => {   // a session ended when we last saw them
+    const ms = s.last - s.start;
+    st.push(env.DB.prepare("DELETE FROM bb_sess WHERE uid = ?").bind(uid));
+    if (ms > 0) st.push(env.DB.prepare("INSERT INTO bb_sessions (uid, start, end, ms) VALUES (?, ?, ?, ?)").bind(uid, s.start, s.last, ms),
+      env.DB.prepare("UPDATE bb_people SET best_at = CASE WHEN ? > best THEN ? ELSE best_at END, best = MAX(best, ?) WHERE uid = ?").bind(ms, s.start, ms, uid));
+  };
+  for (const uid of set) {
+    const s = open.get(uid), p = pp.get(uid) || { tms: 0, streak: 0, best_streak: 0, last_day: null, first_call: null };
+    if (!pp.has(uid)) st.push(env.DB.prepare("INSERT OR IGNORE INTO bb_people (uid, first) VALUES (?, ?)").bind(uid, now));
+    if (!s || now - s.last > GAP) {   // a new session starts now (the time since we last saw them isn't counted)
+      if (s) close(uid, s);
+      st.push(env.DB.prepare("INSERT OR REPLACE INTO bb_sess (uid, start, last) VALUES (?, ?, ?)").bind(uid, now, now));
+      if (!p.first_call) {
+        st.push(env.DB.prepare("UPDATE bb_people SET first_call = ? WHERE uid = ?").bind(now, uid));
+        if (now - launch > 864e5) st.push(feedStmt(env, now, "first", uid, null));   // (not for everyone on BetterBAC's first day)
+      }
+      continue;
+    }
+    // they were here the whole time since we last saw them: count it, split by day and hour
+    let add = 0, night = 0, lastDay = p.last_day, streak = p.streak, best = p.best_streak, newDays = 0;
+    const perDay = new Map();
+    for (const x of split(s.last, now)) {
+      add += x.ms; if (x.h < 6) night += x.ms;
+      const d = perDay.get(x.day) || { ms: 0, night: 0 }; d.ms += x.ms; if (x.h < 6) d.night += x.ms; perDay.set(x.day, d);
+      hourAdd.set(x.day + "|" + x.h, (hourAdd.get(x.day + "|" + x.h) || 0) + x.ms);
+      dayAdd.set(x.day, (dayAdd.get(x.day) || 0) + x.ms);
+      if (x.day !== lastDay) { streak = lastDay && lastDay === prevDay(x.day) ? streak + 1 : 1; lastDay = x.day; newDays++; if (streak > best) best = streak; if (STREAK_FEED.includes(streak)) st.push(feedStmt(env, now, "streak", uid, { n: streak })); }
+    }
+    for (const [day, d] of perDay) st.push(env.DB.prepare("INSERT INTO bb_day (uid, day, ms, night) VALUES (?, ?, ?, ?) ON CONFLICT(uid, day) DO UPDATE SET ms = ms + excluded.ms, night = night + excluded.night").bind(uid, day, d.ms, d.night));
+    for (const hh of HOURS_FEED) if (p.tms < hh * 36e5 && p.tms + add >= hh * 36e5) st.push(feedStmt(env, now, "hours", uid, { n: hh }));
+    st.push(env.DB.prepare("UPDATE bb_sess SET last = ? WHERE uid = ?").bind(now, uid),
+      env.DB.prepare("UPDATE bb_people SET tms = tms + ?, tnight = tnight + ?, last = ?, last_day = ?, streak = ?, best_streak = ?, days = days + ? WHERE uid = ?").bind(add, night, now, lastDay, streak, best, newDays, uid));
+  }
+  for (const [uid, s] of open) if (!set.includes(uid) && now - s.last >= LEAVE_AFTER) close(uid, s);   // they left
+  // the most people at once: for this call, and for today
+  const n = set.length, list = JSON.stringify(set);
+  if (n > (c.peak || 0)) {
+    st.push(env.DB.prepare("UPDATE bb_calls SET peak = ?, peak_at = ?, peak_list = ? WHERE msg = ?").bind(n, now, list, c.msg));
+    if (c.peak > 0 && n >= 3) st.push(feedStmt(env, now, "peak", null, { n, list: set }));
+  }
+  st.push(env.DB.prepare("INSERT INTO bb_gday (day, peak, peak_at, peak_list) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET peak = excluded.peak, peak_at = excluded.peak_at, peak_list = excluded.peak_list WHERE excluded.peak > bb_gday.peak").bind(today, n, now, list));
+  for (const [kk, ms] of hourAdd) { const [day, h] = kk.split("|"); st.push(env.DB.prepare("INSERT INTO bb_hour (day, h, ms) VALUES (?, ?, ?) ON CONFLICT(day, h) DO UPDATE SET ms = ms + excluded.ms").bind(day, +h, ms)); }
+  for (const [day, ms] of dayAdd) st.push(env.DB.prepare("INSERT INTO bb_gday (day, pms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET pms = pms + excluded.pms").bind(day, ms));
+  // how long some plugin was watching (so a quiet day on the heatmap can say "nobody was watching")
+  if (lastProc && now - lastProc <= GAP) for (const x of split(lastProc, now)) st.push(env.DB.prepare("INSERT INTO bb_gday (day, covered) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET covered = covered + excluded.covered").bind(x.day, x.ms));
+  if (hourAdd.size) {   // the all-time busiest hours of the day
+    let hrs = []; try { hrs = JSON.parse(S.hours || "[]"); } catch { hrs = []; }
+    for (let i = 0; i < 24; i++) hrs[i] = hrs[i] || 0;
+    for (const [kk, ms] of hourAdd) hrs[+kk.split("|")[1]] += ms;
+    st.push(setState(env, "hours", JSON.stringify(hrs)));
+  }
+  st.push(setState(env, "proc", now), setState(env, "set", sig));
+  await env.DB.batch(st);
+}
+
+/* ---------- GET /bb/status: the small one (the call, last checked, milestones version) ---------- */
+async function status(req, env, H, url) {
+  const now = Date.now(), S = await states(env, ["cur", "msv", "set"]);
+  const c = S.cur ? await callRow(env, S.cur) : null;
+  const last = await env.DB.prepare("SELECT MAX(last) t, SUM(CASE WHEN last > ? THEN 1 ELSE 0 END) n FROM bb_keys WHERE blocked = 0").bind(now - 3 * 60e3).first();
+  const out = { now, call: c && { msg: c.msg, start: c.start, end: c.end, endSrc: c.end_src, peak: c.peak, peakAt: c.peak_at, peakList: JSON.parse(c.peak_list || "[]") }, last: last && last.t || null, watching: last && last.n || 0, msv: +(S.msv || 0), in: S.set ? S.set.split(",").filter(Boolean) : [] };
+  if (url.searchParams.get("ms") === "1" && c) out.ms = (await env.DB.prepare("SELECT id, at, e, name, note, exact FROM bb_ms WHERE call = ? ORDER BY at").bind(c.msg).all()).results;
+  return H.json(req, env, out);
+}
+
+/* ---------- GET /bb/stats: every leaderboard and stat (rebuilt at most once a minute) ---------- */
+function roots(people) {   // merged accounts count as the account they were merged into
+  const by = new Map(people.map(p => [p.uid, p])), root = uid => { let u = uid; for (let i = 0; i < 6; i++) { const p = by.get(u); if (!p || !p.merged || p.merged === u) return u; u = p.merged; } return u; };
+  return root;
+}
+async function buildStats(env, now) {
+  const S = await states(env, ["cur", "set", "lock", "hours"]), today = et(now).day, weekFrom = addDays(today, -6);
+  const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
+  const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
+  const base = new Map((await env.DB.prepare("SELECT uid, adj FROM bb_msgbase").all()).results.map(r => [r.uid, r.adj]));
+  const add = (m, uid, v) => { const r = root(uid); if (outSet.has(r)) return; m.set(r, (m.get(r) || 0) + v); };
+  const time = new Map(), night = new Map(), msgs = new Map(), longest = new Map(), streak = new Map(), best = new Map();
+  for (const p of all) {
+    add(time, p.uid, p.tms); add(night, p.uid, p.tnight); add(msgs, p.uid, p.tmsgs + (base.get(p.uid) || 0));
+    const r = root(p.uid); if (outSet.has(r)) continue;
+    if (p.best > (longest.get(r) || [0])[0]) longest.set(r, [p.best, p.best_at]);
+    if (p.best_streak > (best.get(r) || 0)) best.set(r, p.best_streak);
+    const live = p.last_day === today || p.last_day === prevDay(today) ? p.streak : 0; if (live > (streak.get(r) || 0)) streak.set(r, live);
+  }
+  const open = (await env.DB.prepare("SELECT uid, start, last FROM bb_sess").all()).results;
+  const inNow = (S.set || "").split(",").filter(Boolean);
+  for (const s of open) { const r = root(s.uid); if (!outSet.has(r) && s.last - s.start > (longest.get(r) || [0])[0]) longest.set(r, [s.last - s.start, s.start]); }
+  const wk = (await env.DB.prepare("SELECT uid, SUM(ms) ms, SUM(msgs) msgs FROM bb_day WHERE day >= ? GROUP BY uid").bind(weekFrom).all()).results;
+  const week = new Map(), weekMsgs = new Map(); for (const r of wk) { add(week, r.uid, r.ms); add(weekMsgs, r.uid, r.msgs); }
+  const td = (await env.DB.prepare("SELECT uid, ms, msgs FROM bb_day WHERE day = ?").bind(today).all()).results;
+  const todayMs = new Map(), todayMsgs = new Map(); for (const r of td) { add(todayMs, r.uid, r.ms); add(todayMsgs, r.uid, r.msgs); }
+  const top = m => [...m].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const gdays = (await env.DB.prepare("SELECT day, peak, peak_at, peak_list, pms, msgs, covered FROM bb_gday ORDER BY day").all()).results;
+  const hoursToday = (await env.DB.prepare("SELECT h, ms FROM bb_hour WHERE day = ?").bind(today).all()).results;
+  const calls = (await env.DB.prepare("SELECT * FROM bb_calls ORDER BY start").all()).results;
+  const cur = calls.find(c => c.msg === S.cur) || null;
+  const ok = r => r && !outSet.has(root(r.uid));   // (records skip anyone who opted out)
+  const rLong = (await env.DB.prepare("SELECT uid, start, end, ms FROM bb_sessions ORDER BY ms DESC LIMIT 8").all()).results.find(ok);
+  let recLong = rLong && { uid: root(rLong.uid), ms: rLong.ms, start: rLong.start, end: rLong.end };
+  for (const s of open) if (s.last - s.start > (recLong ? recLong.ms : 0) && !outSet.has(root(s.uid))) recLong = { uid: root(s.uid), ms: s.last - s.start, start: s.start, end: null };
+  const rMsgDay = (await env.DB.prepare("SELECT uid, day, msgs FROM bb_day ORDER BY msgs DESC LIMIT 8").all()).results.find(ok);
+  const rTimeDay = (await env.DB.prepare("SELECT uid, day, ms FROM bb_day ORDER BY ms DESC LIMIT 8").all()).results.find(ok);
+  const bestStreak = top(best)[0];
+  const peakCall = calls.reduce((a, c) => (!a || c.peak > a.peak ? c : a), null);
+  const feed = (await env.DB.prepare("SELECT id, at, kind, uid, data FROM bb_feed WHERE hidden = 0 ORDER BY at DESC, id DESC LIMIT 60").all()).results;
+  const ms = cur ? (await env.DB.prepare("SELECT id, at, e, name, note, exact FROM bb_ms WHERE call = ? ORDER BY at").bind(cur.msg).all()).results : [];
+  for (const m of ms) if (m.at <= now && m.at >= now - 30 * 864e5) feed.push({ id: "m" + m.id, at: m.at, kind: "ms", uid: null, data: JSON.stringify({ e: m.e, name: m.name }) });   // milestones show up in the feed too
+  feed.sort((a, b) => b.at - a.at);
+  const keys = await env.DB.prepare("SELECT MAX(last) t, SUM(CASE WHEN last > ? THEN 1 ELSE 0 END) n FROM bb_keys WHERE blocked = 0").bind(now - 3 * 60e3).first();
+  const people = {};
+  for (const p of all) {
+    if (p.merged || outSet.has(root(p.uid))) continue;
+    people[p.uid] = { n: p.gname || p.name || null, u: p.name || null, a: avatarUrl(p.uid, p.avatar), p: p.plugin && p.plugin > now - 30 * 864e5 ? 1 : 0, m: p.member ? 1 : 0, f: p.first_call || p.first || null, d: p.days };
+  }
+  let hours = []; try { hours = JSON.parse(S.hours || "[]"); } catch { hours = []; }
+  return {
+    at: now, today,
+    call: cur && { msg: cur.msg, start: cur.start, end: cur.end, endSrc: cur.end_src, peak: cur.peak, peakAt: cur.peak_at, peakList: JSON.parse(cur.peak_list || "[]").map(root).filter(u => !outSet.has(u)) },
+    calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
+    last: keys && keys.t || null, watching: keys && keys.n || 0,
+    people,
+    lb: { time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), streak: top(streak), bestStreak: top(best) },
+    today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms]) },
+    inNow: inNow.map(u => [root(u), (open.find(s => s.uid === u) || {}).start || null]).filter(([u]) => !outSet.has(u)),
+    heat: gdays.map(g => [g.day, g.pms, g.peak, g.msgs, g.covered]),
+    dayPeaks: gdays.filter(g => g.peak > 0).slice(-60).map(g => [g.day, g.peak, g.peak_at, JSON.parse(g.peak_list || "[]").map(root).filter(u => !outSet.has(u))]),
+    rec: {
+      long: recLong,
+      peak: peakCall && peakCall.peak ? { n: peakCall.peak, at: peakCall.peak_at, list: JSON.parse(peakCall.peak_list || "[]").map(root).filter(u => !outSet.has(u)), msg: peakCall.msg } : null,
+      msgDay: rMsgDay && rMsgDay.msgs ? { uid: root(rMsgDay.uid), day: rMsgDay.day, n: rMsgDay.msgs } : null,
+      timeDay: rTimeDay && rTimeDay.ms ? { uid: root(rTimeDay.uid), day: rTimeDay.day, ms: rTimeDay.ms } : null,
+      streak: bestStreak ? { uid: bestStreak[0], n: bestStreak[1] } : null,
+    },
+    hours,
+    feed: feed.filter(f => !f.uid || !outSet.has(root(f.uid))).slice(0, 60).map(f => { const d = f.data ? JSON.parse(f.data) : null; if (d && Array.isArray(d.list)) d.list = d.list.map(root).filter(u => !outSet.has(u)); return [f.id, f.at, f.kind, f.uid ? root(f.uid) : null, d]; }),
+    ms: ms.map(m => [m.id, m.at, m.e, m.name, m.note, m.exact]),
+    lock: S.lock === "1",
+  };
+}
+function avatarUrl(uid, hash) {
+  if (hash) return `https://cdn.discordapp.com/avatars/${uid}/${hash}.${hash.startsWith("a_") ? "gif" : "png"}?size=64`;
+  try { return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(uid) >> 22n) % 6n)}.png`; } catch { return null; }
+}
+async function stats(req, env, H) {
+  const now = Date.now(), c = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'stats'").first();
+  if (c) { try { const j = JSON.parse(c.v); if (now - j.at < STATS_EVERY) return H.json(req, env, j); } catch { /* rebuild */ } }
+  const j = await buildStats(env, now);
+  await setState(env, "stats", JSON.stringify(j)).run();
+  return H.json(req, env, j);
+}
+
+/* ---------- GET /bb/person?uid=…: one person's every day, forever (with accounts merged into theirs) ---------- */
+async function person(req, env, H, url) {
+  const uid = String(url.searchParams.get("uid") || "");
+  if (!SNOW.test(uid)) return H.fail(req, env, 400, "Bad id.");
+  const all = (await env.DB.prepare("SELECT uid, merged, out FROM bb_people").all()).results, root = roots(all), r = root(uid);
+  const group = all.filter(p => root(p.uid) === r).map(p => p.uid);
+  if (!group.length || all.some(p => group.includes(p.uid) && p.out)) return H.json(req, env, { uid: r, out: true, days: [] });
+  const q = inList(group.length);
+  const days = (await env.DB.prepare(`SELECT day, SUM(ms) ms, SUM(night) night, SUM(msgs) msgs FROM bb_day WHERE uid IN (${q}) GROUP BY day ORDER BY day`).bind(...group).all()).results;
+  const sessions = (await env.DB.prepare(`SELECT start, end, ms FROM bb_sessions WHERE uid IN (${q}) ORDER BY ms DESC LIMIT 10`).bind(...group).all()).results;
+  const open = (await env.DB.prepare(`SELECT start, last FROM bb_sess WHERE uid IN (${q})`).bind(...group).all()).results;
+  const pr = (await env.DB.prepare(`SELECT * FROM bb_people WHERE uid IN (${q})`).bind(...group).all()).results;
+  const base = (await env.DB.prepare(`SELECT SUM(adj) a FROM bb_msgbase WHERE uid IN (${q})`).bind(...group).first()) || {};
+  const sum = k => pr.reduce((a, p) => a + (p[k] || 0), 0), main = pr.find(p => p.uid === r) || pr[0];
+  return H.json(req, env, {
+    uid: r, merged: group.filter(u => u !== r), n: main && (main.gname || main.name), a: main && avatarUrl(main.uid, main.avatar),
+    tms: sum("tms"), tnight: sum("tnight"), msgs: sum("tmsgs") + (base.a || 0), best: Math.max(0, ...pr.map(p => p.best)), bestStreak: Math.max(0, ...pr.map(p => p.best_streak)),
+    streak: Math.max(0, ...pr.map(p => p.last_day === et(Date.now()).day || p.last_day === prevDay(et(Date.now()).day) ? p.streak : 0)),
+    first: Math.min(...pr.map(p => p.first_call || p.first || Infinity)), plugin: pr.some(p => p.plugin && p.plugin > Date.now() - 30 * 864e5),
+    days: days.map(d => [d.day, d.ms, d.night, d.msgs]), sessions: sessions.map(s => [s.start, s.end, s.ms]), open: open.map(s => [s.start, s.last]),
+  });
+}
+
+/* ---------- things a plugin install can do for its own Discord account ---------- */
+async function keyOf(env, key) {
+  if (!/^[0-9a-f]{64}$/.test(String(key || ""))) return null;
+  const k = await env.DB.prepare("SELECT * FROM bb_keys WHERE hash = ?").bind(await sha(String(key))).first();
+  return k && !k.blocked ? k : null;
+}
+async function mine(req, env, H, url, m) {
+  let b = {}; if (m === "POST") { try { b = await req.json(); } catch { b = {}; } }
+  const k = await keyOf(env, m === "POST" ? b.key : url.searchParams.get("key"));
+  if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
+  const path = url.pathname;
+  if (path === "/bb/optout" && m === "POST") {   // count me / don't count me
+    const out = b.out ? 1 : 0;
+    await env.DB.batch([env.DB.prepare("INSERT INTO bb_people (uid, first, out) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET out = excluded.out").bind(k.uid, Date.now(), out),
+      ...(out ? [env.DB.prepare("DELETE FROM bb_sess WHERE uid = ?").bind(k.uid)] : []), env.DB.prepare("DELETE FROM bb_state WHERE k = 'stats'")]);
+    return H.json(req, env, { ok: true, out: !!out });
+  }
+  if (path === "/bb/addme" && m === "POST") {   // someone not in the GC asks to be added (it goes to the GC's plugin users, not to Discord)
+    const name = clean(b.name, 40);
+    await env.DB.prepare("INSERT INTO bb_addme (uid, name, at, status) VALUES (?, ?, ?, 'open') ON CONFLICT(uid) DO UPDATE SET name = excluded.name, at = excluded.at, status = 'open', by = NULL").bind(k.uid, name, Date.now()).run();
+    return H.json(req, env, { ok: true });
+  }
+  if (path === "/bb/addme/list" && m === "GET") {   // for people in the GC
+    const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first();
+    if (!p || !p.member) return H.json(req, env, { list: [] });
+    return H.json(req, env, { list: (await env.DB.prepare("SELECT uid, name, at FROM bb_addme WHERE status = 'open' ORDER BY at").all()).results });
+  }
+  if (path === "/bb/addme/done" && m === "POST") {   // someone in the GC added them (or waved it off)
+    const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first();
+    if (!p || !p.member || !SNOW.test(String(b.uid || ""))) return H.fail(req, env, 403, "Only people in the GC can do that.");
+    await env.DB.prepare("UPDATE bb_addme SET status = ?, by = ? WHERE uid = ?").bind(b.status === "no" ? "no" : "done", k.uid, String(b.uid)).run();
+    return H.json(req, env, { ok: true });
+  }
+  if (path === "/bb/me" && m === "GET") {
+    const p = await env.DB.prepare("SELECT out, member FROM bb_people WHERE uid = ?").bind(k.uid).first();
+    return H.json(req, env, { uid: k.uid, out: !!(p && p.out), member: !!(p && p.member), linked: !!k.account, admin: !!(k.account && H.isAdmin(k.account)) });
+  }
+  return null;
+}
+
+/* ---------- admin tools (a BAC login from an ADMIN_IDS account) ---------- */
+async function admin(req, env, H, url, m) {
+  const user = await H.authUser(req, env).catch(() => null);
+  if (!user || !H.isAdmin(user.id)) return H.fail(req, env, 403, "Admins only.");
+  let b = {}; try { b = await req.json(); } catch { b = {}; }
+  const path = url.pathname, now = Date.now(), done = async (o = {}) => { await env.DB.prepare("DELETE FROM bb_state WHERE k = 'stats'").run(); return H.json(req, env, { ok: true, ...o }); };
+  if (path === "/bb/admin/merge" && m === "POST") {   // count an old account as a new one (or undo with to: null)
+    const from = String(b.from || ""), to = b.to == null ? null : String(b.to);
+    if (!SNOW.test(from) || (to && (!SNOW.test(to) || to === from))) return H.fail(req, env, 400, "Bad ids.");
+    if (to) { const t = await env.DB.prepare("SELECT merged FROM bb_people WHERE uid = ?").bind(to).first(); if (t && t.merged) return H.fail(req, env, 400, "That account is merged into another one already. Merge into that one instead."); }
+    await env.DB.batch([env.DB.prepare("INSERT INTO bb_people (uid, first, merged) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET merged = excluded.merged").bind(from, now, to),
+      ...(to ? [env.DB.prepare("UPDATE bb_people SET merged = ? WHERE merged = ?").bind(to, from)] : [])]);
+    return done();
+  }
+  if (path === "/bb/admin/msgbase" && m === "POST") {   // messages from before BetterBAC: [[uid, count], ...]
+    const S = await states(env, ["lock"]);
+    if (S.lock === "1") return H.fail(req, env, 400, "Message counts are locked.");
+    const rows = (Array.isArray(b.rows) ? b.rows : []).filter(r => Array.isArray(r) && SNOW.test(String(r[0])) && Number.isInteger(+r[1]) && +r[1] >= 0).slice(0, 100);
+    const st = [];
+    for (const [uid, n] of rows) {
+      const live = await env.DB.prepare("SELECT tmsgs FROM bb_people WHERE uid = ?").bind(String(uid)).first();
+      st.push(env.DB.prepare("INSERT INTO bb_msgbase (uid, adj, typed, at) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET adj = excluded.adj, typed = excluded.typed, at = excluded.at").bind(String(uid), +n - (live ? live.tmsgs : 0), +n, now),
+        env.DB.prepare("INSERT OR IGNORE INTO bb_people (uid, first) VALUES (?, ?)").bind(String(uid), now));
+    }
+    if (st.length) await env.DB.batch(st);
+    return done({ saved: rows.length });
+  }
+  if (path === "/bb/admin/msgbase/list" && m === "POST") return H.json(req, env, { rows: (await env.DB.prepare("SELECT uid, typed, at FROM bb_msgbase ORDER BY at").all()).results, lock: (await states(env, ["lock"])).lock === "1" });
+  if (path === "/bb/admin/msglock" && m === "POST") {   // for good: no more typing in old counts, everyone new starts at 0
+    if (b.sure !== true) return H.fail(req, env, 400, "Send sure: true.");
+    await setState(env, "lock", "1").run();
+    return done({ lock: true });
+  }
+  if (path === "/bb/admin/ms" && m === "POST") {   // add, change or remove a milestone of the current call
+    const S = await states(env, ["cur"]);
+    if (b.del && Number.isInteger(+b.id)) { await env.DB.prepare("DELETE FROM bb_ms WHERE id = ?").bind(+b.id).run(); await bumpMs(env); return done(); }
+    const at = +b.at, name = clean(b.name, 60);
+    if (!Number.isFinite(at) || !name) return H.fail(req, env, 400, "A milestone needs a time and a name.");
+    if (Number.isInteger(+b.id) && b.id != null) await env.DB.prepare("UPDATE bb_ms SET at = ?, e = ?, name = ?, note = ?, exact = ? WHERE id = ?").bind(at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0, +b.id).run();
+    else await env.DB.prepare("INSERT INTO bb_ms (call, at, e, name, note, exact) VALUES (?, ?, ?, ?, ?, ?)").bind(S.cur || FIRST_CALL, at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0).run();
+    await bumpMs(env); return done();
+  }
+  if (path === "/bb/admin/optout" && m === "POST") {
+    if (!SNOW.test(String(b.uid || ""))) return H.fail(req, env, 400, "Bad id.");
+    await env.DB.prepare("INSERT INTO bb_people (uid, first, out) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET out = excluded.out").bind(String(b.uid), now, b.out ? 1 : 0).run();
+    return done();
+  }
+  if (path === "/bb/admin/call" && m === "POST") {   // say when the call ended (or that it didn't: end: null)
+    const c = await callRow(env, String(b.msg || "")); if (!c) return H.fail(req, env, 404, "No such call.");
+    if (b.end == null) await env.DB.batch(unend(env, c.msg));
+    else await env.DB.prepare("UPDATE bb_calls SET end = ?, end_src = 'admin' WHERE msg = ?").bind(+b.end, c.msg).run();
+    return done();
+  }
+  if (path === "/bb/admin/block" && m === "POST") {   // stop a Discord account's installs from reporting
+    if (!SNOW.test(String(b.uid || ""))) return H.fail(req, env, 400, "Bad id.");
+    await env.DB.prepare("UPDATE bb_keys SET blocked = ? WHERE uid = ?").bind(b.blocked ? 1 : 0, String(b.uid)).run();
+    return done();
+  }
+  if (path === "/bb/admin/feed" && m === "POST") {   // hide a feed item
+    if (!Number.isInteger(+b.id)) return H.fail(req, env, 400, "Bad id.");
+    await env.DB.prepare("UPDATE bb_feed SET hidden = ? WHERE id = ?").bind(b.hidden === false ? 0 : 1, +b.id).run();
+    return done();
+  }
+  if (path === "/bb/admin/installs" && m === "POST") {   // who has BetterBAC, and whether they've used it in the last 2 days (no exact times)
+    const keys = (await env.DB.prepare("SELECT uid, created, last, ver, blocked, account FROM bb_keys ORDER BY last DESC").all()).results;
+    const by = new Map();
+    for (const k of keys) { const o = by.get(k.uid) || { uid: k.uid, ver: k.ver, installs: 0, since: k.created, active: false, blocked: false, linked: false }; o.installs++; o.since = Math.min(o.since, k.created); o.active = o.active || k.last > now - 2 * 864e5; o.blocked = o.blocked || !!k.blocked; o.linked = o.linked || !!k.account; by.set(k.uid, o); }
+    const ids = [...by.keys()], names = ids.length ? (await env.DB.prepare(`SELECT uid, name, gname, avatar FROM bb_people WHERE uid IN (${inList(ids.length)})`).bind(...ids).all()).results : [];
+    for (const p of names) Object.assign(by.get(p.uid), { name: p.gname || p.name || null, user: p.name || null, avatar: avatarUrl(p.uid, p.avatar) });
+    return H.json(req, env, { installs: [...by.values()].map(o => ({ ...o, since: et(o.since).day })) });
+  }
+  if (path === "/bb/admin/people" && m === "POST") {   // everyone, merged and opted out included, with their installs
+    return H.json(req, env, { people: (await env.DB.prepare("SELECT uid, name, gname, out, merged, member, plugin, ver, tms, tmsgs FROM bb_people ORDER BY tms DESC").all()).results, keys: (await env.DB.prepare("SELECT uid, account, created, last, ver, blocked FROM bb_keys ORDER BY last DESC").all()).results });
+  }
+  return null;
+}
+
+/* ---------- the router ---------- */
+export async function bbRoute(req, env, ctx, url, path, m, H) {
+  if (path === "/bb/report" && m === "POST") return report(req, env, H);
+  if (path === "/bb/status" && m === "GET") return status(req, env, H, url);
+  if (path === "/bb/stats" && m === "GET") return stats(req, env, H);
+  if (path === "/bb/person" && m === "GET") return person(req, env, H, url);
+  if (path.startsWith("/bb/admin/")) return admin(req, env, H, url, m);
+  const r = await mine(req, env, H, url, m); if (r) return r;
+  return H.fail(req, env, 404, "Not found.");
+}
+export { GC as BB_GC, FIRST_CALL as BB_FIRST_CALL, snowAt as bbSnowAt, split as bbSplit };

@@ -9,11 +9,13 @@ const BACActivity = (() => {
   const API = "https://bac-api.stumberrr.workers.dev";
   const token = () => { try { return localStorage.getItem("bac-token"); } catch (e) { return null; } };
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const GAMES = [["all", "Overall", "🌐"], ["ktca", "Keep the Call Alive", "📞"], ["poly", "BACopoly", "🎲"], ["life", "BACLife", "🧬"], ["mon", "BACemon", "🐾"]];
+  const GAMES = [["all", "Overall", "🌐"], ["ktca", "Keep the Call Alive", "📞"], ["poly", "BACopoly", "🎲"], ["life", "BACLife", "🧬"], ["mon", "BACemon", "🐾"], ["bb", "BetterBAC", "🔌"]];
   const KEYS = ["ktca", "poly", "life", "mon"], ICON = { ktca: "📞", poly: "🎲", life: "🧬", mon: "🐾" }, NAME = { ktca: "Keep the Call Alive", poly: "BACopoly", life: "BACLife", mon: "BACemon" };
   const GI = { ktca: 3, poly: 4, life: 5, mon: 6 };   // where each game's time sits in a session: [start, end, ms, ktca, poly, life, mon, last game]
   const LIVE = 150000;                                 // a ping in the last 2.5 minutes = playing right now
-  let el = null, data = null, tab = "all", sort = "last", find = "", busy = false, keepScroll = false;
+  let el = null, data = null, tab = "all", sort = "last", find = "", busy = false, keepScroll = false, bb = null, bbBusy = false;   // bb: who has the BetterBAC plugin (the 🔌 tab)
+  const bbForm = { counts: "", from: "", to: "", note: "" };   // what's typed into the BetterBAC admin tools
+  const bbOpen = {};                                           // which of its boxes are open
   const open1 = new Set();                             // players whose session list is showing
 
   const css = `
@@ -40,7 +42,12 @@ const BACActivity = (() => {
 .ba-s{background:#14151d;border-radius:10px;padding:6px 9px;font-size:12px}.ba-s .top{display:flex;gap:8px;justify-content:space-between;color:#c8ccdf}.ba-s .top b{color:#f2f3f7;white-space:nowrap}
 .ba-s .ba-mini{margin-top:4px}.ba-s .ba-mini span{background:#262938}.ba-s.live{box-shadow:inset 0 0 0 1px #3ddc9799}
 .ba-none{color:#9aa0ba;font-size:12px;padding:2px 2px 4px}
-.ba-msg{padding:30px 16px;text-align:center;color:#9aa0ba}`;
+.ba-msg{padding:30px 16px;text-align:center;color:#9aa0ba}
+.ba-bbt{display:flex;flex-direction:column;gap:8px;margin:2px 2px 12px}.ba-bbt details{background:#14151d;border-radius:12px;padding:8px 12px}.ba-bbt summary{cursor:pointer;font-weight:800}
+.ba-bbt p{margin:6px 0;color:#9aa0ba;font-size:12.5px;line-height:1.45}.ba-bbt textarea,.ba-bbt input{width:100%;background:#1f212d;border:1px solid #3a3e52;color:#f2f3f7;border-radius:10px;padding:7px 10px;font:inherit;font-size:13px}
+.ba-bbt textarea{min-height:84px;font-family:ui-monospace,Consolas,monospace}.ba-bbt .row{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}.ba-bbt .row input{flex:1 1 160px;width:auto}
+.ba-bbt button{border:0;border-radius:10px;background:#3533CD;color:#fff;font:inherit;font-weight:800;font-size:12.5px;padding:7px 12px;cursor:pointer}.ba-bbt button.warn{background:#5a2330;color:#ffd2d9}.ba-bbt button.sm{background:#2a2d3d;color:#c8ccdf;padding:3px 9px;font-size:11.5px}
+.ba-bbt .saved{font-size:12px;color:#c8ccdf;display:flex;flex-direction:column;gap:3px;margin-top:6px}.ba-bbt .note{color:#3ddc97;font-size:12.5px}.ba-bbt .lock{color:#ffd84a;font-size:12.5px}`;
 
   /* ---------- formatting ---------- */
   const dur = ms => { const m = Math.round((ms || 0) / 60000); if (m < 1) return (ms || 0) > 0 ? "<1m" : "0m"; if (m < 60) return m + "m"; const h = Math.floor(m / 60); return h < 100 ? h + "h " + String(m % 60).padStart(2, "0") + "m" : h.toLocaleString("en-US") + "h"; };
@@ -95,11 +102,73 @@ const BACActivity = (() => {
     return `<div class="ba-p${p.banned ? " ba-ban" : ""}${opened ? " op" : ""}"><div class="ba-r" data-p="${esc(p.id)}">${av}<div class="ba-n"><b>${esc(p.name)}${p.banned ? " (banned)" : ""}</b><small>${sub}</small>${mini}</div><div class="ba-t">${top}${mid}${bot}</div></div>${more}</div>`;
   }
 
+  /* ---------- the 🔌 BetterBAC tab: who has the plugin, and whether they used it in the last 2 days (the server gives no exact times) ---------- */
+  function drawBB() {
+    if (!bb) return { body: `<div class="ba-msg">${bbBusy ? "Loading…" : "Couldn’t load."}</div>`, sum: "" };
+    if (bb.err) return { body: `<div class="ba-msg">${esc(bb.err)}</div>`, sum: "" };
+    const f = find.trim().toLowerCase();
+    const rows = bb.installs.filter(i => !f || ((i.name || "") + " " + (i.user || "") + " " + i.uid).toLowerCase().includes(f)).sort((a, b) => (b.active - a.active) || String(a.name || "").localeCompare(String(b.name || "")));
+    const act = bb.installs.filter(i => i.active).length, nm = uid => { const p = (bb.people || []).find(x => x.uid === uid); return p ? esc(p.gname || p.name || uid) + " <span class=e>(" + esc(uid) + ")</span>" : esc(uid); };
+    const saved = (bb.base || []).map(r => `<div>${nm(r.uid)}: <b>${Number(r.typed).toLocaleString("en-US")}</b> <span class="e">saved ${esc(new Date(r.at).toLocaleDateString([], { dateStyle: "medium" }))}</span></div>`).join("");
+    const merged = (bb.people || []).filter(p => p.merged).map(p => `<div>${nm(p.uid)} → ${nm(p.merged)} <button class="sm" data-bb="unmerge" data-u="${esc(p.uid)}">Undo</button></div>`).join("");
+    const tools = `<div class="ba-bbt">
+      <details data-d="msgs" ${(bbOpen.msgs ?? !bb.lock) ? "open" : ""}><summary>📝 Messages from before BetterBAC</summary>${bb.lock ? `<p class="lock">🔒 Locked for good. Everyone new starts from 0, and merging still adds accounts together.</p>` : `
+        <p>One line per person: their Discord user ID, then how many messages they've sent in the GC. Get the number from Discord's search (<b>from: @them</b> in the GC shows "X results") right before you save it. Only messages sent after you save get added, so nothing counts twice. Saving someone again replaces their number.</p>
+        <textarea data-bbt="counts" placeholder="838770130129256489 12345&#10;123456789012345678 6789">${esc(bbForm.counts)}</textarea>
+        <div class="row"><button data-bb="msgsave">Save counts</button><button class="warn" data-bb="msglock">🔒 Lock for good</button></div>`}
+        ${saved ? `<div class="saved">${saved}</div>` : ""}</details>
+      <details data-d="merge" ${bbOpen.merge ? "open" : ""}><summary>🔗 Merge accounts</summary><p>Someone got a new account? Count the old one as the new one. Their call time, messages and records add together on every leaderboard.</p>
+        <div class="row"><input data-bbt="from" placeholder="old account's user ID" value="${esc(bbForm.from)}"><span>→</span><input data-bbt="to" placeholder="new account's user ID" value="${esc(bbForm.to)}"><button data-bb="merge">Merge</button></div>
+        ${merged ? `<div class="saved">${merged}</div>` : ""}</details>
+      ${bbForm.note ? `<div class="note">${esc(bbForm.note)}</div>` : ""}</div>`;
+    const sum = `<b>${bb.installs.length}</b> ${bb.installs.length === 1 ? "person has" : "people have"} BetterBAC · <b class="ba-now">${act}</b> used it in the last 2 days`;
+    const body = rows.length ? rows.map(i => {
+      const av = i.avatar ? `<img src="${esc(i.avatar)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=ba-av>👤</span>'">` : `<span class="ba-av">👤</span>`;
+      const sub = (i.user ? "@" + esc(i.user) : esc(i.uid)) + " · installed " + esc(i.since) + (i.installs > 1 ? " · " + i.installs + " computers" : "") + (i.linked ? " · 🔗 BAC account linked" : "");
+      return `<div class="ba-p${i.blocked ? " ba-ban" : ""}"><div class="ba-r" style="cursor:default">${av}<div class="ba-n"><b>${esc(i.name || "Unknown")}${i.blocked ? " (blocked)" : ""}</b><small>${sub}</small></div><div class="ba-t"><div class="w${i.active ? " ba-now" : ""}">${i.active ? "✅ used in the last 2 days" : "⚪ not lately"}</div><div class="e">version ${esc(i.ver || "?")}</div></div></div></div>`;
+    }).join("") : `<div class="ba-msg">Nobody has BetterBAC yet${f ? " with that name" : ""}.</div>`;
+    return { body: tools + body, sum };
+  }
+  async function loadBB() {
+    bbBusy = true; if (!bb) draw();
+    try {
+      const post = p => fetch(API + p, { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: "{}" });
+      const [r, r2, r3] = await Promise.all([post("/bb/admin/installs"), post("/bb/admin/msgbase/list"), post("/bb/admin/people")]);
+      let j = {}, j2 = {}, j3 = {}; try { j = await r.json(); j2 = await r2.json(); j3 = await r3.json(); } catch (e) {}
+      bb = r.ok ? { installs: j.installs || [], base: j2.rows || [], lock: !!j2.lock, people: j3.people || [] } : { err: r.status === 403 ? "Only admins can see this." : j.error || "Couldn’t load BetterBAC installs." };
+    } catch (e) { bb = { err: "Can’t reach the server right now." }; }
+    bbBusy = false; keepScroll = true; draw();
+  }
+
+  async function bbAction(what, btn) {   // the BetterBAC admin buttons
+    const post = (p, body) => fetch(API + p, { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({})) })).catch(() => ({ ok: false, j: { error: "Can’t reach the server." } }));
+    let r = null;
+    if (what === "msgsave") {
+      const rows = [], bad = [];
+      for (const line of bbForm.counts.split(/\n/).map(s => s.trim()).filter(Boolean)) { const m = /^(\d{17,20})\D+([\d,]+)$/.exec(line); if (m) rows.push([m[1], Number(m[2].replace(/,/g, ""))]); else bad.push(line); }
+      if (!rows.length) { bbForm.note = "Couldn’t read any lines. Each line needs a user ID, a space, and a number."; draw(); return; }
+      r = await post("/bb/admin/msgbase", { rows });
+      bbForm.note = r.ok ? `Saved ${rows.length} ${rows.length === 1 ? "count" : "counts"}.` + (bad.length ? ` Skipped ${bad.length} ${bad.length === 1 ? "line" : "lines"} I couldn’t read.` : "") : (r.j.error || "Couldn’t save.");
+      if (r.ok) bbForm.counts = bad.join("\n");
+    } else if (what === "msglock") {
+      if (!confirm("Lock the message counts for good?\n\nAfter this you can’t type in old counts anymore, and everyone new starts from 0. Merging still works.")) return;
+      r = await post("/bb/admin/msglock", { sure: true }); bbForm.note = r.ok ? "🔒 Locked." : (r.j.error || "Couldn’t lock.");
+    } else if (what === "merge") {
+      r = await post("/bb/admin/merge", { from: bbForm.from.trim(), to: bbForm.to.trim() });
+      bbForm.note = r.ok ? "Merged." : (r.j.error || "Couldn’t merge."); if (r.ok) { bbForm.from = ""; bbForm.to = ""; }
+    } else if (what === "unmerge") {
+      r = await post("/bb/admin/merge", { from: btn.dataset.u, to: null }); bbForm.note = r.ok ? "Unmerged." : (r.j.error || "Couldn’t undo that.");
+    }
+    loadBB();
+  }
+
   function draw() {
     if (!el) return;
     const tabs = GAMES.map(([k, n, i]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${i} ${esc(n)}</button>`).join("");
     let body = "", sum = "";
-    if (!data) body = `<div class="ba-msg">${busy ? "Loading…" : "Couldn’t load."}</div>`;
+    el.querySelector(".ba-seg").hidden = tab === "bb";
+    if (tab === "bb") ({ body, sum } = drawBB());
+    else if (!data) body = `<div class="ba-msg">${busy ? "Loading…" : "Couldn’t load."}</div>`;
     else if (data.err) body = `<div class="ba-msg">${esc(data.err)}</div>`;
     else {
       const f = find.trim().toLowerCase(), now = Date.now(), k = tab;
@@ -140,13 +209,17 @@ const BACActivity = (() => {
       el.innerHTML = `<div class="ba" role="dialog" aria-label="Player activity"><div class="ba-h"><h3>🛠 Player activity</h3><button class="ba-x" data-r title="Refresh">↻</button><button class="ba-x" data-x aria-label="Close">✕</button></div>`
         + `<div class="ba-tabs"></div><div class="ba-ctl"><input type="search" placeholder="Find a player" aria-label="Find a player"><span class="ba-seg"><button data-s="last">Last played</button><button data-s="session">Session</button><button data-s="total">Total</button></span></div><div class="ba-sum"></div><div class="ba-l"></div></div>`;
       el.addEventListener("click", e => {
+        const bbb = e.target.closest("[data-bb]"); if (bbb) { bbAction(bbb.dataset.bb, bbb); return; }
+        if (e.target.closest("summary")) return;
         if (e.target === el || e.target.closest("[data-x]")) { el.hidden = true; return; }
-        if (e.target.closest("[data-r]")) { load(); return; }
-        const t = e.target.closest("[data-t]"); if (t) { tab = t.dataset.t; draw(); return; }
+        if (e.target.closest("[data-r]")) { if (tab === "bb") loadBB(); else load(); return; }
+        const t = e.target.closest("[data-t]"); if (t) { tab = t.dataset.t; draw(); if (tab === "bb" && !bb && !bbBusy) loadBB(); return; }
         const s = e.target.closest("[data-s]"); if (s) { sort = s.dataset.s; draw(); return; }
         const p = e.target.closest("[data-p]"); if (p) { const id = p.dataset.p; if (open1.has(id)) open1.delete(id); else open1.add(id); keepScroll = true; draw(); }
       });
       el.querySelector("input").addEventListener("input", e => { find = e.target.value; draw(); });
+      el.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.bbt; if (k) bbForm[k] = e.target.value; });
+      el.addEventListener("toggle", e => { const d = e.target.dataset && e.target.dataset.d; if (d) bbOpen[d] = e.target.open; }, true);
       addEventListener("keydown", e => { if (e.key === "Escape" && el && !el.hidden) el.hidden = true; });
       document.body.appendChild(el);
     }

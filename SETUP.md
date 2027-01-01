@@ -391,3 +391,51 @@ Your account (the one whose id is in `ADMIN_IDS`) gets a **🛠 Admin** button i
 - **Locker:** every cosmetic says how you get it (level, achievement, stamp, or the shop price), the ones you have too.
 - **Inactive games time out:** a live online game ends with no winner once no person has made a move for an hour (`LIVE_END`; `meta.hu` is when someone last moved, took a seat, came back or chatted; bots and autopilot don't count). It ends through `POLY.abandon(state, "idle")`, so pages play a proper end and say it timed out; nothing counts from it and it leaves My games. Checked when anyone looks at the game, by the bots' timer, and in the tidy-up on `/poly/home`. A lobby goes after 2 hours with nothing happening (`LOBBY_IDLE`), but a page sitting in the lobby keeps it alive (`LOBBY_BUMP`). Everybody leaving also ends a game through `POLY.abandon(state, "left")` now.
 - **The BAC jar:** its square shows just the amount (no emoji).
+
+## BetterBAC: the Discord plugin that tracks the BAC call (January 2027)
+An optional BetterDiscord plugin. It reads what the Discord app already has about the BAC group chat and reports it to the
+Worker. It never sends anything to Discord by itself. The only things that act in Discord are two buttons you click in its tab
+(Open the GC, Join the call), and they do exactly what Discord's own buttons do.
+
+Files:
+- `betterbac/BetterBAC.plugin.js` is the plugin. It's one file and made to be edited: the settings are at the top (CONFIG and
+  FEATURES), then the numbered parts. `GC` and `FIRST_CALL` are the group chat and the big call's "started a call" message.
+- `server/src/betterbac.js` is the server side (routes under `/bb/`, tables named `bb_*`, made automatically).
+- `shared/activity.js` holds your admin tools: hub → 🛠 Activity → 🔌 BetterBAC.
+- `shared/callclock.js`, `tracker.html` and the hub bar use the same exact start (Jan 1, 2026, 12:00:00.226 AM, from the message
+  id) and the same call-day gradients as Keep the Call Alive (`LOGO_COLORS`; a new one every 100 days).
+
+Installing (for anyone): BetterDiscord only works on the old Discord desktop app, not Discord's new Phoenix app (switch back in
+Discord's settings). Install BetterDiscord from betterdiscord.app, then Settings → Plugins → Open Plugins Folder, drop
+`BetterBAC.plugin.js` in and turn it on. Phones and Chromebooks can't run it, but they still get counted.
+
+Shipping an update: change the plugin, raise `@version` at the top (0.1.0 → 0.1.1), commit and push to main. Every install checks
+`raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js` when Discord starts and every hour after. It shows a
+"BetterBAC X is available" bar with an Update button, or installs by itself if that person turned on "Install updates without asking".
+
+How the counting works:
+- Each install reports every 75 seconds during a call (5 minutes otherwise), plus a few seconds after someone joins or leaves.
+  It reports even when that person is only in Discord and not in the call, so one install being open covers everyone, phones included.
+- The server counts call time at most once a minute, splits it by New York day (and the 12-6 AM part), and keeps sessions. If
+  nobody with BetterBAC had Discord open for over 6 minutes, that gap isn't counted (the tracked days show how long someone was watching).
+- Muted and deafened time count like any other time. Times are kept in milliseconds, and nothing ever rounds up.
+- Messages: only ids and senders, counted once even when several installs report them; deleted ones come off.
+- The call ending: Discord's own end time (the call message changes when a call ends) wins. Without it, two different installs
+  that had seen the call both have to stop seeing it. If it shows up again, it never ended. A new call gets followed by itself,
+  with its own milestones.
+- Installs linked to a BAC account win over unlinked ones for call time while one is around (linking comes in a later update).
+
+Your admin tools (hub → 🛠 Activity → 🔌 BetterBAC, needs your admin login):
+- Who has BetterBAC and whether they used it in the last 2 days (no exact times), and their version.
+- Messages from before BetterBAC: one line per person, Discord user ID then their count from Discord search (from: @them in the GC).
+  Look it up right before saving; only messages after the save are added. 🔒 Lock for good hides the box forever (everyone new
+  starts at 0; merges still add up). To undo a lock, delete the `lock` row from `bb_state` in the D1 console.
+- Merge accounts (old ID → new ID), with Undo.
+- Milestones, hiding feed items, blocking an install and fixing the call's end time have routes already (`/bb/admin/ms`, `/feed`,
+  `/block`, `/call`); their buttons come with the Back And Committed tab's admin part.
+
+Free plan use: with about 10 installs open, roughly 15k requests and 35k D1 row writes a day (limits: 100k each). The leaderboards
+are built at most once a minute and saved in `bb_state` (the Cache API doesn't work on workers.dev).
+
+Can't be tested outside real Discord: whether Discord lists who's in a group chat call when you're not in it. BetterBAC's settings
+have a diagnostics box ("People BetterBAC sees in it") to check that.

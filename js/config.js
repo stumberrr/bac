@@ -64,7 +64,7 @@ const WINTER_ROLL_EVERY = 5;     // seconds between those hidden rolls
 const GOLD_SECONDS = 12;         // how long a golden bagel stays on screen
 
 /* ---------- 3. REAL CALL --------------------------------------------- */
-const REAL_START = Date.UTC(2026, 0, 1, 5);  // Jan 1 2026, midnight EST (05:00 UTC)
+const REAL_START = Date.UTC(2026, 0, 1, 5, 0, 0, 226);  // Jan 1 2026, 12:00:00.226 AM EST: when the real call started (its "started a call" message id says so)
 const WR_HOURS = 35640;                       // the world record we're chasing (ended April 10, 2025)
 const REAL_MILESTONES = [[100,"100 days"],[200,"200 days"],[246,"246 days"],[365,"1 year"],[500,"500 days"],[730,"2 years"],[1000,"1000 days"],[1095,"3 years"],[1460,"4 years"],[1485,"Beat the world record"]];
 
