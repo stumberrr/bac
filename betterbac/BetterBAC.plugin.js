@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.4
+ * @version 0.4.5
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -262,7 +262,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -379,9 +379,9 @@ const Spots = {
     if (!head || !settings.jumpStart || !c.msg) { for (const el of document.querySelectorAll(".bbac-jump")) el.remove(); return; }
     const bar = head.querySelector('[class*="toolbar"]') || head;
     let b = document.querySelector(".bbac-jump");
-    if (b && !bar.contains(b)) { b.remove(); b = null; }
+    if (b && (!bar.contains(b) || b.dataset.v !== App.version)) { b.remove(); b = null; }   // (one left by an older BetterBAC goes: 0.4.2's didn't have Discord's tooltip)
     if (!b) {
-      b = document.createElement("button"); b.type = "button"; b.className = "bbac-jump";
+      b = document.createElement("button"); b.type = "button"; b.className = "bbac-jump"; b.dataset.v = App.version;
       b.setAttribute("aria-label", "Jump to Call Start");
       try { BdApi.UI.createTooltip(b, "Jump to Call Start", { side: "bottom" }); } catch (e) { b.title = "Jump to Call Start"; }   // (Discord's own tooltip, like Pinned Messages)
       b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h14a1 1 0 1 1 0 2H5a1 1 0 0 1 0-2Zm7 4a1 1 0 0 1 .7.3l5 5a1 1 0 0 1-1.4 1.4L13 10.4V20a1 1 0 1 1-2 0v-9.6l-3.3 3.3a1 1 0 0 1-1.4-1.4l5-5A1 1 0 0 1 12 7Z"/></svg>';
@@ -502,42 +502,58 @@ const Cheers = {
     const out = {}, peak = s.rec && s.rec.peak;
     for (const [uid, p] of Object.entries(s.people || {})) {
       const q = { t: p.t || 0, ms: p.ms || 0, bs: p.bs || 0, st: p.st || 0, p: !!p.p, crowd: !!(peak && (peak.list || []).includes(uid)) };
-      out[uid] = { b: new Set(badgesOf(q, true).map(b => b[0]).filter(id => id !== "bb")), k: Math.floor(q.ms / 1000), d: Math.floor(q.t / DAY), h: Math.floor(q.t / (100 * HOUR)), n: p.n || p.u || "Someone", a: p.a || "" };
+      out[uid] = { b: new Set(badgesOf(q, true).map(b => b[0]).filter(id => id !== "bb")), k: Math.floor(q.ms / 1000), d: Math.floor(q.t / DAY), h: Math.floor(q.t / (100 * HOUR)), n: p.n || p.u || "Someone", a: p.a || "", q };
     }
     return out;
   },
   look(s) {
     const now = this.numbers(s), was = this.snap; this.snap = now;
     if (!was) return;
-    const crowd = [];
+    const all = Object.values(now), crowd = [];
+    const share = b => { const base = all.filter(p => b[1] === "m" ? p.q.ms > 0 : p.q.t > 0), has = base.filter(p => { try { return b[4](p.q); } catch (e) { return false; } }).length; return base.length ? Math.floor(has / base.length * 100) + "% have it" : ""; };
     for (const [uid, n] of Object.entries(now)) {
       const o = was[uid]; if (!o) continue;   // (someone new: their whole history isn't news)
-      const got = [...n.b].filter(id => !o.b.has(id)).map(id => BADGES.find(b => b[0] === id)).filter(Boolean), fam = f => got.filter(b => b[1] === f);
-      const ach = list => list.length ? "New achievement: " + list.map(b => b[2]).join(", ") : "", lines = [];
-      if (fam("c").length) crowd.push(uid);
-      if (n.k > o.k && n.k - o.k <= 3) lines.push([`${n.n} has sent ${nf(n.k * 1000)} messages in the GC`, ach(fam("m"))]);
-      if (n.d > o.d && n.d - o.d <= 1) lines.push([`${n.n} has spent ${nf(n.d)} ${n.d === 1 ? "day" : "days"} in the call`, [n.h > o.h ? `That's ${nf(n.h * 100)} hours` : "", ach(fam("h"))].filter(Boolean).join(" · ")]);
-      else if ((n.h > o.h && n.h - o.h <= 1) || fam("h").length) { const hrs = fam("h").length ? Math.max(...fam("h").map(b => b[5] / HOUR)) : n.h * 100; lines.push([`${n.n} has spent ${nf(hrs)} hours in the call`, ach(fam("h"))]); }
-      for (const b of fam("l")) lines.push([`${n.n} has been in the call for ${nf(b[5] / HOUR)} hours straight`, ach([b])]);
-      for (const b of fam("s")) lines.push([`${n.n} is on a ${nf(b[5])}-day streak`, ach([b])]);
-      if (lines.length) this.queue.push({ uid, pic: n.a, t: lines[0][0], sub: [lines[0][1], ...lines.slice(1).map(l => l[0])].filter(Boolean).join(" · ") });
+      const got = [...n.b].filter(id => !o.b.has(id)).map(id => BADGES.find(b => b[0] === id)).filter(Boolean);
+      if (got.some(b => b[1] === "c")) crowd.push(uid);
+      const nums = [];   // the big numbers: [family, what happened]
+      if (n.k > o.k && n.k - o.k <= 3) nums.push(["m", `${n.n} has sent ${nf(n.k * 1000)} messages in the GC`]);
+      if (n.d > o.d && n.d - o.d <= 1) nums.push(["h", `${n.n} has spent ${nf(n.d)} ${n.d === 1 ? "day" : "days"} in the call` + (n.h > o.h ? ` (${nf(n.h * 100)} hours)` : "")]);
+      else if (n.h > o.h && n.h - o.h <= 1) nums.push(["h", `${n.n} has spent ${nf(n.h * 100)} hours in the call`]);
+      // achievements (every one, 10 hours too) get the special popup; a big number that came with one is part of it
+      for (const b of got.filter(b => b[1] !== "c")) {
+        const i = nums.findIndex(x => x[0] === b[1] && (b[1] !== "h" || !/ days? /.test(x[1]))); if (i >= 0) nums.splice(i, 1);
+        this.queue.push({ ach: true, uid, pic: n.a, fam: b[1], name: b[2], who: n.n, what: b[3], share: share(b) });
+      }
+      for (const [, text] of nums) this.queue.push({ uid, pic: n.a, t: text, sub: "" });
     }
-    if (crowd.length) { const who = crowd.map(u => now[u].n); this.queue.push({ uid: null, pic: "", t: `New record: ${nf(s.rec.peak.n)} people in the call at once`, sub: (who.length > 4 ? who.slice(0, 4).join(", ") + ` and ${who.length - 4} more` : who.join(", ")) + (who.length === 1 ? " got" : " all got") + " Record crowd" }); }
+    if (crowd.length) {   // a new record crowd: one popup for everyone in it
+      const who = crowd.map(u => now[u].n), b = BADGES.find(x => x[1] === "c");
+      this.queue.push({ ach: true, uid: null, pic: "", fam: "c", name: `Record crowd: ${nf(s.rec.peak.n)} people at once`, who: who.length > 4 ? who.slice(0, 4).join(", ") + ` and ${who.length - 4} more` : who.join(", "), what: b ? b[3] : "", share: "" });
+    }
     this.next(true);
   },
   next(first) {   // one at a time, and not on top of a milestone popup
     if (this.showing || !this.queue.length) return;
     if (document.querySelector(".bbac-pop")) { setTimeout(() => this.next(first), 1500); return; }
     const c = this.queue.shift(); this.showing = true;
-    const box = document.createElement("div"); box.className = "bbac-pop bbac-cheer";
-    box.innerHTML = `${c.pic ? `<img class="bbac-cheer-pic" alt="" src="${esc(c.pic)}">` : ""}<div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
-    box.querySelector(".bbac-pop-t").textContent = c.t; box.querySelector(".bbac-pop-n").textContent = c.sub;
+    const box = document.createElement("div");
+    if (c.ach) {   // an achievement: the special one
+      box.className = "bbac-pop bbac-cheer bbac-ach f-" + c.fam;
+      box.innerHTML = `<div class="bbac-ach-pic">${c.pic ? `<img alt="" src="${esc(c.pic)}">` : `<img alt="" src="${ProfileBadges.icon()}">`}</div><div class="bbac-ach-body"><div class="bbac-ach-k">New achievement</div><b class="bbac-ach-n"></b><div class="bbac-ach-w"></div><div class="bbac-ach-s"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
+      box.querySelector(".bbac-ach-n").textContent = c.name;
+      box.querySelector(".bbac-ach-w").textContent = c.uid ? `${c.who} · ${c.what}` : c.who + (c.who.includes(",") || c.who.includes(" and ") ? " all got it" : " got it");
+      box.querySelector(".bbac-ach-s").textContent = c.share;
+    } else {
+      box.className = "bbac-pop bbac-cheer";
+      box.innerHTML = `${c.pic ? `<img class="bbac-cheer-pic" alt="" src="${esc(c.pic)}">` : ""}<div><b class="bbac-pop-t"></b><div class="bbac-pop-n"></div></div><button class="bbac-pop-x" aria-label="Close">✕</button>`;
+      box.querySelector(".bbac-pop-t").textContent = c.t; box.querySelector(".bbac-pop-n").textContent = c.sub;
+    }
     const bye = () => { if (!box.isConnected) return; box.classList.add("bye"); setTimeout(() => { box.remove(); this.showing = false; this.next(false); }, 400); };
     box.querySelector(".bbac-pop-x").onclick = bye;
     box.addEventListener("click", e => { if (e.target.closest(".bbac-pop-x")) return; if (c.uid) Tab.profile(c.uid); else Tab.open(); });
-    document.body.appendChild(box); setTimeout(bye, 8000);
-    if (settings.confetti && !matchMedia("(prefers-reduced-motion: reduce)").matches) confetti(2600);
-    if (first && settings.chime) chime();
+    document.body.appendChild(box); setTimeout(bye, c.ach ? 11000 : 8000);
+    if (settings.confetti && !matchMedia("(prefers-reduced-motion: reduce)").matches) confetti(c.ach ? 4500 : 2600);
+    if (settings.chime && (first || c.ach)) chime();
   },
 };
 
@@ -816,12 +832,13 @@ const ProfileBadges = {   // the badge in Discord profiles
     }
     const avatarUid = el => { const img = el && el.querySelector('img[src*="/avatars/"]'); const m = img && /\/avatars\/(\d+)\//.exec(img.src); return m ? m[1] : null; };
     for (const row of rows) {
-      if (row.querySelector(".bbac-pbadge")) continue;
+      if (row.querySelector(".bbac-pbadge") || this.explorerOf(row)) continue;   // (Discord's badges window: explorer() below)
       const dlg = row.closest('[role="dialog"]'), uid = reactUid(row) || avatarUid(dlg);
       if (!uid || !People.active(uid)) continue;
       const b = this.make(uid, row), more = [...row.children].find(c => !c.querySelector("img") && /^\+\s?\d+$/.test(c.textContent.trim()));
       if (more) row.insertBefore(b, more); else row.appendChild(b);
     }
+    this.explorer();
     // profiles with no Discord badges: ours goes right after their name
     for (const pr of document.querySelectorAll('[class*="userPopout"], [class*="userProfile"], [class*="user-profile"]')) {
       if (pr.querySelector(".bbac-pbadge") || pr.querySelector('img[src*="/badge-icons/"]') || pr.closest(".bbac-page,.bbs") || pr.parentElement && pr.parentElement.closest('[class*="userPopout"], [class*="userProfile"], [class*="user-profile"]')) continue;
@@ -830,6 +847,50 @@ const ProfileBadges = {   // the badge in Discord profiles
       const el = [...pr.querySelectorAll("h1,h2,h3,span,div")].find(x => x.children.length === 0 && names.includes(x.textContent.trim()));
       if (el) el.insertAdjacentElement("afterend", this.make(uid, null));
     }
+  },
+  // Discord's badges window ("BrandonMP611's badges": click the badges on a profile): a grid of badge squares on the left and
+  // the picked one's details on the right. Ours goes in the grid as a copy of the last square; clicking it opens their BetterBAC
+  // profile. It's found by its title, so it doesn't matter how Discord draws the badges themselves.
+  explorerOf(el) { const d = el.closest('[role="dialog"]') || el.closest('[class*="layer"]'); return d && this.titleOf(d) ? d : null; },
+  titleOf(d) { return [...d.querySelectorAll("h1, h2, h3, [class*='title'], [class*='Title']")].map(h => /^(.+?)['\u2019]s badges$/i.exec(h.textContent.trim())).find(Boolean) || null; },
+  explorer() {
+    for (const d of document.querySelectorAll('[role="dialog"]')) {
+      const t = this.titleOf(d); if (!t || d.closest(".bbac-page,.bbs,.bbac-solo,.bbac-side")) continue;
+      const uid = this.uidByName(t[1]) || reactUid(d.querySelector("h1, h2, h3") || d); if (!uid || !People.active(uid)) continue;
+      const grid = this.gridIn(d); if (!grid || grid.querySelector(".bbac-pbadge")) continue;
+      const tiles = [...grid.children].filter(c => !c.classList.contains("bbac-pbadge")), last = tiles[tiles.length - 1]; if (!last) continue;
+      const b = last.cloneNode(true); b.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
+      for (const x of [b, ...b.querySelectorAll("[class]")]) for (const c of [...x.classList]) if (/selected|active|checked/i.test(c)) x.classList.remove(c);
+      for (const x of [b, ...b.querySelectorAll("[aria-selected],[aria-pressed],[aria-checked],[aria-current]")]) for (const a of ["aria-selected", "aria-pressed", "aria-checked", "aria-current"]) x.removeAttribute(a);
+      // its picture: ours, the same size as theirs
+      const pic = b.querySelector("img, svg"), r = pic ? pic.getBoundingClientRect() : null;
+      const img = document.createElement("img"); img.src = this.icon(); img.alt = "Active BetterBAC User"; img.className = pic && pic.tagName === "IMG" ? pic.className : "";
+      if (r && r.width) { img.width = Math.round(r.width); img.height = Math.round(r.height); }
+      if (pic) pic.replaceWith(img); else b.appendChild(img);
+      for (const x of b.querySelectorAll("*")) if (!x.children.length && /\S/.test(x.textContent) && !x.closest("svg")) x.textContent = "";
+      for (const x of b.querySelectorAll("img")) if (x !== img) x.remove();   // (a second picture, like a glow, would still be theirs)
+      b.classList.add("bbac-pbadge"); b.dataset.uid = uid; b.setAttribute("aria-label", "Active BetterBAC User"); b.removeAttribute("style"); if (last.getAttribute("style")) b.setAttribute("style", last.getAttribute("style").replace(/border[^;]*;?/g, ""));
+      try { BdApi.UI.createTooltip(b, "Active BetterBAC User", { side: "top" }); } catch (e) { b.title = "Active BetterBAC User"; }
+      const open = e => { e.preventDefault(); e.stopPropagation(); Tab.profile(uid); };
+      b.addEventListener("click", open, true); b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") open(e); });
+      grid.appendChild(b);
+    }
+  },
+  uidByName(name) {   // the person in the title: someone in the GC, by their name or username
+    const want = String(name || "").trim().toLowerCase(); if (!want) return null;
+    for (const [uid, p] of Object.entries(People.map)) { const u = Discord.person(uid) || []; if ([p.n, p.u, u[0], u[1]].some(x => x && String(x).toLowerCase() === want)) return uid; }
+    return null;
+  },
+  gridIn(d) {   // the badge squares: the box holding the most same-size clickable squares that each have a picture
+    let best = null, most = 1;
+    for (const box of d.querySelectorAll("*")) {
+      const kids = [...box.children].filter(c => !c.classList.contains("bbac-pbadge") && (c.matches('button, [role="button"], [role="tab"], [role="option"], [role="radio"], [tabindex]') || c.querySelector('button, [role="button"]')) && c.querySelector("img, svg"));
+      if (kids.length <= most) continue;
+      const rs = kids.map(k => k.getBoundingClientRect()), w = rs[0].width, h = rs[0].height;
+      if (w < 24 || w > 140 || Math.abs(w - h) > w * 0.35 || rs.some(q => Math.abs(q.width - w) > 3 || Math.abs(q.height - h) > 3)) continue;
+      best = box; most = kids.length;
+    }
+    return best;
   },
   make(uid, row) {
     let b; const sample = row && [...row.querySelectorAll('img[src*="/badge-icons/"]')].pop();   // (the last one: the first is often the one Discord has picked)
@@ -1847,6 +1908,15 @@ const CSS = `
 .bbac-msg:not(.bbac-like){margin-left:8px;font-size:13px}
 .bbac-pop{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:12px;max-width:min(560px,92vw);padding:14px 16px;border-radius:16px;background:linear-gradient(90deg,var(--bbac-g1,#000),var(--bbac-g2,#3533CD));color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5);box-shadow:0 14px 40px rgba(0,0,0,.5);font-family:var(--font-primary,inherit);animation:bbacIn .35s ease;cursor:pointer}
 .bbac-cheer{cursor:pointer}.bbac-cheer-pic{width:40px;height:40px;border-radius:50%;flex:none;object-fit:cover;background:rgba(0,0,0,.25)}
+.bbac-pop.bbac-ach{padding:16px 18px;gap:16px;border-radius:18px;background:linear-gradient(135deg,rgba(var(--fc),.96),rgba(var(--fc),.78) 55%,rgba(17,18,20,.96));color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35) inset,0 10px 40px rgba(var(--fc),.55);overflow:hidden;animation:bbacAchIn .55s cubic-bezier(.2,1.4,.4,1)}
+.bbac-pop.bbac-ach::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 45%,transparent 60%);transform:translateX(-120%);animation:bbacShine 1.6s .4s ease-out;pointer-events:none}
+.bbac-ach.f-h{--fc:59,165,92}.bbac-ach.f-l{--fc:26,188,156}.bbac-ach.f-s{--fc:240,136,62}.bbac-ach.f-m{--fc:88,101,242}.bbac-ach.f-c{--fc:235,69,158}.bbac-ach.f-b{--fc:35,165,90}
+.bbac-ach-pic{position:relative;flex:none}.bbac-ach-pic img{width:56px;height:56px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(var(--fc),.9);background:rgba(0,0,0,.25)}
+.bbac-ach-k{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;opacity:.9}.bbac-ach-n{display:block;font-size:22px;line-height:1.15;margin:2px 0 3px;text-shadow:0 1px 8px rgba(0,0,0,.25)}
+.bbac-ach-w{font-size:13px}.bbac-ach-s{font-size:12px;opacity:.85;margin-top:2px}.bbac-ach-s:empty{display:none}
+@keyframes bbacAchIn{from{opacity:0;transform:translate(-50%,-14px) scale(.86)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes bbacShine{to{transform:translateX(120%)}}
+@media (prefers-reduced-motion:reduce){.bbac-pop.bbac-ach,.bbac-pop.bbac-ach::after{animation:none}}
 .bbac-pop.bye{opacity:0;transform:translate(-50%,-12px);transition:.35s}
 .bbac-pop-t{font-size:17px;color:var(--bbac-gt,#D9FFFF)}.bbac-pop-n{font-size:13px;margin-top:2px}
 .bbac-pop-x{background:rgba(0,0,0,.3);border:0;color:#fff;border-radius:10px;width:28px;height:28px;cursor:pointer;flex:none}
@@ -2011,7 +2081,7 @@ module.exports = class BetterBAC {
     clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); Discord.offAll(); Updater.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
-    for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo")) el.remove();
+    for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo,.bbac-jump")) el.remove();
     Spots.unhide();
     P.uncss(NAME); P.uncss(NAME + "-colors");
   }

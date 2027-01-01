@@ -514,6 +514,14 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.5 (January 2027)
+- **Achievements get a special celebration:** every achievement (10 hours too) gets its own bigger popup in the achievement's
+  color: "New achievement", its name, who got it and how many have it, with more confetti. The big numbers stay the normal one.
+- **The BAC badge is in Discord's badges window** ("BrandonMP611's badges", from clicking the badges on a profile): the last
+  square, same size as the rest. It's found by the window's title. Clicking it opens their BetterBAC profile.
+- The Jump to Call Start button left by 0.4.2 (with the browser's plain hover text) is replaced, and it goes away when BetterBAC
+  stops or updates.
+
 ### BetterBAC 0.4.4 (January 2027)
 - **Celebrations** (Settings → Milestones and celebrations → Celebrate each other, on): a popup when someone in the GC earns an
   achievement or hits a big number: every 1,000 messages, every day in the call (and it says the hours when that's also a
