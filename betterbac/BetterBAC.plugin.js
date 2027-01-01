@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.5.5
+ * @version 0.5.6
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -197,6 +197,11 @@ const ago = ms => { const s = Math.floor((Date.now() - ms) / SEC); return s < 60
 // Tells the BAC server what this Discord sees. Never talks to Discord.
 const Reporter = {
   seen: [], skew: 0,
+  seenAfter(id) {   // messages seen here that are newer than the server's newest counted one: {uid: count}
+    const out = {}; let top; try { top = BigInt(id); } catch { return out; }
+    for (let i = this.seen.length - 1; i >= 0; i--) { const [m, u] = this.seen[i]; let v; try { v = BigInt(m); } catch { continue; } if (v <= top) break; out[u] = (out[u] || 0) + 1; }
+    return out;
+  },
   key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", lastVs: "{}", vsT: 0, timer: 0, soon: 0, tzSent: null, tzAt: 0,
   init() {
     this.key = P.load("key", null);
@@ -288,7 +293,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.5.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.5.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -313,11 +318,6 @@ const App = {
     setTimeout(poll, 4000);
   },
   async unlink() { await P.json(CONFIG.API + "/bb/link/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key }) }).catch(() => 0); await this.loadMe(); Tab.redraw(); },
-  seenAfter(id) {   // messages seen here that are newer than the server's newest counted one: {uid: count}
-    const out = {}; let top; try { top = BigInt(id); } catch { return out; }
-    for (let i = this.seen.length - 1; i >= 0; i--) { const [m, u] = this.seen[i]; let v; try { v = BigInt(m); } catch { continue; } if (v <= top) break; out[u] = (out[u] || 0) + 1; }
-    return out;
-  },
   onReport(j) {
     if (!this.meAt || Date.now() - this.meAt > 10 * MIN) { this.meAt = Date.now(); this.loadMe(); }
     if (j.call) this.serverCall = j.call;
