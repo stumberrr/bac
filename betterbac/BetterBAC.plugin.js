@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, and a Back And Committed tab with leaderboards and stats. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.1.1
+ * @version 0.1.2
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -35,6 +35,7 @@ const CONFIG = {
   API: "https://bac-api.stumberrr.workers.dev",
   SITE: "https://stumberrr.github.io/bac/",
   UPDATE_URL: "https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js",
+  UPDATE_API: "https://api.github.com/repos/stumberrr/bac/contents/betterbac/BetterBAC.plugin.js?ref=main",   // GitHub's API has the newest push right away (raw can lag a few minutes)
   REPORT_EVERY: 75e3,          // while there's a call, tell the server what we see every 75 seconds
   REPORT_QUIET: 5 * 60e3,      // every 5 minutes when there's no call (or you're not in the GC)
   CHANGE_WAIT: 3e3,            // someone joined or left: wait 3 seconds for more changes, then tell the server
@@ -54,7 +55,7 @@ const FEATURES = [
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["confetti", "Confetti", "Confetti with milestone popups."],
   ["chime", "Milestone chime", "A short sound with milestone popups."],
-  ["autoUpdate", "Install updates without asking", "Off: BetterBAC asks you first when there's a new version (one click). On: it just installs them.", false],
+  ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them.", false],
 ];
 
 /* ============================================ 2. BETTERDISCORD ============================================ */
@@ -228,7 +229,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.1.1", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.1.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -538,13 +539,18 @@ const Tab = {
 const Updater = {
   timer: 0, asked: null, close: null,
   newer(a, b) { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; },
-  async check(manual) {
+  async latest() {   // the newest BetterBAC.plugin.js on GitHub: the API first (no delay after a push), then raw as a backup
+    for (const [url, opt] of [[CONFIG.UPDATE_API, { headers: { Accept: "application/vnd.github.raw" } }], [CONFIG.UPDATE_URL + "?t=" + Date.now(), {}]]) {
+      try { const r = await P.fetch(url, opt), txt = await r.text(); if (P.ok(r) && txt.includes("module.exports") && /@version\s+[\d.]+/.test(txt)) return txt; } catch (e) { /* try the next one */ }
+    }
+    return null;
+  },
+  async check(manual, startup) {   // startup: Discord just started or refreshed, so a new version installs right away
     try {
-      const r = await P.fetch(CONFIG.UPDATE_URL + "?t=" + Date.now()); const txt = await r.text();
-      const v = (/@version\s+([\d.]+)/.exec(txt) || [])[1];
-      if (!P.ok(r) || !v || !txt.includes("module.exports")) { if (manual) P.toast("Couldn't check for updates right now.", "warn"); return; }
+      const txt = await this.latest(), v = txt && (/@version\s+([\d.]+)/.exec(txt) || [])[1];
+      if (!v) { if (manual) P.toast("Couldn't check for updates right now.", "warn"); return; }
       if (!this.newer(v, App.version)) { if (manual) P.toast("BetterBAC is up to date (" + App.version + ").", "success"); return; }
-      if (settings.autoUpdate || manual) return this.install(txt, v);
+      if (startup || settings.autoUpdate || manual) return this.install(txt, v);
       this.ask(txt, v);
     } catch (e) { P.log("update check failed", e); if (manual) P.toast("Couldn't check for updates right now.", "warn"); }
   },
@@ -565,7 +571,7 @@ const Updater = {
       P.toast("Couldn't update by itself. Download the new BetterBAC.plugin.js from the BAC site.", "error");
     }
   },
-  start() { setTimeout(() => this.check(false), 20e3); this.timer = setInterval(() => this.check(false), CONFIG.UPDATE_EVERY); },
+  start() { setTimeout(() => this.check(false, true), 3e3); this.timer = setInterval(() => this.check(false), CONFIG.UPDATE_EVERY); },
   stop() { clearInterval(this.timer); try { this.close && this.close(); } catch (e) { /* */ } },
 };
 
