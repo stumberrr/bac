@@ -582,6 +582,12 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   one, and one that hears everyone from one with someone temp muted (`lm`); the noise rule is a ring on for 90 seconds
   straight (30 was catching real talking and push-to-talk); the glow only shows while a number is going up.
 
+### BetterBAC 0.6.3
+- Two new leaderboards: **Days in the call** (`lb.days`, from each person's day count) and **Best duos** (`duos`: the
+  pairs with the most time in the call together, both unmuted and undeafened; counting up live while both are).
+- A **Call buddies** page in the BAC tab: the top 15 duos, and anyone's call buddies (pick a person) with the share of
+  their call time and who's in the call with them right now.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

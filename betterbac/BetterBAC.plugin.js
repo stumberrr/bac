@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.2
+ * @version 0.6.3
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -299,7 +299,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -1396,7 +1396,7 @@ const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
     root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
-    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["profile", "Profile"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
+    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
     root.innerHTML = `
       <div class="bbs-shell">
       <nav class="bbs-menu" aria-label="Back And Committed"><div class="bbs-mh">The call</div>${PAGES.map(([k, l]) => `${k === "suggest" ? '<div class="bbs-mh" data-mh="bb">BetterBAC</div>' : ""}<button data-go="${k}">${l}</button>`).join("")}</nav>
@@ -1429,6 +1429,7 @@ const StatsUI = {
       <section class="bbs-card bbs-mssec"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       </div>
       <div class="bbs-pg" data-pg="profile"><section class="bbs-card"><div class="bbs-ppick"></div><div class="bbs-ppage"></div></section></div>
+      <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
       <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
       <div class="bbs-pg" data-pg="settings"><div class="bbs-setbox"></div></div>
@@ -1465,6 +1466,7 @@ const StatsUI = {
       if (p === "profile") drawProfilePage();
       if (p === "settings" && env.settings) { if (!ui.setDone) { ui.setDone = true; env.settings($(".bbs-setbox")); } else if (env.settingsAgain) env.settingsAgain(); }   // (again: your account, freshly)
       if (p === "suggest") { ui.sugAt = Date.now(); drawSug(); }
+      if (p === "buddies") drawBuddies();
       if (p === "tz") drawTz(!ui.tzAt || Date.now() - ui.tzAt > 30e3);
       if (p === "history") drawBusy();
       if (!keepScroll) { const sh = $(".bbs-shell"), sc = root.closest(".bbac-sidebody,.bbac-page"), top = sc ? sc.getBoundingClientRect().top : 0; if (sh && sh.getBoundingClientRect().top < top - 1) sh.scrollIntoView({ block: "start" }); }
@@ -1585,7 +1587,7 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"], ["days", "Days in the call"], ["duos", "Best duos"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const boardList = s => {   // the list for the metric and period picked
       const lb = s.lb || {}, t = s.today || {};
       if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
@@ -1615,6 +1617,23 @@ const StatsUI = {
       if (add) { const has = new Set(list.map(x => x[0])); for (const [u, v] of Object.entries(add)) if (!has.has(u) && v > 0) out.push([u, v, 0]); }
       return out.sort((a, b) => b[1] - a[1]);
     }
+    function liveDuos(s) {   // [one, the other, time together now, the server's time], most first
+      const now = Date.now(), live = liveSet(), fl = flagsNow(), ref = s.proc || s.at, on = call().live, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];
+      return (s.duos || []).map(([a, b, ms]) => [a, b, ms + (both(a, b) ? Math.max(0, now - ref) : 0), ms, both(a, b)]).sort((x, y) => y[2] - x[2]);
+    }
+    const duoRow = (d, i) => `<li class="bbs-duo"><span class="bbs-rank">#${i + 1}</span><span class="bbs-duoav">${avatar(d[0])}${avatar(d[1])}</span><span class="bbs-name"><span data-p="${esc(d[0])}">${esc(who(d[0]).name)}</span> &amp; <span data-p="${esc(d[1])}">${esc(who(d[1]).name)}</span></span><span class="bbs-val${d[4] ? " bbs-up" : ""}" data-duo="${esc(d[0])}|${esc(d[1])}" data-dbase="${d[3]}">${hms(d[2])}</span></li>`;
+    function drawBuddies() {
+      const s = ui.stats; if (!s) return;
+      const dl = liveDuos(s).slice(0, 15); $(".bbs-duos").innerHTML = dl.length ? dl.map(duoRow).join("") : '<li class="bbs-muted">Nobody\'s been counted together yet.</li>';
+      const me = env.me ? env.me() : null, ppl = people(), uid = ui.bUid || (me && ppl[me] ? me : Object.keys(ppl)[0]); if (!uid) return;
+      $(".bbs-bpick").innerHTML = `<select class="bbs-sel" data-bpick>${Object.keys(ppl).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}"${u === uid ? " selected" : ""}>${esc(who(u).name)}${u === me ? " (you)" : ""}</option>`).join("")}</select>`;
+      const c = (ui.bCache = ui.bCache || {})[uid], show = d => {
+        const live = liveSet(), tot = d.tms || 0, list = d.buddies || [];
+        $(".bbs-bud").innerHTML = list.length ? `<p class="bbs-muted bbs-budnote">${esc(who(uid).name)}'s most time in the call with each person, both unmuted and undeafened, and how much of ${uid === me ? "your" : "their"} call time that is.</p><ol class="bbs-mini">${list.map(([u, ms], i) => `<li data-p="${esc(u)}"><span class="bbs-rank">#${i + 1}</span>${avatar(u)}<span class="bbs-name">${esc(who(u).name)}${live.has(u) && live.has(uid) ? ' <small class="bbs-muted">· in the call together now</small>' : ""}</span><span class="bbs-val2">${tot ? Math.floor(ms / tot * 100) + "%" : ""}</span><span class="bbs-val">${hms(ms)}</span></li>`).join("")}</ol>` : `<div class="bbs-muted">No call buddies counted for ${esc(who(uid).name)} yet.</div>`;
+      };
+      if (c && Date.now() - c.at < 60e3) return show(c.d);
+      api("/bb/person?uid=" + uid).then(r => { if (!r.ok) return; ui.bCache[uid] = { at: Date.now(), d: r.j }; if (ui.page === "buddies" && (ui.bUid || uid) === uid) show(r.j); }).catch(() => {});
+    }
     const lbSig = ll => ui.metric + "|" + ui.period + "|" + ll.slice(0, 50).map(x => x[0]).join(",");
     function drawBoard() {
       $(".bbs-metric").innerHTML = METRICS.map(([k, l]) => `<button data-metric="${k}" class="${k === ui.metric ? "on" : ""}">${l}</button>`).join("");
@@ -1623,6 +1642,7 @@ const StatsUI = {
       $(".bbs-period").innerHTML = PERIODS.map(([k, l]) => `<button data-period="${k}" class="${k === ui.period ? "on" : ""}">${l}</button>`).join("");
       const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
       if (!s) { ol.innerHTML = '<li class="bbs-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; sum.innerHTML = ""; return; }
+      if (ui.metric === "duos") { const dl = liveDuos(s); ui.lbSig = "duos|" + dl.slice(0, 50).map(d => d[0] + "&" + d[1]).join(","); sum.innerHTML = '<p class="bbs-muted bbs-talknote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p>'; ol.innerHTML = dl.length ? dl.slice(0, 50).map(duoRow).join("") : '<li class="bbs-muted">Nobody\'s been counted together yet.</li>'; return; }
       const la = liveAdd(s), list = liveList(boardList(s), ui.metric, s, la), tot = (s.tot || {})[ui.period];   // everyone together, for the period
       ui.lbSig = lbSig(list);
       const pAvg = (() => {   // everyone's time ÷ the time BetterBAC watched, over the period's days
@@ -1634,7 +1654,7 @@ const StatsUI = {
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
       if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
-      const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
+      const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days"), days: v => nf(v) + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
       const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
       ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}${x[0] === fl ? " flash" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[2]}" data-kind="${ui.metric}"` : ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech" ? ` data-lvu="${esc(x[0])}"` : ""}>${fmt(x[1])}</span></li>`).join("");
       tickTimes(Date.now());
@@ -2160,12 +2180,14 @@ const StatsUI = {
       const add = t.closest("[data-add]"); if (add) return (async () => { await api("/bb/addme/done", { key: env.key(), uid: add.dataset.add, status: add.dataset.st }); ui.addList = (ui.addList || []).filter(x => x.uid !== add.dataset.add); drawAdd(ui.addList); })();
       const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm],[data-tzclear]"); if (a) return adminAct(a);
       const gb = t.closest("[data-goboard]"); if (gb) { const [m, pe] = gb.dataset.goboard.split("|"); return goBoard(m, pe, pdat ? pdat.uid : ui.profile && ui.profile.uid); }
+      const bp = t.closest("[data-bpick]"); if (bp) return;
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
     root.addEventListener("change", e => {
       const c = e.target.closest("[data-cmp]"), pw = c && c.closest(".bbs-profwrap"), d = pw && ui.pd.get(pw); if (c && c.value && d) openCompare(d.uid, c.value);
       const pk = e.target.closest("[data-ppick]"); if (pk && pk.value) { ui.pUid = pk.value; drawProfilePage(); }
+      const bp = e.target.closest("[data-bpick]"); if (bp && bp.value) { ui.bUid = bp.value; drawBuddies(); }
     });
     root.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.f; if (k && k in form) form[k] = e.target.value; if (e.target.classList.contains("bbs-sugt")) $(".bbs-sugn").textContent = e.target.value.length + " / 1000"; });
 
@@ -2185,7 +2207,13 @@ const StatsUI = {
       { const sig = [...liveSet()].join(",") + "|" + JSON.stringify(flagsNow()); if (sig !== ui.nowSig) { ui.nowSig = sig; if (ui.stats) drawNow(); } }   // (someone joined, left, muted or deafened)
       for (const el of $$("[data-at]")) el.textContent = dhms(+el.dataset.at - now);
       if (now - ui.t0 > CONFIG.STATS_EVERY) ui.load();
-      if (ui.page === "boards" && ui.stats) {   // the leaderboards move while you look: a new order redraws, new messages and talking change the numbers in place
+      if (ui.stats && (ui.page === "boards" && ui.metric === "duos" || ui.page === "buddies")) {   // best duos: counting up while both are in, unmuted and undeafened; a new order redraws
+        const dl = liveDuos(ui.stats), sig = "duos|" + dl.slice(0, 50).map(d => d[0] + "&" + d[1]).join(",");
+        if (ui.page === "boards" && sig !== ui.lbSig) drawBoard();
+        const by = new Map(dl.map(d => [d[0] + "|" + d[1], d]));
+        for (const el of $$("[data-duo]")) { const d = by.get(el.dataset.duo); if (!d) continue; const tx = hms(d[2]); if (el.textContent !== tx) el.textContent = tx; if (el.classList.contains("bbs-up") !== !!d[4]) el.classList.toggle("bbs-up", !!d[4]); }
+      }
+      if (ui.page === "boards" && ui.stats && ui.metric !== "duos") {   // the leaderboards move while you look: a new order redraws, new messages and talking change the numbers in place
         const s = ui.stats, la = liveAdd(s), ll = liveList(boardList(s), ui.metric, s, la);
         if (lbSig(ll) !== ui.lbSig) drawBoard();
         if (ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "speech") {
@@ -2692,7 +2720,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
