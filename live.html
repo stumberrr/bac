@@ -259,7 +259,7 @@ label.row{cursor:pointer}
     } catch (e) { failed = true; }
     loading = false; lastKey = ""; draw(Date.now());
   }
-  setInterval(() => { if (document.visibilityState === "visible") load(); }, 60e3);
+  setInterval(() => { if (document.visibilityState === "visible" && (opt.tv || Date.now() - gotAt >= 59e3)) load(); }, 15e3);   // (TV mode: every 15 seconds)
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - gotAt > 30e3) load(); if (document.visibilityState === "visible") wakeOn(); });
 
   /* ---- how busy the call usually is (/bb/busy, every 30 minutes): tonight's "weather" under the clock, and TV mode's busiest times ---- */
@@ -337,7 +337,7 @@ label.row{cursor:pointer}
   const person = uid => (stats && stats.people && stats.people[uid]) || {};
   const face = uid => { const p = person(uid), n = p.n || "?"; return p.a ? `<img src="${esc(p.a)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ini',textContent:'${esc(n.slice(0, 1).toUpperCase()).replace(/'/g, "")}'}))">` : `<span class="ini">${esc(n.slice(0, 1).toUpperCase())}</span>`; };
   const liveVal = (uid, base, now = Date.now()) => base + (stats && live && !C.state(now).ended && live.in.some(x => x[0] === uid) ? Math.max(0, now - (stats.proc || stats.at || now)) : 0);   // (still in the call: the server's number + the time since it counted)
-  const top = (list, fmt, empty, ticks) => list && list.length ? `<ol class="tvl">${list.slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v"${ticks ? ` data-tuid="${esc(uid)}" data-base="${+v || 0}"` : ""}>${fmt(ticks ? liveVal(uid, +v || 0) : v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
+  const top = (list, fmt, empty, ticks) => list && list.length ? `<ol class="tvl">${(ticks ? list.slice().sort((a, c) => liveVal(c[0], +c[1] || 0) - liveVal(a[0], +a[1] || 0)) : list).slice(0, 5).map(([uid, v], i) => `<li><span class="r">${i + 1}</span>${face(uid)}<span class="n">${esc(person(uid).n || "Someone")}</span><span class="v"${ticks ? ` data-tuid="${esc(uid)}" data-base="${+v || 0}"` : ""}>${fmt(ticks ? liveVal(uid, +v || 0) : v)}</span></li>`).join("")}</ol>` : `<p class="subl">${empty}</p>`;
   const day = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   function tvHtml(k) {
     if (!stats) return `<p class="subl" style="text-align:center">Loading the leaderboards…</p>`;
@@ -372,9 +372,16 @@ label.row{cursor:pointer}
     const k = PANELS[tvI % PANELS.length], on = opt.tv && k !== "call";
     $("tvqr").hidden = !opt.tv;
     $("tv").hidden = !on; body.classList.toggle("tvon", on);
-    if (on) { $("tv").innerHTML = tvHtml(k); $("tv").style.animation = "none"; void $("tv").offsetWidth; $("tv").style.animation = ""; }
+    if (on) { $("tv").innerHTML = tvHtml(k); tvSig = ""; $("tv").style.animation = "none"; void $("tv").offsetWidth; $("tv").style.animation = ""; }
     $("tvdots").hidden = !opt.tv; $("tvdots").innerHTML = PANELS.map((x, i) => `<i class="${i === tvI % PANELS.length ? "on" : ""}" title="${x}"></i>`).join("");
   }
+  let tvSig = "";
+  function tvRedraw() {   // the panel on screen, again with the newest numbers (no slide-in)
+    if (!opt.tv) return; const k = PANELS[tvI % PANELS.length]; if (k === "call" || $("tv").hidden) return;
+    const h = tvHtml(k), sig = k + h.replace(/<span class="v" data-tuid="[^"]*" data-base="\d+">[^<]*<\/span>/g, "");   // (call times tick by themselves: a new order, new names or new message counts redraw it)
+    if (sig !== tvSig) { tvSig = sig; $("tv").innerHTML = tvHtml(k); }
+  }
+  setInterval(() => { if (!opt.tv || document.visibilityState !== "visible") return; if (Date.now() - statsAt >= 60e3) loadStats().then(() => { tvSig = ""; tvRedraw(); }); else tvRedraw(); }, 10e3);   // (the server makes new leaderboards once a minute)
   function tvSet() {
     clearInterval(tvT); if (!opt.tv) { tvI = 0; tvShow(); return; }
     if (!stats || Date.now() - statsAt > 5 * MIN) loadStats().then(loadLastWeek).then(tvShow);
