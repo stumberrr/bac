@@ -50,6 +50,8 @@ export const BB_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS bb_hour (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
   // how long some plugin was watching in each hour (for the average number of people in the call that hour)
   "CREATE TABLE IF NOT EXISTS bb_hcov (day TEXT NOT NULL, h INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, h))",
+  // time zones: the one someone's BetterBAC shares (self, when it last changed; off: they turned sharing off) and one an admin set for them
+  "CREATE TABLE IF NOT EXISTS bb_tz (uid TEXT PRIMARY KEY, self TEXT, self_at INTEGER, off INTEGER NOT NULL DEFAULT 0, admin TEXT, admin_at INTEGER)",
   // who rang whom in the BAC call (the ringer's BetterBAC says so, so the other person's BetterBAC can say who it is). Kept a few minutes.
   "CREATE TABLE IF NOT EXISTS bb_rings (id INTEGER PRIMARY KEY AUTOINCREMENT, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS bb_rings_to ON bb_rings (to_uid, at)",
@@ -147,6 +149,15 @@ const setState = (env, k, v) => env.DB.prepare("INSERT INTO bb_state (k, v) VALU
 const feedStmt = (env, at, kind, uid, data) => env.DB.prepare("INSERT INTO bb_feed (at, kind, uid, data) VALUES (?, ?, ?, ?)").bind(at, kind, uid || null, data == null ? null : JSON.stringify(data));
 const inList = n => Array(n).fill("?").join(",") || "''";
 const clean = (v, n) => v == null || v === "" ? null : String(v).slice(0, n);
+const okZone = v => {   // a real time zone name (like America/New_York), as the clock knows it; null if it isn't one
+  const z = String(v || ""); if (!/^[A-Za-z][A-Za-z0-9_+\-\/]{0,63}$/.test(z)) return null;
+  try { return new Intl.DateTimeFormat("en-US", { timeZone: z }).resolvedOptions().timeZone || null; } catch { return null; }
+};
+const tzPick = r => {   // the time zone to show for someone: theirs or an admin's, whichever changed last (none if they turned sharing off)
+  if (!r || r.off) return null;
+  if (r.self && r.admin) return (r.admin_at || 0) > (r.self_at || 0) ? r.admin : r.self;
+  return r.self || r.admin || null;
+};
 const unend = (env, msg) => [   // it didn't end after all: clear the end and take "the call ended" out of the feed
   env.DB.prepare("UPDATE bb_calls SET end = NULL, end_src = NULL WHERE msg = ?").bind(msg),
   env.DB.prepare("UPDATE bb_feed SET hidden = 1 WHERE kind = 'end' AND data LIKE ?").bind('%"msg":"' + msg + '"%')];
@@ -190,6 +201,12 @@ async function report(req, env, H) {
     if (!SNOW.test(uid) || !Array.isArray(v)) continue;
     st.push(env.DB.prepare("INSERT INTO bb_people (uid, name, gname, avatar, first) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET name = excluded.name, gname = excluded.gname, avatar = excluded.avatar")
       .bind(uid, clean(v[0], 40), clean(v[1], 40), clean(v[2], 60), now));
+  }
+  // your time zone: BetterBAC sends it when it starts, when it changes and once a day ("" means you turned sharing off)
+  if (typeof b.tz === "string") {
+    const z = b.tz === "" ? "" : okZone(b.tz);
+    if (z !== null) st.push(env.DB.prepare("INSERT INTO bb_tz (uid, self, self_at, off) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET self_at = CASE WHEN bb_tz.self IS excluded.self AND bb_tz.off = excluded.off THEN bb_tz.self_at ELSE excluded.self_at END, self = excluded.self, off = excluded.off")
+      .bind(me, z || null, now, z ? 0 : 1));
   }
   // who's muted or deafened in the call (1 muted, 2 deafened, 3 both; only what Discord shows everyone in the call)
   if (b.gc && b.call && b.call.vs && typeof b.call.vs === "object") {
@@ -657,6 +674,16 @@ async function mine(req, env, H, url, m) {
     const r = await env.DB.prepare("SELECT from_uid, at FROM bb_rings WHERE to_uid = ? AND at > ? ORDER BY at DESC LIMIT 1").bind(k.uid, Date.now() - 90e3).first();
     return H.json(req, env, { from: r ? r.from_uid : null, at: r ? r.at : null });
   }
+  if (path === "/bb/tz" && m === "GET") {   // everyone's time zone, for people in the GC: only ones shared or added by an admin (never people who turned it off or opted out)
+    const all = (await env.DB.prepare("SELECT uid, merged, out, member FROM bb_people").all()).results, root = roots(all);
+    const mem = new Set(all.filter(p => p.member).map(p => root(p.uid))), outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
+    if (!mem.has(root(k.uid))) return H.fail(req, env, 403, "Time zones are for people in the BAC GC.");
+    const rows = (await env.DB.prepare("SELECT uid, self, self_at, off, admin, admin_at FROM bb_tz").all()).results, by = new Map(), at = r => Math.max(r.self_at || 0, r.admin_at || 0);
+    for (const r of rows) { const u = root(r.uid), c = by.get(u); if (!c || (r.uid === u && c.uid !== u) || (c.uid !== u && at(r) > at(c))) by.set(u, r); }   // (their own account's, or an old merged account's if that's all there is)
+    const zones = []; for (const u of mem) { if (outSet.has(u)) continue; const z = tzPick(by.get(u)); if (z) zones.push([u, z]); }
+    const mine = rows.find(r => r.uid === k.uid);
+    return H.json(req, env, { zones, me: mine ? { self: mine.self || null, off: !!mine.off, admin: mine.admin || null } : null });
+  }
   if (path === "/bb/me" && m === "GET") {
     const p = await env.DB.prepare("SELECT out, member FROM bb_people WHERE uid = ?").bind(k.uid).first();
     return H.json(req, env, { uid: k.uid, out: !!(p && p.out), member: !!(p && p.member), linked: !!k.account, admin: await keyIsAdmin(env, H, k) });
@@ -723,6 +750,12 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
     else await env.DB.prepare("INSERT INTO bb_ms (call, at, e, name, note, exact) VALUES (?, ?, ?, ?, ?, ?)").bind(S.cur || FIRST_CALL, at, clean(b.e, 8), name, clean(b.note, 140), b.exact ? 1 : 0).run();
     await bumpMs(env); return done();
   }
+  if (path === "/bb/admin/tz" && m === "POST") {   // add (or change) someone's time zone for them, or take the admin one away (tz: "")
+    const uid = String(b.uid || ""); if (!SNOW.test(uid)) return H.fail(req, env, 400, "Bad id.");
+    const z = b.tz == null || b.tz === "" ? "" : okZone(b.tz); if (z === null) return H.fail(req, env, 400, "That isn't a time zone BetterBAC knows. Pick one from the list.");
+    await env.DB.prepare("INSERT INTO bb_tz (uid, admin, admin_at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET admin = excluded.admin, admin_at = excluded.admin_at").bind(uid, z || null, now).run();
+    return H.json(req, env, { ok: true, tz: z || null });
+  }
   if (path === "/bb/admin/optout" && m === "POST") {
     if (!SNOW.test(String(b.uid || ""))) return H.fail(req, env, 400, "Bad id.");
     await env.DB.prepare("INSERT INTO bb_people (uid, first, out) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET out = excluded.out").bind(String(b.uid), now, b.out ? 1 : 0).run();
@@ -758,7 +791,7 @@ async function admin(req, env, H, url, m) {   // from the BAC site (a login) or 
     return H.json(req, env, { installs: [...by.values()].map(o => ({ ...o, since: et(o.since).day })) });
   }
   if (path === "/bb/admin/people" && m === "POST") {   // everyone, merged and opted out included, with their installs
-    return H.json(req, env, { people: (await env.DB.prepare("SELECT uid, name, gname, out, merged, member, plugin, ver, tms, tmsgs FROM bb_people ORDER BY tms DESC").all()).results, keys: (await env.DB.prepare("SELECT uid, account, created, last, ver, blocked FROM bb_keys ORDER BY last DESC").all()).results });
+    return H.json(req, env, { people: (await env.DB.prepare("SELECT uid, name, gname, out, merged, member, plugin, ver, tms, tmsgs FROM bb_people ORDER BY tms DESC").all()).results, tz: (await env.DB.prepare("SELECT uid, self, self_at, off, admin, admin_at FROM bb_tz").all()).results, keys: (await env.DB.prepare("SELECT uid, account, created, last, ver, blocked FROM bb_keys ORDER BY last DESC").all()).results });
   }
   return null;
 }

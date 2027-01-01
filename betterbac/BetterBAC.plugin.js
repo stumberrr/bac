@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.4.8
+ * @version 0.4.9
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -188,11 +188,12 @@ const ago = ms => { const s = Math.floor((Date.now() - ms) / SEC); return s < 60
 /* ============================================== 5. THE REPORTER ============================================== */
 // Tells the BAC server what this Discord sees. Never talks to Discord.
 const Reporter = {
-  key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", lastVs: "{}", vsT: 0, timer: 0, soon: 0,
+  key: null, queue: [], dels: [], sent: new Set(), startedAt: Date.now(), ended: null, goneAt: null, lastSent: 0, okAt: 0, status: "starting", lastMembers: "", lastPeople: "", peopleAt: 0, lastSet: "", lastVs: "{}", vsT: 0, timer: 0, soon: 0, tzSent: null, tzAt: 0,
   init() {
     this.key = P.load("key", null);
     if (!/^[0-9a-f]{64}$/.test(this.key || "")) { this.key = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); P.save("key", this.key); }
     this.queue = P.load("queue", []); this.dels = P.load("dels", []);
+    const tz = P.load("tzSent", null); if (Array.isArray(tz)) { this.tzSent = tz[0]; this.tzAt = +tz[1] || 0; }
   },
   schedule() { clearTimeout(this.timer); this.timer = setTimeout(() => this.send(), Discord.call() ? CONFIG.REPORT_EVERY : CONFIG.REPORT_QUIET); },
   soonish(ms = CONFIG.CHANGE_WAIT) { clearTimeout(this.soon); this.soon = setTimeout(() => this.send(), ms); },
@@ -216,6 +217,8 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
+    const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
+    if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
     try {
       const r = await P.json(CONFIG.API + "/bb/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -228,6 +231,7 @@ const Reporter = {
         if (body.ended) this.ended = null;
         if (body.members) this.lastMembers = mk;
         if (body.people) { this.lastPeople = pk; this.peopleAt = now; }
+        if ("tz" in body) { this.tzSent = body.tz; this.tzAt = now; P.save("tzSent", [body.tz, now]); for (const u of [Tab.ui, Tab.sideUi, Tab.soloUi]) if (u && u.tzStale) u.tzStale(); }
         App.onReport(r.j);
       }
     } catch (e) { this.status = "offline"; }
@@ -271,7 +275,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.4.8", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.4.9", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -978,11 +982,26 @@ const dayName = (day, long) => { const [y, m, d] = day.split("-").map(Number); r
 
 const VF_MUTE = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a3 3 0 0 0-3 3v5.2l6 6V5a3 3 0 0 0-3-3Zm-7 8a1 1 0 0 1 2 0 5 5 0 0 0 .4 2L5.9 13.6A7 7 0 0 1 5 10Zm14 0a7 7 0 0 1-6 6.9V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.1a7 7 0 0 1-2.2-.8l1.5-1.5A5 5 0 0 0 17 10a1 1 0 1 1 2 0ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
 const VF_DEAF = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H5a7 7 0 0 1 11.5-5.4l1.4-1.4A9 9 0 0 0 12 3Zm7.6 4.6-1.5 1.5A7 7 0 0 1 19 12h-2a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a3 3 0 0 0 3-3v-6a9 9 0 0 0-1.4-4.4ZM3.3 2.3a1 1 0 0 1 1.4 0l16 16a1 1 0 0 1-1.4 1.4l-16-16a1 1 0 0 1 0-1.4Z"/></svg>';
+const TZ = {   // time zones, from the computer's own clock settings
+  here() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } },
+  parts(tz, t) { return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(t).map(x => [x.type, x.value])); },
+  off(tz, t = Date.now()) { try { const p = this.parts(tz, t); return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(t / 6e4) * 6e4) / 6e4); } catch (e) { return null; } },   // minutes ahead of UTC
+  day(tz, t = Date.now()) { try { const p = this.parts(tz, t); return `${p.year}-${p.month}-${p.day}`; } catch (e) { return null; } },
+  hour(tz, t = Date.now()) { try { return +this.parts(tz, t).hour % 24; } catch (e) { return 12; } },
+  time(tz, t = Date.now()) { try { return new Date(t).toLocaleTimeString(undefined, { timeZone: tz, hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } },
+  name(tz, t = Date.now()) { for (const style of ["longGeneric", "long"]) { try { const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: style }).formatToParts(t).find(x => x.type === "timeZoneName"); if (p && p.value) return p.value; } catch (e) { /* the next way */ } } return tz; },
+  utc(off) { const a = Math.abs(off); return "UTC" + (off < 0 ? "\u2212" : "+") + Math.floor(a / 60) + (a % 60 ? ":" + String(a % 60).padStart(2, "0") : ""); },
+  gap(min) { const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60; return [h ? h + (h === 1 ? " hour" : " hours") : "", m ? m + (m === 1 ? " minute" : " minutes") : ""].filter(Boolean).join(" "); },
+  pick(r) { if (!r || r.off) return null; if (r.self && r.admin) return (r.admin_at || 0) > (r.self_at || 0) ? r.admin : r.self; return r.self || r.admin || null; },   // (the same as the server: the newest of theirs and an admin's; none if they turned it off)
+  all() { try { return Intl.supportedValuesOf("timeZone"); } catch (e) { return []; } },
+};
+const TZ_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const TZ_MOON = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1Z"/></svg>';
 const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
     root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
-    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["profile", "Profile"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
+    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["profile", "Profile"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
     root.innerHTML = `
       <div class="bbs-shell">
       <nav class="bbs-menu" aria-label="Back And Committed"><div class="bbs-mh">The call</div>${PAGES.map(([k, l]) => `${k === "suggest" ? '<div class="bbs-mh" data-mh="bb">BetterBAC</div>' : ""}<button data-go="${k}">${l}</button>`).join("")}</nav>
@@ -1013,6 +1032,7 @@ const StatsUI = {
       <section class="bbs-card bbs-mssec"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       </div>
       <div class="bbs-pg" data-pg="profile"><section class="bbs-card"><div class="bbs-ppick"></div><div class="bbs-ppage"></div></section></div>
+      <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
       <div class="bbs-pg" data-pg="settings"><div class="bbs-setbox"></div></div>
       <div class="bbs-pg" data-pg="admin"><section class="bbs-card bbs-admin" hidden></section></div>
@@ -1033,7 +1053,7 @@ const StatsUI = {
     });
     root.addEventListener("mouseleave", () => { tip.hidden = true; });
     const api = (path, body) => env.api(path, body);
-    const canSee = k => k === "suggest" ? !!(env.key && env.key()) : k === "settings" ? !!env.settings : k === "admin" ? !!(env.admin && env.admin()) : true;
+    const canSee = k => k === "tz" ? !!(env.tz && env.gc && env.gc()) : k === "suggest" ? !!(env.key && env.key()) : k === "settings" ? !!env.settings : k === "admin" ? !!(env.admin && env.admin()) : true;
     function menu() {
       for (const b of $$(".bbs-menu [data-go]")) { b.hidden = !canSee(b.dataset.go); b.classList.toggle("on", b.dataset.go === ui.page); }
       const two = ["suggest", "settings", "admin"].some(canSee); for (const mh of $$(".bbs-mh")) mh.hidden = !two;   // (just the one group: no headings)
@@ -1048,6 +1068,7 @@ const StatsUI = {
       if (p === "profile") drawProfilePage();
       if (p === "settings" && env.settings) { if (!ui.setDone) { ui.setDone = true; env.settings($(".bbs-setbox")); } else if (env.settingsAgain) env.settingsAgain(); }   // (again: your account, freshly)
       if (p === "suggest") { ui.sugAt = Date.now(); drawSug(); }
+      if (p === "tz") drawTz(!ui.tzAt || Date.now() - ui.tzAt > 30e3);
       if (!keepScroll) { const sh = $(".bbs-shell"), sc = root.closest(".bbac-sidebody,.bbac-page"), top = sc ? sc.getBoundingClientRect().top : 0; if (sh && sh.getBoundingClientRect().top < top - 1) sh.scrollIntoView({ block: "start" }); }
     }
     function recheck() { menu(); if (ui.wantPage && canSee(ui.wantPage)) { const w = ui.wantPage; ui.wantPage = null; go(w, true); } }
@@ -1510,7 +1531,38 @@ const StatsUI = {
     }
 
     /* ---- admin tools (only admins see them; the server checks too) ---- */
-    const form = { counts: "", from: "", to: "" };
+    const form = { counts: "", from: "", to: "", tzu: "", tzz: "" };
+    /* ---- time zones: what time it is for everyone in the GC whose time zone is known ---- */
+    async function drawTz(force) {
+      if (!env.tz) return;
+      if (!force && ui.tzData) return renderTz();
+      if (ui.tzBusy) return; ui.tzBusy = true;
+      const r = await env.tz().catch(() => ({ ok: false, status: 0 }));
+      ui.tzBusy = false; ui.tzAt = Date.now();
+      if (r.ok) { ui.tzData = r.j; ui.tzErr = null; } else ui.tzErr = r.status === 403 ? "gc" : "net";
+      renderTz();
+    }
+    function renderTz() {
+      const box = $(".bbs-tz"), d = ui.tzData; if (!box) return;
+      if (!d) { box.innerHTML = `<div class="bbs-muted">${ui.tzErr === "gc" ? "Time zones are for people in the BAC GC." : ui.tzErr ? "Couldn't reach the BAC server. Trying again soon." : "Loading…"}</div>`; return; }
+      const now = Date.now(), mine = TZ.here(), myOff = mine ? TZ.off(mine, now) : null, myDay = mine ? TZ.day(mine, now) : null, meId = env.me ? env.me() : null, groups = new Map();
+      for (const [uid, z] of d.zones || []) { const o = TZ.off(z, now); if (o === null) continue; const g = groups.get(o) || { off: o, zones: [], people: [] }; if (!g.zones.includes(z)) g.zones.push(z); g.people.push(uid); groups.set(o, g); }
+      const list = [...groups.values()].sort((a, b) => a.off - b.off), off = d.me && d.me.off;
+      const note = off ? '<div class="bbs-muted bbs-tznote">You turned off sharing yours, so you don\'t show here.</div>' : "";
+      if (!list.length) { box.innerHTML = note + '<div class="bbs-muted">Nobody\'s time zone is known yet.</div>'; return; }
+      box.innerHTML = note + list.map(g => {
+        const z = g.zones[0], names = [...new Set(g.zones.map(x => TZ.name(x, now)))], dday = TZ.day(z, now), h = TZ.hour(z, now), night = h >= 22 || h < 6;
+        const rel = myOff === null ? "" : g.off === myOff ? "Same time as you" : `${TZ.gap(g.off - myOff)} ${g.off > myOff ? "ahead of" : "behind"} you`;
+        const when = myDay && dday && dday !== myDay ? (dday > myDay ? "tomorrow" : "yesterday") : "";
+        const ppl = g.people.slice().sort((a, b) => (b === meId) - (a === meId) || who(a).name.localeCompare(who(b).name));
+        return `<div class="bbs-tzg${ppl.includes(meId) ? " me" : ""}">
+          <div class="bbs-tzt"><span class="bbs-tzi${night ? " night" : ""}" data-tip="${night ? "Night there" : "Daytime there"}">${night ? TZ_MOON : TZ_SUN}</span><div><b>${esc(TZ.time(z, now))}</b>${when ? `<small>${when}</small>` : ""}</div></div>
+          <div class="bbs-tzm"><b>${esc(names.join(" / "))}</b> · ${esc(TZ.utc(g.off))}${rel ? `<div>${esc(rel)}</div>` : ""}</div>
+          <div class="bbs-tzp">${ppl.map(uid => `<span data-p="${esc(uid)}">${avatar(uid, "sm")}${esc(who(uid).name)}${uid === meId ? " <i>(you)</i>" : ""}</span>`).join("")}</div>
+        </div>`;
+      }).join("");
+    }
+    ui.tzStale = () => { ui.tzAt = 0; if (ui.page === "tz") drawTz(true); };
     async function drawAdmin() {
       const box = $(".bbs-admin"), on = env.admin && env.admin();
       if (!on) { box.hidden = true; return; }
@@ -1523,6 +1575,8 @@ const StatsUI = {
       const lock = !!(base.j && base.j.lock), everyone = (ppl.j && ppl.j.people) || [], nm = uid => { const p = everyone.find(x => x.uid === uid); return esc(p ? (p.gname || p.name || uid) : uid); };
       const c = call(), ms = msList();
       const sl = (sug.j && sug.j.list) || [], sNew = sl.filter(x => !x.sent.length).length;
+      const tzBy = new Map(((ppl.j && ppl.j.tz) || []).map(r => [r.uid, r])), tzPeople = everyone.filter(p => p.member && !p.merged).sort((a, b) => String(a.gname || a.name || "").localeCompare(String(b.gname || b.name || "")));
+      if (!ui.tzListId) ui.tzListId = "bbs-tzl-" + Math.random().toString(36).slice(2, 8);
       box.innerHTML = `<h2>Admin</h2>
         ${others === null ? "" : `<div class="bbs-live${others ? " on" : ""}"><i></i><span>${others ? `${others} other ${others === 1 ? "person's BetterBAC is" : "people's BetterBACs are"} running right now, so tracking keeps going if you close Discord.` : "Only your BetterBAC is running right now. If you close Discord, tracking pauses until someone else opens theirs."}</span></div>`}
         <details${sNew ? " open" : ""}><summary>Suggestions${sNew ? ` (${sNew} new)` : ""}</summary>${sl.length ? `<ol class="bbs-mini">${sl.map(x => `<li class="bbs-sugi" data-sid="${x.id}"><div style="flex:1"><div class="bbs-muted">${x.sent.length ? "" : "<b>New</b> · "}#${x.id} · ${esc(x.name || "?")} · ${esc(x.kind)} · ${esc(ago(x.at))}</div><div>${esc(x.text)}</div>
@@ -1535,13 +1589,17 @@ const StatsUI = {
         <details><summary>Milestones</summary><ol class="bbs-mini">${ms.map(m => `<li><span class="bbs-name">${esc(m.name)} <small>${esc(when(m.at, true))}</small></span><button class="bbs-btn sm" data-msedit="${m.id}">Edit</button><button class="bbs-btn sm warn" data-msdel="${m.id}">Remove</button></li>`).join("")}</ol>
           <div class="bbs-msform"><input class="bbs-in" data-m="name" placeholder="Name"><input class="bbs-in" data-m="at" type="datetime-local" step="1"><input class="bbs-in" data-m="note" placeholder="Note (optional)"><input type="hidden" data-m="id"><button class="bbs-btn go sm" data-act="mssave">Save milestone</button></div></details>
         <details><summary>The call's end</summary><p class="bbs-muted">${c.live ? "The call is going." : "The call ended " + esc(exactTime(c.end)) + "."} Set when it ended, or say it didn't.</p><div class="bbs-btns left"><input class="bbs-in" data-f="end" type="datetime-local" step="1"><button class="bbs-btn sm warn" data-act="endset">It ended then</button><button class="bbs-btn sm" data-act="endclear">It didn't end</button></div></details>
+        <details><summary>Time zones</summary><p class="bbs-muted">Add someone's time zone for them (people without BetterBAC, or to fix a wrong one). If their BetterBAC shares a different one later, theirs shows. If they turned sharing off, nothing shows.</p>
+          <div class="bbs-btns left"><select class="bbs-in" data-f="tzu">${tzPeople.map(p => `<option value="${esc(p.uid)}"${form.tzu === p.uid ? " selected" : ""}>${esc(p.gname || p.name || p.uid)}</option>`).join("")}</select><input class="bbs-in" data-f="tzz" list="${ui.tzListId}" placeholder="Time zone, like America/Chicago" value="${esc(form.tzz)}"><button class="bbs-btn sm go" data-act="tzset">Save</button></div>
+          <datalist id="${ui.tzListId}">${TZ.all().map(z => `<option value="${esc(z)}"></option>`).join("")}</datalist>
+          <ol class="bbs-mini">${tzPeople.map(p => { const r = tzBy.get(p.uid), z = TZ.pick(r); return `<li><span class="bbs-name">${esc(p.gname || p.name || p.uid)}</span><span class="bbs-val2">${r && r.off ? "turned sharing off" : z ? `${esc(TZ.name(z))} · ${esc(TZ.time(z))} · ${z === r.self ? "from their BetterBAC" : "added by an admin"}` : "not known"}</span>${r && r.admin ? `<button class="bbs-btn sm" data-tzclear="${esc(p.uid)}">Remove the admin one</button>` : ""}</li>`; }).join("")}</ol></details>
         <details><summary>Leave someone out</summary><div class="bbs-btns left"><input class="bbs-in" data-f="out" placeholder="user ID"><button class="bbs-btn sm warn" data-act="outon">Leave out</button><button class="bbs-btn sm" data-act="outoff">Count again</button></div>
           <ol class="bbs-mini">${everyone.filter(p => p.out).map(p => `<li><span class="bbs-name">${nm(p.uid)} <small>${esc(p.uid)}</small></span><span class="bbs-val2">left out</span></li>`).join("")}</ol></details>
         <details><summary>Everyone (user IDs)</summary><ol class="bbs-mini">${everyone.filter(p => !p.merged).map(p => `<li><span class="bbs-name">${esc(p.gname || p.name || "?")} <small>${esc(p.uid)}</small></span><span class="bbs-val">${hms(p.tms)}</span><span class="bbs-val2">${nf(p.tmsgs)} msgs</span></li>`).join("")}</ol></details>
-        <div class="bbs-note"></div>`;
+        <div class="bbs-note">${ui.admNote && Date.now() - ui.admNote[1] < 8e3 ? esc(ui.admNote[0]) : ""}</div>`;
     }
     async function adminAct(el) {
-      const post = (p, b = {}) => api(p, Object.assign({ key: env.key() }, b)), note = t => { const n = $(".bbs-note"); if (n) n.textContent = t; };
+      const post = (p, b = {}) => api(p, Object.assign({ key: env.key() }, b)), note = t => { ui.admNote = [t, Date.now()]; const n = $(".bbs-note"); if (n) n.textContent = t; };
       const val = k => (root.querySelector(`[data-f="${k}"]`) || {}).value || "", mval = k => (root.querySelector(`[data-m="${k}"]`) || {}).value || "";
       const toMs = v => (v ? new Date(v).getTime() : NaN), done = async (r, ok) => { note(r && r.ok ? ok : (r && r.j && r.j.error) || "Didn't work."); if (r && r.ok) await ui.load(true); };
       const act = el.dataset.act;
@@ -1563,6 +1621,8 @@ const StatsUI = {
       if (act === "mssave") { const at = toMs(mval("at")), id = mval("id"); if (!mval("name") || !isFinite(at)) return note("A milestone needs a name and a time."); return done(await post("/bb/admin/ms", { id: id ? +id : undefined, name: mval("name"), at, note: mval("note"), exact: 1 }), "Milestone saved."); }
       if (act === "endset") { const at = toMs(val("end")); if (!isFinite(at)) return note("Pick when it ended."); return done(await post("/bb/admin/call", { msg: call().msg, end: at }), "Saved."); }
       if (act === "endclear") return done(await post("/bb/admin/call", { msg: call().msg, end: null }), "The call is going again.");
+      if (act === "tzset") { const uid = val("tzu"), z = val("tzz").trim(); form.tzu = uid; form.tzz = z; if (!uid) return note("Pick someone."); if (!z) return note("Type or pick a time zone."); const r = await post("/bb/admin/tz", { uid, tz: z }); if (r.ok) form.tzz = ""; ui.tzAt = 0; return done(r, "Saved."); }
+      if (el.dataset.tzclear) { ui.tzAt = 0; return done(await post("/bb/admin/tz", { uid: el.dataset.tzclear, tz: "" }), "Removed."); }
       if (act === "outon" || act === "outoff") return done(await post("/bb/admin/optout", { uid: val("out").trim(), out: act === "outon" }), act === "outon" ? "Left out." : "Counted again.");
       if (el.dataset.unmerge) return done(await post("/bb/admin/merge", { from: el.dataset.unmerge, to: null }), "Unmerged.");
       if (el.dataset.block) return done(await post("/bb/admin/block", { uid: el.dataset.block, blocked: el.dataset.b === "1" }), "Saved.");
@@ -1601,7 +1661,7 @@ const StatsUI = {
       if (t.closest("[data-pcard]")) return copyCard(pdat || ui.profile);
       const o = t.closest("[data-open]"); if (o) return env.open(CONFIG.SITE + o.dataset.open);
       const add = t.closest("[data-add]"); if (add) return (async () => { await api("/bb/addme/done", { key: env.key(), uid: add.dataset.add, status: add.dataset.st }); ui.addList = (ui.addList || []).filter(x => x.uid !== add.dataset.add); drawAdd(ui.addList); })();
-      const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm]"); if (a) return adminAct(a);
+      const a = t.closest("[data-act],[data-unmerge],[data-block],[data-msdel],[data-hide],[data-msedit],[data-sadm],[data-tzclear]"); if (a) return adminAct(a);
       const gb = t.closest("[data-goboard]"); if (gb) { const [m, pe] = gb.dataset.goboard.split("|"); return goBoard(m, pe, pdat ? pdat.uid : ui.profile && ui.profile.uid); }
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
@@ -1628,6 +1688,7 @@ const StatsUI = {
       { const sig = [...liveSet()].join(",") + "|" + JSON.stringify(flagsNow()); if (sig !== ui.nowSig) { ui.nowSig = sig; if (ui.stats) drawNow(); } }   // (someone joined, left, muted or deafened)
       for (const el of $$("[data-at]")) el.textContent = dhms(+el.dataset.at - now);
       if (now - ui.t0 > CONFIG.STATS_EVERY) ui.load();
+      if (ui.page === "tz") { const mk = Math.floor(now / 6e4); if (mk !== ui.tzMin) { ui.tzMin = mk; if (now - (ui.tzAt || 0) > 5 * MIN) drawTz(true); else renderTz(); } }   // (the clocks move on each minute)
     };
     ui.redraw = () => { drawButtons(); drawAdmin(); drawLinks(); recheck(); };
     ui.openProfile = openProfile; ui.closeModal = closeModal;
@@ -1799,6 +1860,7 @@ const Tab = {
       api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
+      gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
       settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: () => {}, loadPage: () => null,   // (the tab always opens on Overview: nothing's remembered)
       addme: async () => { if (!Discord.gc() || !Reporter.okAt) return []; const r = await P.json(CONFIG.API + "/bb/addme/list?key=" + Reporter.key); return r.ok ? r.j.list || [] : []; },
@@ -1905,6 +1967,9 @@ const SettingsPage = {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
       if (r.ok) { App.me.out = !on; P.toast(on ? "You're counted again." : "You're off the leaderboards.", "success"); } else { el.checked = !on; P.toast("Couldn't reach the BAC server. Try again in a minute.", "error"); }
     }));
+    const tzd = row(you, "Share my time zone", "", sw(settings.shareTz !== false, on => { settings.shareTz = on; saveSettings(); Reporter.soonish(1500); fillTz(); })).querySelector("small");
+    const fillTz = () => { const z = TZ.here(); tzd.hidden = false; tzd.textContent = "People in the GC with BetterBAC can see what time it is for you, on the Time zones page." + (z ? ` Yours: ${TZ.name(z)} (${TZ.utc(TZ.off(z))}).` : "") + (settings.shareTz === false ? " Off: you don't show there, even if an admin added yours." : ""); };
+    fillTz();
     const ab = h("button", "bbs-btn"), acct = row(you, "BAC account", "", ab), ad = acct.querySelector("small");
     const fillAcct = () => { ad.hidden = false; ad.textContent = App.me.linked ? "Linked." + (App.me.admin ? " You have the admin tools." : "") : "Optional. Linking makes this install's reports count as yours, gives you the BetterBAC stamp, and gives admins their tools in Discord."; ab.textContent = App.me.linked ? "Unlink" : "Link BAC account"; ab.classList.toggle("go", !App.me.linked); };
     ab.onclick = async () => { ab.disabled = true; try { if (App.me.linked) await App.unlink(); else await App.link(); } finally { ab.disabled = false; fillAcct(); } };
@@ -2085,6 +2150,15 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-now{display:flex;flex-wrap:wrap;gap:8px}
 .bbs-cardh{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}.bbs-cardh h2{margin:0}.bbs-cardh .bbs-tabs{margin:0}
 .bbs-ovd{font-size:12px;font-weight:600;color:var(--bbs-muted);margin-left:8px}.bbs-chips [hidden]{display:none}.bbs-hfail{font-size:12px;align-self:center}
+.bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
+.bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
+.bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
+.bbs-tzt{display:flex;align-items:center;gap:8px;grid-row:span 2;min-height:32px}.bbs-tzt b{display:block;font-size:20px;line-height:1.15;color:var(--bbs-head);font-variant-numeric:tabular-nums;white-space:nowrap}.bbs-tzt small{display:block;font-size:11px;color:var(--bbs-muted)}
+.bbs-tzi{display:inline-flex;color:#f0b232;flex:none}.bbs-tzi.night{color:#949cf7}
+.bbs-tzm{font-size:13px;color:var(--bbs-muted);line-height:1.35}.bbs-tzm b{color:var(--bbs-head);font-weight:700}
+.bbs-tzp{display:flex;flex-wrap:wrap;gap:6px}.bbs-tzp span{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--bbs-head);background:var(--bbs-card);border-radius:999px;padding:3px 10px 3px 3px;cursor:pointer}.bbs-tzp i{font-style:normal;color:var(--bbs-muted)}
+.bbs-av.sm{width:20px;height:20px}
+.bbs-narrow .bbs-tzg{grid-template-columns:minmax(0,1fr)}.bbs-narrow .bbs-tzt{grid-row:auto}
 .bbs-nowsum{width:100%;font-size:12px;color:var(--bbs-muted);margin:-2px 0 2px}
 .bbs-vf{display:inline-flex;vertical-align:-2px;margin-left:3px;color:#f23f43;font-style:normal}.bbs-person.deaf{opacity:.78}
 .bbs-person{display:flex;align-items:center;gap:8px;background:var(--bbs-card2);border-radius:12px;padding:6px 10px 6px 6px;cursor:pointer}.bbs-person.wide{cursor:default;margin-top:6px}

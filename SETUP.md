@@ -514,6 +514,26 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.4.9 (January 2027)
+- **Time zones** page in the tab (The call → Time zones, only in Discord and only for people in the GC): everyone whose time
+  zone is known, grouped by the time it is for them, west to east. Each group shows their time now (with "tomorrow" or
+  "yesterday" when their date isn't yours, and a sun or moon for day or night), the zone's name and UTC offset, how far ahead
+  or behind you it is, and who's in it (click someone for their profile). It moves on each minute. People with no known time
+  zone don't show.
+- **Where time zones come from:**
+  - BetterBAC sends yours (from the computer's clock settings, like `America/New_York`) with a report: when BetterBAC starts
+    with a new one, when it changes, and once a day. Settings → You → "Share my time zone" (on by default); off sends `""`,
+    which hides you even if an admin added one.
+  - Admins add one for someone (Admin → Time zones: pick the person, type or pick the zone). If both exist, the one that
+    changed last shows, so an admin can fix a wrong one and it stays until that person's own computer changes zones.
+- Server: `bb_tz` (made by itself): `self`, `self_at` (only when it changes), `off`, `admin`, `admin_at`. Zones are checked
+  against the clock's own list (anything else is ignored or refused). `GET /bb/tz?key=` is for installs of people in the GC
+  (people who opted out don't show), `POST /bb/admin/tz {uid, tz}` adds or removes (`tz: ""`) the admin one, and
+  `/bb/admin/people` includes everyone's `tz` rows. privacy.html says so (and mentions muted and deafened from 0.4.8).
+- The admin part's notes ("Saved.") stay for a few seconds after a change instead of disappearing right away.
+- The live page's TV mode: the Today and This week lists are centered at the same width (they sat at the left, the first one
+  wider), and their call times keep counting for whoever's in the call (never going back between checks).
+
 ### BetterBAC 0.4.8 (January 2027)
 - **Today / This week / This month / All time** on the Overview's Today card. The totals and the list are the same numbers as
   the leaderboards (`tot` and `lb` in `/bb/stats`, so they keep counting the same way); "most at once" is the period's biggest
