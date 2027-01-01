@@ -1,9 +1,0 @@
-# Only for the backup: tells wrangler which database "bac-db" is.
-# Copy the database_id line from [[d1_databases]] in bac-game\server\wrangler.toml.
-name = "bac-backups"
-compatibility_date = "2024-01-01"
-
-[[d1_databases]]
-binding = "DB"
-database_name = "bac-db"
-database_id = "PASTE_THE_DATABASE_ID_HERE"
