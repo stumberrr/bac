@@ -514,6 +514,27 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - The tab item is placed the moment Discord draws the DM list (in the page watcher), so it doesn't pop in a second later.
 - The download page asks for the plugin file with a cache-buster, so it always shows (and downloads) the newest version.
 
+### BetterBAC 0.5.0 (January 2027)
+- **Last week** on the Overview: the last full week (Sunday to Saturday; nothing before `HIST_START`, so the first one is
+  January 1–2 and shows from Sunday, January 3). Everyone's time together (up or down from the week before, in whole percents
+  rounded toward 0, when BetterBAC has both whole weeks), the most at once, messages, the average number of people, the
+  busiest day, the top 3 in the call and in messages (`/bb/range`, asked once per week), and what happened that week (from
+  the activity feed). It hides when there's nothing to show.
+- **Busiest times** on History: each day of the week and hour, the average number of people in the call (everyone's time ÷
+  the time BetterBAC watched, never rounded up), with the busiest hour, what right now is usually like, and a square on now.
+  Shown in your time when you're a whole number of hours from New York (otherwise in New York time, and it says so).
+  - Server: `GET /bb/busy` (the same answer for 10 minutes): `cells[day of the week][hour] = [everyone's time, watched]`, in
+    New York hours, from `bb_hour` and `bb_hcov`. Days from before each hour's watching was counted count in full when
+    BetterBAC watched at least 98% of the day; the hour that's still going doesn't count yet.
+- **Celebrations when several happen at once:** the same achievement for several people is one popup ("BrandonMP611 and
+  stumberrr both got it", up to 3 pictures); while more are waiting, each shows shorter (7 seconds, 5 for big numbers);
+  Mortimer says his line once per 30 seconds (the chime for the rest); more than 5 waiting: the first 4, then "And 3 more".
+  The live record crowd popup words its names the same way.
+- **BAC GC button** in Discord's top bar, just before Inbox: takes you straight to the BAC GC, with Discord's tooltip ("BAC
+  GC"). It copies Inbox's look, and only shows if you're in the GC. Settings → Around Discord → "BAC GC button" (on). It's
+  found by Inbox's label (English Discord) or Help's link to Discord's support site; Copy timer info now includes the top
+  bar's buttons, in case Discord moves them.
+
 ### BetterBAC 0.4.9 (January 2027)
 - **Time zones** page in the tab (The call → Time zones, only in Discord and only for people in the GC): everyone whose time
   zone is known, grouped by the time it is for them, west to east. Each group shows their time now (with "tomorrow" or

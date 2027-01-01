@@ -535,6 +535,29 @@ async function dayInfo(req, env, H, url) {
 /* ---------- GET /bb/range?from=YYYY-MM-DD&to=YYYY-MM-DD: any stretch of days (a week, a month, all time) for everyone ---------- */
 const RANGE_KEEP = 3 * 60e3, rangeCache = new Map();   // the same stretch asked again within 3 minutes: the same answer (All time is a lot to add up)
 function rangeOut(req, env, H, ck, j) { rangeCache.set(ck, { at: Date.now(), j }); if (rangeCache.size > 40) rangeCache.delete(rangeCache.keys().next().value); return H.json(req, env, j); }
+/* ---------- GET /bb/busy: when the call is busiest: each day of the week and hour (New York time), everyone's time and how long BetterBAC watched ---------- */
+let busyCache = null;   // (the same answer for 10 minutes: it changes slowly)
+async function busyInfo(req, env, H) {
+  const now = Date.now();
+  if (busyCache && now - busyCache.at < 10 * 60e3) return H.json(req, env, busyCache.j);
+  const [hr, hc, gd] = await Promise.all([env.DB.prepare("SELECT day, h, ms FROM bb_hour").all(), env.DB.prepare("SELECT day, h, ms FROM bb_hcov").all(), env.DB.prepare("SELECT day, covered FROM bb_gday WHERE covered > 0").all()]);
+  const hour = new Map(hr.results.map(r => [r.day + "|" + r.h, r.ms])), cov = new Map(hc.results.map(r => [r.day + "|" + r.h, r.ms]));
+  const full = new Set(gd.results.filter(g => g.covered >= 0.98 * 864e5).map(g => g.day));   // (days from before each hour's watching was counted: all of it, if BetterBAC watched all day)
+  const days = [...new Set([...gd.results.map(g => g.day), ...hc.results.map(r => r.day)])].sort(), n = et(now), cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => [0, 0]));
+  let used = 0;
+  for (const d of days) {
+    const wd = new Date(d + "T12:00:00Z").getUTCDay(); let any = false;
+    for (let h = 0; h < 24; h++) {
+      if (d > n.day || (d === n.day && h >= n.h)) continue;   // (the hour that's still going, and later)
+      const c = cov.has(d + "|" + h) ? cov.get(d + "|" + h) : full.has(d) ? 36e5 : 0; if (c <= 0) continue;
+      cells[wd][h][0] += hour.get(d + "|" + h) || 0; cells[wd][h][1] += c; any = true;
+    }
+    if (any) used++;
+  }
+  const j = { days: used, from: days[0] || null, cells };   // cells[day of the week, 0 = Sunday][hour] = [everyone's time, watched]
+  busyCache = { at: now, j }; return H.json(req, env, j);
+}
+
 async function rangeInfo(req, env, H, url) {
   const from = String(url.searchParams.get("from") || ""), to = String(url.searchParams.get("to") || from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return H.fail(req, env, 400, "Bad dates.");
@@ -941,6 +964,7 @@ export async function bbRoute(req, env, ctx, url, path, m, H) {
   if (path === "/bb/person" && m === "GET") return person(req, env, H, url);
   if (path === "/bb/day" && m === "GET") return dayInfo(req, env, H, url);
   if (path === "/bb/range" && m === "GET") return rangeInfo(req, env, H, url);
+  if (path === "/bb/busy" && m === "GET") return busyInfo(req, env, H);
   if (path.startsWith("/bb/admin/")) { const r = await admin(req, env, H, url, m); if (path === "/bb/admin/call" && r.status === 200) later(); return r; }
   if (path.startsWith("/bb/link/")) { const r = await link(req, env, H, url, m); if (r) return r; }
   const r = await mine(req, env, H, url, m); if (r) return r;
