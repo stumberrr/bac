@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.7
+ * @version 0.6.8
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -66,7 +66,7 @@ const FEATURES = [
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
   ["tempMute", "Temp mute", "Right-click someone: mute them just for you for 10 minutes, an hour, the rest of the day, or as long as you pick. They're unmuted by themselves when it's up."],
   ["passAlerts", "Leaderboard passes", "A card when you pass someone or someone passes you, on any leaderboard, at any spot."],
-  ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down."],
+  ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down, and \u201chey look\u201d when two others in a top 10 switch places."],
   ["top3Alerts", "Top 10 changes", "A card when two people in the top 10 of any leaderboard switch places."],
   ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d)."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
@@ -304,7 +304,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.8", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -662,8 +662,8 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     const room = Math.max(0, 4 - this.shown.length), mine = cards.filter(c => c.good !== undefined), rest = cards.filter(c => c.good === undefined), pick = [...mine, ...rest].slice(0, room);   // (at most 4 cards a minute: yours first)
     for (const c of pick) { this.shown.push(now); Notes.show({ pic: c.p, title: c.title, text: c.text, buttons: [["See it", () => this.open(c.key, c.u)]], key: "pass:" + c.key + c.u, ms: 15000 }); }
     if (cards.length > pick.length && room) Notes.show({ title: `And ${cards.length - pick.length} more leaderboard ${cards.length - pick.length === 1 ? "change" : "changes"}`, text: "They're on the Leaderboards page.", buttons: [["See it", () => Tab.openSide("boards")]], key: "pass+", ms: 15000 });
-    const m = pick.find(c => c.good !== undefined);
-    if (m && settings.passSounds !== false && now - this.snd > 15000) { this.snd = now; Clips.play(m.good ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {}); }   // (a good sound up, a bad one down)
+    const m = pick.find(c => c.good !== undefined) || pick[0];
+    if (m && settings.passSounds !== false && now - this.snd > 15000) { this.snd = now; Clips.play(m.good === undefined ? "poly/sfx/vo-heylook.mp3" : m.good ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {}); }   // (a good sound when you move up, a bad one down, "hey look" when two others switch)
   },
 };
 

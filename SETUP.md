@@ -611,6 +611,10 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   going are sent while the ring hasn't been on a minute straight, with a pause about every 30 seconds.
 - The profile card (Copy card on a profile) already existed; BAC TV refreshes its leaderboards every minute (live.html).
 
+### BetterBAC 0.6.8
+- Leaderboard pass sounds for everyone's cards too: "hey look" (BACopoly) when two others in a top 10 switch places
+  (your own moves still play "hooray" up and "ohhh" down, and win when both happen; one sound per 15 seconds at most).
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
