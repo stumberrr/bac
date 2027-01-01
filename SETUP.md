@@ -650,6 +650,11 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
   (Bronze, Silver, Gold, Platinum, Emerald, Ruby, Amethyst, Diamond, Legend) for call time, messages, streak, longest
   session, talking and days in the call, each with a ring showing how close the next tier is. Worked out from the stats.
 
+### BetterBAC 0.7.4
+- **BAC Wrapped**: a button on every profile. Slides (click to go on) for this month or any year: time in the call and
+  days, biggest day, longest session, messages, night owl time, top call buddy, call time rank, best progress badge.
+  Made from the profile's own data (`/bb/person`), nothing new on the server.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after
