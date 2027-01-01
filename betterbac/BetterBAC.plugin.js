@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.6.0
+ * @version 0.6.2
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -65,8 +65,10 @@ const FEATURES = [
   ["streakSaver", "Streak reminder", "If you're on a streak and haven't been in the call yet today, a reminder at 9 PM New York time (streak days end at midnight there).", false],
   ["awaySummary", "While you were away", "When you open Discord after 3 hours or more, one popup with what happened in the BAC call since."],
   ["tempMute", "Temp mute", "Right-click someone: mute them just for you for 10 minutes, an hour, the rest of the day, or as long as you pick. They're unmuted by themselves when it's up."],
-  ["passAlerts", "Leaderboard passes", "A card when someone passes you on an all-time leaderboard, or you pass someone."],
-  ["top3Alerts", "Top 3 changes", "A card when the top 3 of an all-time leaderboard changes."],
+  ["passAlerts", "Leaderboard passes", "A card when you pass someone or someone passes you, on any leaderboard, at any spot."],
+  ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down."],
+  ["top3Alerts", "Top 10 changes", "A card when two people in the top 10 of any leaderboard switch places."],
+  ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d)."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
   ["milestones", "Milestone popups", "A popup when the call hits a milestone, like 400 days."],
   ["cheers", "Celebrate each other", "A popup when someone in the GC earns an achievement or hits a big number: every 1,000 messages, every day and every 100 hours in the call. Only while you're in the call or looking at the GC."],
@@ -235,7 +237,7 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
-    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(); if (sp) body.speech = sp; }
+    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
     if (tz !== null && (tz !== this.tzSent || now - this.tzAt > 864e5)) body.tz = tz;
     this.lastSent = now;
@@ -297,7 +299,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.6.0", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.6.2", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -400,7 +402,7 @@ const TopBtn = {
 // the server counts one BetterBAC's at a time, so two people with BetterBAC in the call don't count it twice.
 const Talk = {
   on: {}, run: {}, acc: {}, log: [], sb: {}, sp: {}, best: {}, done: {},
-  NOISE: 30e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 30 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
+  NOISE: 90e3, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 90 seconds straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
     if (!e || (e.context && e.context !== "default") || !this.here()) return;
@@ -577,42 +579,69 @@ const Away = {
 // Suggestions: a card when an admin answers one you sent (added, fixed, seen, declined, or their own words), and for admins a
 // card for each new suggestion (BetterBAC's and the games'). Checked 20 seconds after Discord starts and every 10 minutes after;
 // what's been seen once isn't said again (the first check only remembers what's there).
-const Passes = {
-  at: 0, busy: false, prev: null, said: {},
-  BOARDS: [["time", "Call time", s => (s.lb || {}).time], ["msgs", "Messages", s => (s.lb || {}).msgs], ["talk", "Talking", s => (s.talk || {}).all], ["speech", "Longest speech", s => (s.lb || {}).speech], ["long", "Longest session", s => (s.lb || {}).long], ["streak", "Streaks", s => (s.lb || {}).streak]],
+const Passes = {   // every leaderboard as it is right now (the server's numbers + what this install saw since), every 5 seconds
+  at: 0, sAt: 0, busy: false, s: null, prev: null, day: null, said: {}, snd: 0, shown: [],
+  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks" },
+  PER: { day: " today", week: " this week", month: " this month", all: "" },
   tick(now) {
-    if ((!settings.passAlerts && !settings.top3Alerts) || this.busy || now - this.at < 2 * MIN || !Reporter.okAt || !Discord.gc()) return;
-    this.at = now; this.busy = true;
-    P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) this.look(r.j, Date.now()); }).catch(() => {}).then(() => { this.busy = false; });
+    if ((!settings.passAlerts && !settings.top3Alerts) || !Reporter.okAt || !Discord.gc()) { this.prev = null; return; }
+    if (!this.busy && now - this.sAt >= 60e3) { this.busy = true; this.sAt = now; P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) this.s = r.j; }).catch(() => {}).then(() => { this.busy = false; }); }
+    if (!this.s || now - this.at < 5000) return; this.at = now;
+    try { this.look(this.s, now); } catch (e) { P.log("passes", e); }
   },
+  boards(s, now) {
+    const lb = s.lb || {}, td = s.today || {}, tk = s.talk || {}, ppl = s.people || {}, ok = u => !!ppl[u], same = s.day === et(now).day;
+    const live = new Set(Discord.inCall()), on = !!Discord.call(), ref = s.proc || s.at, starts = new Map((s.inNow || []).map(x => [x[0], x[1]]));
+    const msgs = same && s.msgMax ? Reporter.seenAfter(s.msgMax) : {}, talk = same && tk.at ? Talk.since(tk.at, now) : {}, sp = Talk.current(now);
+    const src = { "time|day": td.time, "time|week": lb.week, "time|month": lb.month, "time|all": lb.time, "msgs|day": td.msgs, "msgs|week": lb.weekMsgs, "msgs|month": lb.monthMsgs, "msgs|all": lb.msgs, "talk|day": tk.day, "talk|week": tk.week, "talk|month": tk.month, "talk|all": tk.all, "speech|": lb.speech, "long|": lb.long, "streak|": lb.streak };
+    const out = {};
+    for (const [key, list] of Object.entries(src)) {
+      const m = key.split("|")[0], add = m === "msgs" ? msgs : m === "talk" ? talk : m === "speech" ? sp : null, vals = new Map();
+      for (const x of list || []) {
+        let v = x[1]; const u = String(x[0]);
+        if (m === "time" && on && live.has(u)) v += Math.max(0, now - ref);
+        if (m === "long" && on && live.has(u) && starts.get(u)) v = Math.max(v, now - starts.get(u));
+        if (add && (m === "speech" ? (add[u] || 0) > v : add[u])) v = m === "speech" ? add[u] : v + add[u];
+        vals.set(u, v);
+      }
+      if (add) for (const [u, v] of Object.entries(add)) if (!vals.has(u) && v > 0 && ok(u)) vals.set(u, v);
+      out[key] = [...vals].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    }
+    return out;
+  },
+  label(key) { const [m, p] = key.split("|"); return this.M[m] + (p ? this.PER[p] : ""); },
   cool(k, now, ms) { if (this.said[k] && now - this.said[k] < ms) return false; this.said[k] = now; return true; },   // (two people close together swapping back and forth: once in a while, not every time)
-  open(k, u) { Tab.openSide("boards"); setTimeout(() => { const s = Tab.sideUi; if (s && s.goBoard) s.goBoard(k, "all", u); }, 700); },
+  open(key, u) { const [m, p] = key.split("|"); Tab.openSide("boards"); setTimeout(() => { const s = Tab.sideUi; if (s && s.goBoard) s.goBoard(m, p || "all", u); }, 700); },
   look(s, now) {
-    const me = Discord.me(), cur = {};
-    for (const [k, , get] of this.BOARDS) cur[k] = (get(s) || []).slice(0, 50).map(x => String(x[0]));
-    const prev = this.prev; this.prev = cur; if (!prev) return;   // (the first look only remembers)
-    const mine = [], top = [];
-    for (const [k, label] of this.BOARDS) {
-      const a = prev[k] || [], b = cur[k] || []; if (!a.length || !b.length) continue;
-      const ra = new Map(a.map((u, i) => [u, i])), rb = new Map(b.map((u, i) => [u, i])), was = ra.has(me) ? ra.get(me) : 1e9;
-      if (settings.passAlerts && rb.has(me)) {
-        const at = rb.get(me);
-        for (const [u, i] of rb) {
-          if (u === me) continue;
-          const before = ra.has(u) ? ra.get(u) : 1e9;
-          if (before > was && i < at && this.cool(`${k}|${u}`, now, 30 * MIN)) { mine.push({ u, title: `${nameOf(u)} passed you on ${label}`, text: `You're #${at + 1} now.`, k }) }
-          else if (before < was && i > at && this.cool(`${k}|${u}`, now, 30 * MIN)) { mine.push({ u, title: `You passed ${nameOf(u)} on ${label}`, text: `You're #${at + 1} now.`, k }) }
+    const me = Discord.me(), cur = this.boards(s, now);
+    if (!this.prev || this.day !== s.day) { this.prev = cur; this.day = s.day; return; }   // (the first look, or a new day: only remember)
+    const prev = this.prev; this.prev = cur;
+    const cards = [];
+    for (const key of Object.keys(cur)) {
+      const a = prev[key] || [], b = cur[key] || []; if (!a.length || !b.length) continue;
+      const ra = new Map(a.map((u, i) => [u, i])), rb = new Map(b.map((u, i) => [u, i])), r = u => (ra.has(u) ? ra.get(u) : 1e9), label = this.label(key);
+      // you, at any spot: up or down
+      if (settings.passAlerts && rb.has(me) && r(me) !== rb.get(me)) {
+        const at = rb.get(me), up = at < r(me), who = b.filter(u => u !== me && (up ? r(u) < r(me) && rb.get(u) > at : r(u) > r(me) && rb.get(u) < at));
+        if (who.length && this.cool(`${key}|me|${who[0]}`, now, 15 * MIN)) {
+          const more = who.length > 1 ? ` and ${who.length - 1} more` : "";
+          cards.push({ u: who[0], key, good: up, title: up ? `You passed ${nameOf(who[0])}${more} on ${label}` : `${nameOf(who[0])}${more} passed you on ${label}`, text: `You're #${at + 1} now.` });
         }
       }
-      if (settings.top3Alerts && a.slice(0, 3).join() !== b.slice(0, 3).join()) {
-        const i = [0, 1, 2].find(j => a[j] !== b[j]), u = b[i];
-        const meIn = a.slice(0, 3).includes(me) || b.slice(0, 3).includes(me);
-        if (u && !meIn && this.cool(`${k}|top3`, now, 10 * MIN)) top.push({ u, title: i === 0 ? (u === me ? `You're the new #1 on ${label}` : `${nameOf(u)} is the new #1 on ${label}`) : `${u === me ? "You" : nameOf(u)} moved up to #${i + 1} on ${label}`, text: a[i] ? `Passing ${a[i] === me ? "you" : nameOf(a[i])}.` : "", k });
+      // everyone: two people in the top 10 switching places
+      if (settings.top3Alerts) for (const u of b.slice(0, 10)) {
+        if (u === me) continue; const i = rb.get(u);
+        const v = a.find(x => x !== me && x !== u && r(x) < 10 && r(x) < r(u) && rb.get(x) > i);   // (they were above u, now below)
+        if (v && this.cool(`${key}|${u}|${v}`, now, 15 * MIN)) { cards.push({ u, key, title: `${nameOf(u)} passed ${nameOf(v)} on ${label}`, text: `${nameOf(u)} is #${i + 1} now.` }); break; }   // (one per leaderboard at a time)
       }
     }
-    const all = [...mine, ...top];
-    for (const c of all.slice(0, 3)) Notes.show({ pic: picOf(c.u), title: c.title, text: c.text, buttons: [["See it", () => this.open(c.k, c.u)]], key: "pass:" + c.k + c.u, ms: 15000 });
-    if (all.length > 3) Notes.show({ title: `And ${all.length - 3} more leaderboard changes`, text: "They're on the Leaderboards page.", buttons: [["See it", () => Tab.openSide("boards")]], key: "pass+", ms: 15000 });
+    if (!cards.length) return;
+    this.shown = this.shown.filter(x => now - x < MIN);
+    const room = Math.max(0, 4 - this.shown.length), mine = cards.filter(c => c.good !== undefined), rest = cards.filter(c => c.good === undefined), pick = [...mine, ...rest].slice(0, room);   // (at most 4 cards a minute: yours first)
+    for (const c of pick) { this.shown.push(now); Notes.show({ pic: picOf(c.u), title: c.title, text: c.text, buttons: [["See it", () => this.open(c.key, c.u)]], key: "pass:" + c.key + c.u, ms: 15000 }); }
+    if (cards.length > pick.length && room) Notes.show({ title: `And ${cards.length - pick.length} more leaderboard ${cards.length - pick.length === 1 ? "change" : "changes"}`, text: "They're on the Leaderboards page.", buttons: [["See it", () => Tab.openSide("boards")]], key: "pass+", ms: 15000 });
+    const m = pick.find(c => c.good !== undefined);
+    if (m && settings.passSounds !== false && now - this.snd > 15000) { this.snd = now; Clips.play(m.good ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {}); }   // (a good sound up, a bad one down)
   },
 };
 
@@ -671,6 +700,8 @@ const SugAlerts = {
     for (const sg of r.j.list || []) for (const x of sg.replies || []) { const k = `${sg.id}|${x.kind}|${x.at}`; keys.push(k); if (seen && !seen.includes(k)) fresh.push([sg, x]); }
     P.save("sugSeen", keys.slice(-300));
     for (const [sg, x] of fresh.slice(-3)) Notes.show({ title: x.kind === "custom" ? "A reply to your suggestion" : `Your suggestion ${WORD[x.kind] || "got a reply"}`, text: x.msg, lines: [`You wrote: \u201c${this.clip(sg.text, 90)}\u201d`], buttons: [["See it", () => Tab.openSide("suggest"), true]], key: "sug" + sg.id, ms: 30000 });
+    const last = fresh.length ? fresh[fresh.length - 1][1] : null, SND = { added: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], fixed: ["poly/sfx/vo-wedidit.mp3", "audio/stumberr-approved.mp3"], declined: ["poly/sfx/vo-sofunny.mp3"] };
+    if (last && settings.sugSounds !== false && SND[last.kind]) { const l = SND[last.kind]; Clips.play(l[Math.floor(Math.random() * l.length)]).catch(() => {}); }   // (50/50 when there are two)
   },
   async admin() {
     const r = await P.json(CONFIG.API + "/bb/admin/sugnew", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key }) }); if (!r.ok) return;
@@ -1599,7 +1630,7 @@ const StatsUI = {
         const rows = (s.heat || []).filter(x => x[0] >= from && x[0] <= t && x[0] >= HIST_START); return avgText(rows.reduce((a, x) => a + (x[1] || 0), 0), rows.reduce((a, x) => a + (x[4] || 0), 0));
       })();
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b data-lvm="${tot[1]}">${nf(tot[1] + Object.values(la.msgs).reduce((a, v) => a + v, 0))}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
-      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 30 seconds straight (like white noise or music in a mic).</p>';
+      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 90 seconds straight (like white noise or music in a mic).</p>';
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
       if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
@@ -2162,8 +2193,8 @@ const StatsUI = {
           ui.upTill = ui.upTill || {};
           for (const el of $$(".bbs-lb [data-lvu]")) {
             const u = el.dataset.lvu, r = by.get(u); if (!r) continue; const tx = f(r[0]);
-            if (el.textContent !== tx) { if (ui.metric === "msgs" && el.textContent) ui.upTill[u] = now + 4000; el.textContent = tx; }
-            const up = ui.metric === "msgs" ? (ui.upTill[u] || 0) > now : ui.metric === "talk" ? talking.has(u) : talking.has(u) && r[0] > r[1];
+            if (el.textContent !== tx) { if (el.textContent) ui.upTill[u] = now + (ui.metric === "msgs" ? 4000 : 1600); el.textContent = tx; }
+            const up = (ui.upTill[u] || 0) > now;   // (glows only while the number is actually going up)
             if (el.classList.contains("bbs-up") !== up) el.classList.toggle("bbs-up", up);
           }
         }
@@ -2457,7 +2488,7 @@ const SettingsPage = {
       for (const uid of list) { const p = Discord.person(uid) || [], n = p[1] || p[0] || ((Cheers.latest() || {}).people || {})[uid]?.n || uid, rm = h("button", "bbs-btn sm", "Remove"); rm.onclick = () => { Alerts.toggle(uid); fillStars(); }; row(starBox, n, "", rm, "sub"); }
     };
     fillStars(); this.again2 = fillStars;
-    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "top3Alerts", "sugAlerts"]);
+    toggles(al, ["streakSaver", "awaySummary", "passAlerts", "passSounds", "top3Alerts", "sugAlerts", "sugSounds"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));

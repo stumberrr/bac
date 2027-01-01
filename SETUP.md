@@ -570,6 +570,18 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 - Numbers going up right now glow green and pulse: call times of people in the call (leaderboards, profiles), a longest
   session that's still going, talking while someone's ring is on, a longest speech being beaten, and a new message (4 seconds).
 
+### BetterBAC 0.6.1 and 0.6.2
+- Suggestion reply sounds (on): "we did it" or "Stumberr approved" (50/50) when your suggestion is added or fixed,
+  "that is just so funny" when it's declined (BACopoly's and KTCA's clips, from the site).
+- Leaderboard passes now use the live leaderboards (every 5 seconds, every leaderboard and period): a card when you pass
+  someone or someone passes you, at any spot, with a good sound up (BACopoly's "hooray") and a bad one down ("ohhh");
+  and for everyone in the GC, a card when two people in a top 10 switch places. At most 4 cards a minute (yours first),
+  the same two people on the same leaderboard once per 15 minutes, nothing on the first look or when a new day starts.
+- Longest speech fixes: speeches are taken from every BetterBAC in the call (before, only from the one counting talking,
+  which could be an older version that doesn't send them); a newer BetterBAC takes over counting talking from an older
+  one, and one that hears everyone from one with someone temp muted (`lm`); the noise rule is a ring on for 90 seconds
+  straight (30 was catching real talking and push-to-talk); the glow only shows while a number is going up.
+
 ### The live page, January 2027 update
 - **Tonight's "weather"** under the clock: "Tonight: busy · usually 4.1 people around 9 PM" (from `/bb/busy`, every 30
   minutes, in your time when you're a whole number of hours from New York). Tonight is 6 PM to midnight (the rest of it after

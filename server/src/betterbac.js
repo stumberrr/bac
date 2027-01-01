@@ -243,12 +243,18 @@ async function talkNews(env, now, b, k, S, opted, me) {
   if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
   let T = {}; try { T = JSON.parse(S.talk || "{}") || {}; } catch { T = {}; }
   const lead = T.lead || {}, mine = lead.k === k.hash;
-  if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD) return;   // (another BetterBAC is counting it)
   const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)
   for (const [u, v] of Object.entries(b.talk).slice(0, 40)) { const ms = Math.floor(+v); if (SNOW.test(u) && ms > 0 && !opted.has(u)) add.push([u, Math.min(ms, cap)]); }
   const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 30 * 60e3 && at <= now && !opted.has(u)) sps.push([u, ms, at]); }   // each person's longest speech since its last report
+  const ver = x => String(x || "0").split(".").map(n => parseInt(n, 10) || 0), newer = (x, y) => { const a = ver(x), c = ver(y); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (c[i] || 0)) return (a[i] || 0) > (c[i] || 0); return false; };
+  const steal = (lead.lm > 0 && !(+b.lm > 0)) || newer(b.v, lead.v);   // (a newer BetterBAC counts better: soundboards, noise; and one that hears everyone beats one with someone muted)
+  if (lead.k && !mine && now - (lead.at || 0) <= TALK_LEAD && !steal) {   // another BetterBAC is counting talking: from this one, only its longest speeches (the longest is the longest, whoever saw it)
+    let ch = false; T.best = T.best || {}; for (const [u, ms, at] of sps) if (!T.best[u] || ms > T.best[u][0]) { T.best[u] = [ms, at]; ch = true; }
+    if (ch) await setState(env, "talk", JSON.stringify(T)).run();
+    return;
+  }
   if (!add.length && !sps.length && mine && now - (lead.at || 0) < 60e3) return;   // (nothing new, and it counted a minute ago)
-  T.lead = { k: k.hash, at: now }; T.all = T.all || {}; T.best = T.best || {};
+  T.lead = { k: k.hash, at: now, lm: Math.max(0, Math.floor(+b.lm || 0)), v: String(b.v || "").slice(0, 16) }; T.all = T.all || {}; T.best = T.best || {};
   for (const [u, ms, at] of sps) if (!T.best[u] || ms > T.best[u][0]) T.best[u] = [ms, at];
   const st = [], day = et(now).day;
   if (add.length) {
