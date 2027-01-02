@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.8.4
+ * @version 0.8.5
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -46,7 +46,7 @@ const CONFIG = {
   CHANGE_WAIT: 3e3,            // someone joined or left: wait 3 seconds for more changes, then tell the server
   SERVER_GAP: 9e3,             // the server takes one report per install every 8 seconds
   STATS_EVERY: 60e3,           // the tab refreshes its leaderboards every minute while it's open
-  UPDATE_EVERY: 36e5,          // look for a new version every hour (and when Discord starts)
+  UPDATE_EVERY: 15 * 60e3,     // look for a new version every 15 minutes (and when Discord starts)
   // the call-day colors, same as Keep the Call Alive's LOGO_COLORS: a new gradient every 100 days [left, right, text]
   GRADIENTS: [["#000000", "#3533CD", "#D9FFFF"], ["#224AA8", "#B56FDC", "#A7D8FF"], ["#6815BB", "#F42400", "#FFBD59"], ["#60FFEC", "#E077FF", "#FAE46C"]],
 };
@@ -212,7 +212,7 @@ const ago = ms => { const s = Math.floor((Date.now() - ms) / SEC); return s < 60
 /* ============================================== 5. THE REPORTER ============================================== */
 // Tells the BAC server what this Discord sees. Never talks to Discord.
 const Reporter = {
-  seen: [], skew: 0,
+  seen: [], skew: 0, firsts: [], firstSent: new Set(),
   seenAfter(id) {   // messages seen here that are newer than the server's newest counted one: {uid: count}
     const out = {}; let top; try { top = BigInt(id); } catch { return out; }
     for (let i = this.seen.length - 1; i >= 0; i--) { const [m, u] = this.seen[i]; let v; try { v = BigInt(m); } catch { continue; } if (v <= top) break; out[u] = (out[u] || 0) + 1; }
@@ -245,7 +245,7 @@ const Reporter = {
       const stale = now - this.peopleAt > 30 * MIN;
       if (mk !== this.lastMembers || stale) body.members = members;
       if (pk !== this.lastPeople || stale) body.people = people;
-      body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500);
+      body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500); if (this.firsts.length) body.firsts = this.firsts.slice(0, 10);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
     const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(now); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
     const er = Errs.take(); if (er) body.errs = er;
@@ -262,6 +262,7 @@ const Reporter = {
       else {
         this.status = "ok"; this.okAt = now;
         if (body.msgs) this.queue.splice(0, body.msgs.length);
+        if (body.firsts) this.firsts.splice(0, body.firsts.length);
         if (body.del) this.dels.splice(0, body.del.length);
         if (body.ended) this.ended = null;
         if (body.members) this.lastMembers = mk;
@@ -292,6 +293,12 @@ const Reporter = {
         if (!m.author || ![0, 19].includes(m.type) || at < since || at > this.startedAt || this.sent.has(String(m.id))) continue;   // (after this started, they came in live)
         this.sent.add(String(m.id)); this.queue.push([String(m.id), String(m.author.id)]); n++;
       }
+      // the first real message after a midnight (New York time), when this page also has the one before it: the first of that day, sent even if it's too old to count (up to 30 hours)
+      const page = e.messages.filter(m => m && /^\d{17,20}$/.test(String(m.id))).map(m => [snowAt(String(m.id)), m]).sort((a, b) => a[0] - b[0]);
+      for (let i = 1, day = null; i < page.length; i++) {
+        const [at, m] = page[i]; if (et(page[i - 1][0]).day !== et(at).day) day = et(at).day;
+        if (day && day === et(at).day && m.author && [0, 19].includes(m.type)) { if (at > Date.now() - 30 * HOUR && !this.firstSent.has(String(m.id))) { this.firstSent.add(String(m.id)); this.firsts.push([String(m.id), String(m.author.id)]); n++; } day = null; }
+      }
       if (n || this.ended) this.soonish(3000);
     });
     Discord.on("MESSAGE_DELETE", e => { if (isGC(e.channelId) && e.id) this.dels.push(String(e.id)); });
@@ -311,7 +318,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.8.4", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.8.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -635,7 +642,7 @@ const Away = {
 // what's been seen once isn't said again (the first check only remembers what's there).
 const Passes = {   // every leaderboard as it is right now (the server's numbers + what this install saw since), every 5 seconds
   at: 0, sAt: 0, busy: false, s: null, prev: null, day: null, said: {}, snd: 0, shown: [],
-  M: { time: "Call time", msgs: "Messages", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks", duos: "Best duos", stream: "Screen sharing", cam: "Camera" },
+  M: { time: "Call time", msgs: "Messages", mstreak: "Message streak", first: "First message of the day", talk: "Talking", speech: "Longest speech", long: "Longest session", streak: "Streaks", duos: "Best duos", stream: "Screen sharing", cam: "Camera" },
   PER: { day: " today", week: " this week", month: " this month", all: "" },
   tick(now) {
     if ((!settings.passAlerts && !settings.top3Alerts) || !Reporter.okAt || !Discord.gc()) { this.prev = null; return; }
@@ -648,7 +655,7 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
     const lb = s.lb || {}, td = s.today || {}, tk = s.talk || {}, ppl = s.people || {}, ok = u => !!ppl[u], same = s.day === et(now).day;
     const live = new Set(Discord.inCall()), on = !!Discord.call(), ref = s.proc || s.at, starts = new Map((s.inNow || []).map(x => [x[0], x[1]]));
     const msgs = same && s.msgMax ? Reporter.seenAfter(s.msgMax) : {}, talk = same && tk.at ? Talk.since(tk.at, now) : {}, sp = Talk.current(now);
-    const src = { "time|day": td.time, "time|week": lb.week, "time|month": lb.month, "time|all": lb.time, "msgs|day": td.msgs, "msgs|week": lb.weekMsgs, "msgs|month": lb.monthMsgs, "msgs|all": lb.msgs, "talk|day": tk.day, "talk|week": tk.week, "talk|month": tk.month, "talk|all": tk.all, "speech|": lb.speech, "long|": lb.long, "streak|": lb.streak };
+    const src = { "time|day": td.time, "time|week": lb.week, "time|month": lb.month, "time|all": lb.time, "msgs|day": td.msgs, "msgs|week": lb.weekMsgs, "msgs|month": lb.monthMsgs, "msgs|all": lb.msgs, "talk|day": tk.day, "talk|week": tk.week, "talk|month": tk.month, "talk|all": tk.all, "speech|": lb.speech, "long|": lb.long, "streak|": lb.streak, "mstreak|": lb.mstreak, "first|week": (lb.first || {}).week, "first|month": (lb.first || {}).month, "first|all": (lb.first || {}).all };
     const out = {};
     for (const [key, list] of Object.entries(src)) {
       const m = key.split("|")[0], add = m === "msgs" ? msgs : m === "talk" ? talk : m === "speech" ? sp : null, vals = new Map();
@@ -1871,12 +1878,13 @@ const StatsUI = {
     }
 
     /* ---- leaderboards ---- */
-    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"], ["days", "Days in the call"], ["duos", "Best duos"], ["stream", "Screen sharing"], ["cam", "Camera"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
+    const METRICS = [["time", "Call time"], ["msgs", "Messages"], ["mstreak", "Message streak"], ["first", "First message of the day"], ["talk", "Talking"], ["speech", "Longest speech"], ["long", "Longest session"], ["streak", "Streaks"], ["days", "Days in the call"], ["duos", "Best duos"], ["stream", "Screen sharing"], ["cam", "Camera"]], PERIODS = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]];
     const boardList = s => {   // the list for the metric and period picked
       const lb = s.lb || {}, t = s.today || {};
       if (ui.metric === "time") return { day: t.time, week: lb.week, month: lb.month, all: lb.time }[ui.period] || [];
       if (ui.metric === "msgs") return { day: t.msgs, week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[ui.period] || [];
       if (ui.metric === "talk") return (s.talk || {})[ui.period] || [];
+      if (ui.metric === "first") return (lb.first || {})[ui.period] || [];
       return lb[ui.metric] || [];
     };
     function liveAdd(s) {   // messages and talking seen here since the server counted them (in Discord only): {msgs, talk}
@@ -2053,6 +2061,7 @@ const StatsUI = {
       if (metric === "time") return { day: td.time, week: lb.week, month: lb.month, all: lb.time }[period] || [];
       if (metric === "msgs") return { day: td.msgs, week: lb.weekMsgs, month: lb.monthMsgs, all: lb.msgs }[period] || [];
       if (metric === "talk") return (s.talk || {})[period] || [];
+      if (metric === "first") return (lb.first || {})[period] || [];
       return lb[metric] || [];
     }
     function placesHtml(uid) {   // where someone is on every leaderboard, right now
@@ -2060,7 +2069,7 @@ const StatsUI = {
       const la = liveAdd(s), PER = [["day", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]], rows = [];
       for (const [m, label] of METRICS) {
         if (m === "duos") { const dl = liveDuos(s), i = dl.findIndex(d => d[0] === uid || d[1] === uid); if (i >= 0) { const d = dl[i]; rows.push(`<div class="bbs-place"><span>${esc(label)}</span><span class="bbs-chips"><span data-goboard="duos|">#${i + 1} with ${esc(who(d[0] === uid ? d[1] : d[0]).name)}</span></span></div>`); } continue; }
-        const pers = ["time", "msgs", "talk"].includes(m) ? PER : [["", ""]], chips = [];
+        const pers = ["time", "msgs", "talk", "first"].includes(m) ? PER : [["", ""]], chips = [];
         for (const [p, pl] of pers) { const ll = liveList(listFor(s, m, p || "all"), m, s, la), i = ll.findIndex(x => x[0] === uid); if (i >= 0) chips.push(`<span data-goboard="${m}|${p}">${pl ? esc(pl) + " " : ""}<b>#${i + 1}</b></span>`); }
         if (chips.length) rows.push(`<div class="bbs-place"><span>${esc(label)}</span><span class="bbs-chips">${chips.join("")}</span></div>`);
       }
@@ -2069,7 +2078,7 @@ const StatsUI = {
     const lbSig = ll => ui.metric + "|" + ui.period + "|" + ll.slice(0, 50).map(x => x[0]).join(",");
     function drawBoard() {
       $(".bbs-metric").innerHTML = METRICS.map(([k, l]) => `<button data-metric="${k}" class="${k === ui.metric ? "on" : ""}">${l}</button>`).join("");
-      const byPeriod = ui.metric === "time" || ui.metric === "msgs" || ui.metric === "talk";
+      const byPeriod = ui.metric === "time" || ui.metric === "msgs" || ui.metric === "talk" || ui.metric === "first";
       $(".bbs-period").hidden = !byPeriod;
       $(".bbs-period").innerHTML = PERIODS.map(([k, l]) => `<button data-period="${k}" class="${k === ui.period ? "on" : ""}">${l}</button>`).join("");
       const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
@@ -2085,10 +2094,13 @@ const StatsUI = {
       if (ui.metric === "stream") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time screen sharing in the call. Counted since BetterBAC 0.6.5.</p>';
       if (ui.metric === "cam") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time with a camera on in the call. Counted since BetterBAC 0.6.5. A camera showing the same picture for a minute (frozen, covered or pointed at a wall) doesn\'t count, even when grain or flickering light changes it a little: BetterBAC checks a tiny thumbnail on the screen of someone in the call, and nothing of it leaves their computer.</p>';
       if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 5 minutes straight (like white noise or music in a mic).</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
+      if (ui.metric === "mstreak") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Days in a row with at least one message in the BAC GC (New York days), counted since BetterBAC started counting messages. A streak leaves the board after a whole day with no message.</p>';
+      if (ui.metric === "first") sum.innerHTML = ui.period === "day" ? '<p class="bbs-muted bbs-talknote">Who sent the GC\'s first message after midnight today (New York time).</p>' : '<p class="bbs-muted bbs-talknote">How many days each person sent the GC\'s first message after midnight (New York time), counted since BetterBAC started counting messages. If someone who isn\'t on the leaderboards sent it, nobody gets that day.</p>';
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
-      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : ui.metric === "stream" ? "Nobody's been counted screen sharing yet." : ui.metric === "cam" ? "Nobody's been counted with a camera on yet." : "Nothing here yet."}</li>`; return; }
+      if (!list.length) { ol.innerHTML = `<li class="bbs-muted">${ui.metric === "talk" ? "Nobody's been counted talking yet." : ui.metric === "speech" ? "No speeches counted yet." : ui.metric === "stream" ? "Nobody's been counted screen sharing yet." : ui.metric === "cam" ? "Nobody's been counted with a camera on yet." : ui.metric === "mstreak" ? "No message streaks yet." : ui.metric === "first" ? (ui.period === "day" ? "Nobody has sent a message since midnight yet." : "No first messages counted yet.") : "Nothing here yet."}</li>`; return; }
       const timeBoard = ui.metric === "time" || ui.metric === "long", me = env.me ? env.me() : null;
-      const fmt = { msgs: v => nf(v) + " msgs", streak: v => v + (v === 1 ? " day" : " days"), days: v => nf(v) + (v === 1 ? " day" : " days") }[ui.metric] || (v => hms(v));
+      const nyTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }), days = v => nf(v) + (v === 1 ? " day" : " days");
+      const fmt = { msgs: v => nf(v) + " msgs", streak: days, mstreak: days, days, first: ui.period === "day" ? v => nyTime.format(v) + " ET" : days }[ui.metric] || (v => hms(v));
       const fl = ui.flash && ui.flash.until > Date.now() ? ui.flash.uid : null;
       ol.innerHTML = list.slice(0, 50).map((x, i) => `<li data-p="${esc(x[0])}" class="${x[0] === me ? "me" : ""}${x[0] === fl ? " flash" : ""}"><span class="bbs-rank">#${i + 1}</span>${avatar(x[0])}<span class="bbs-name">${esc(who(x[0]).name)}${who(x[0]).plugin ? '<i class="bbs-has" data-tip="Active BetterBAC User"></i>' : ""}<span class="bbs-bl">${badgeHtml(badgesOf(person(x[0])).filter(b => b[1] !== "b").slice(0, 3))}</span></span><span class="bbs-val"${timeBoard ? ` data-uid="${esc(x[0])}" data-base="${x[2]}" data-kind="${ui.metric}"` : ["msgs", "talk", "speech", "stream", "cam"].includes(ui.metric) ? ` data-lvu="${esc(x[0])}"` : ""}>${fmt(x[1])}</span></li>`).join("");
       tickTimes(Date.now());
