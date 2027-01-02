@@ -44,6 +44,10 @@ export const BB_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_bbmsg_at ON bb_msg (at)",
   // messages from before BetterBAC, typed in by an admin: adj is added to what we count live
   "CREATE TABLE IF NOT EXISTS bb_msgbase (uid TEXT PRIMARY KEY, adj INTEGER NOT NULL, typed INTEGER NOT NULL, at INTEGER NOT NULL)",
+  // the first GC message of each New York day, kept forever (uid '' = someone who opted out sent it, so nobody gets that day)
+  "CREATE TABLE IF NOT EXISTS bb_first (day TEXT PRIMARY KEY, uid TEXT NOT NULL, at INTEGER NOT NULL, id TEXT NOT NULL)",
+  // message streaks: days in a row with a GC message (cur, ending on the day 'last'), and each person's best
+  "CREATE TABLE IF NOT EXISTS bb_mstreak (uid TEXT PRIMARY KEY, cur INTEGER NOT NULL, best INTEGER NOT NULL, last TEXT NOT NULL)",
   // the calls: when each started and ended, and its most people at once
   "CREATE TABLE IF NOT EXISTS bb_calls (msg TEXT PRIMARY KEY, start INTEGER NOT NULL, end INTEGER, end_src TEXT, peak INTEGER NOT NULL DEFAULT 0, peak_at INTEGER, peak_list TEXT)",
   // each day for everyone together: the most people at once (and who), person-time, messages, how long a plugin was watching
@@ -144,6 +148,32 @@ export async function bbUpgrade(env) {   // the big call and its milestones are 
   const r = await env.DB.prepare("INSERT OR IGNORE INTO bb_calls (msg, start, peak) VALUES (?, ?, 0)").bind(FIRST_CALL, snowAt(FIRST_CALL)).run();
   await env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('cur', ?)").bind(FIRST_CALL).run();
   if (r.meta && r.meta.changes) await seedMilestones(env, FIRST_CALL, snowAt(FIRST_CALL));
+  // 0.8.5: first messages of the day and message streaks start with what was counted before them
+  if (!(await env.DB.prepare("SELECT 1 FROM bb_first LIMIT 1").first())) await env.DB.prepare("INSERT OR IGNORE INTO bb_first (day, uid, at, id) SELECT m.day, m.uid, m.at, m.id FROM bb_msg m WHERE m.id = (SELECT id FROM bb_msg x WHERE x.day = m.day ORDER BY x.at, x.id LIMIT 1)").run();
+  if (!(await env.DB.prepare("SELECT 1 FROM bb_mstreak LIMIT 1").first())) {
+    const by = new Map(); for (const x of (await env.DB.prepare("SELECT uid, day FROM bb_day WHERE msgs > 0 ORDER BY uid, day").all()).results) { if (!by.has(x.uid)) by.set(x.uid, []); by.get(x.uid).push(x.day); }
+    const st = [...by].map(([uid, days]) => { const k = streakOf(days); return env.DB.prepare("INSERT OR IGNORE INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?)").bind(uid, k.cur, k.best, k.last); });
+    if (st.length) await env.DB.batch(st);
+  }
+}
+function streakOf(days) {   // days (oldest first) -> the streak ending on the last one, the best streak, and that last day
+  let cur = 0, best = 0, prev = null; for (const d of days) { cur = prev && addDays(prev, 1) === d ? cur + 1 : 1; if (cur > best) best = cur; prev = d; }
+  return { cur, best, last: prev || "" };
+}
+async function noteFirsts(env, list) {   // [{ day, uid, at, id }]: keep the earliest message of each New York day
+  const early = new Map(); for (const x of list) { const e = early.get(x.day); if (!e || x.at < e.at || (x.at === e.at && x.id < e.id)) early.set(x.day, x); }
+  if (early.size) await env.DB.batch([...early.values()].map(x => env.DB.prepare("INSERT INTO bb_first (day, uid, at, id) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET uid = excluded.uid, at = excluded.at, id = excluded.id WHERE excluded.at < bb_first.at OR (excluded.at = bb_first.at AND excluded.id < bb_first.id)").bind(x.day, x.uid, x.at, x.id)));
+}
+async function mstreaks(env, days, force) {   // days: Map uid -> Set of days they just messaged on. A streak is worked out again from their days with messages only when it could have changed
+  const uids = [...days.keys()]; if (!uids.length) return;
+  const had = new Map((await env.DB.prepare(`SELECT uid, last FROM bb_mstreak WHERE uid IN (${inList(uids.length)})`).bind(...uids).all()).results.map(r => [r.uid, r.last]));
+  const st = [];
+  for (const uid of uids) {
+    if (!force && had.has(uid) && [...days.get(uid)].every(d => d === had.get(uid))) continue;   // (already counted for that day)
+    const k = streakOf((await env.DB.prepare("SELECT day FROM bb_day WHERE uid = ? AND msgs > 0 ORDER BY day DESC LIMIT 1000").bind(uid).all()).results.map(x => x.day).reverse());
+    st.push(env.DB.prepare("INSERT INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET cur = excluded.cur, best = MAX(bb_mstreak.best, excluded.best), last = excluded.last").bind(uid, k.cur, k.best, k.last));
+  }
+  if (st.length) await env.DB.batch(st);
 }
 
 /* ---------- small helpers ---------- */
@@ -297,14 +327,24 @@ async function talkNews(env, now, b, k, S, opted, me) {
 
 /* new and deleted messages in the GC (ids and authors only) */
 async function countMessages(env, now, b, opted) {
-  const good = [];
+  const good = [], firsts = [];
   for (const m of Array.isArray(b.msgs) ? b.msgs.slice(0, 500) : []) {
     if (!Array.isArray(m)) continue;
     const id = String(m[0]), uid = String(m[1]);
-    if (!SNOW.test(id) || !SNOW.test(uid) || opted.has(uid)) continue;
+    if (!SNOW.test(id) || !SNOW.test(uid)) continue;
     const at = snowAt(id); if (at < now - MSG_WINDOW || at > now + 60e3) continue;
+    firsts.push({ id, uid: opted.has(uid) ? "" : uid, at, day: et(at).day });   // (someone who opted out sending the day's first message: nobody gets that day)
+    if (opted.has(uid)) continue;
     good.push({ id, uid, at, day: et(at).day });
   }
+  // the first message after a midnight, from a page of older messages a BetterBAC loaded (it saw the one before midnight too): up to 30 hours old
+  for (const m of Array.isArray(b.firsts) ? b.firsts.slice(0, 10) : []) {
+    if (!Array.isArray(m)) continue;
+    const id = String(m[0]), uid = String(m[1]); if (!SNOW.test(id) || !SNOW.test(uid)) continue;
+    const at = snowAt(id); if (at < now - 30 * 36e5 || at > now + 60e3) continue;
+    firsts.push({ id, uid: opted.has(uid) ? "" : uid, at, day: et(at).day });
+  }
+  if (firsts.length) await noteFirsts(env, firsts);
   if (good.length) {
     const ins = await env.DB.batch(good.map(g => env.DB.prepare("INSERT OR IGNORE INTO bb_msg (id, uid, day, at) VALUES (?, ?, ?, ?)").bind(g.id, g.uid, g.day, g.at)));
     const per = new Map(), gd = new Map();
@@ -324,6 +364,8 @@ async function countMessages(env, now, b, opted) {
       for (const [u, n] of addN) { const t0 = before.get(u) || 0; for (const mk of MSG_FEED) if (t0 < mk && t0 + n >= mk) st.push(feedStmt(env, now, "msgs", u, { n: mk })); }
     }
     if (st.length) await env.DB.batch(st);
+    const md = new Map(); for (const kk of per.keys()) { const [u, day] = kk.split("|"); if (!md.has(u)) md.set(u, new Set()); md.get(u).add(day); }
+    await mstreaks(env, md, false);   // (message streaks: someone's first message of a day)
   }
   const del = Array.isArray(b.del) ? [...new Set(b.del.map(String).filter(x => SNOW.test(x)))].slice(0, 500) : [];
   if (del.length) {
@@ -335,6 +377,13 @@ async function countMessages(env, now, b, opted) {
       env.DB.prepare("UPDATE bb_gday SET msgs = MAX(0, msgs - 1) WHERE day = ?").bind(r.day),
       env.DB.prepare("UPDATE bb_people SET tmsgs = MAX(0, tmsgs - 1) WHERE uid = ?").bind(r.uid));
     if (st.length) await env.DB.batch(st);
+    // a deleted first message of the day: the next one takes its place
+    for (const f of (await env.DB.prepare(`SELECT day, at FROM bb_first WHERE id IN (${inList(del.length)})`).bind(...del).all()).results) {
+      const n = await env.DB.prepare("SELECT id, uid, at FROM bb_msg WHERE day = ? AND at >= ? ORDER BY at, id LIMIT 1").bind(f.day, f.at).first();
+      await (n ? env.DB.prepare("UPDATE bb_first SET uid = ?, at = ?, id = ? WHERE day = ?").bind(n.uid, n.at, n.id, f.day) : env.DB.prepare("DELETE FROM bb_first WHERE day = ?").bind(f.day)).run();
+    }
+    const md = new Map(); for (const r of rows) { if (!md.has(r.uid)) md.set(r.uid, new Set()); md.get(r.uid).add(r.day); }
+    await mstreaks(env, md, true);
   }
   if (Math.random() < .01) await env.DB.prepare("DELETE FROM bb_msg WHERE at < ?").bind(now - 30 * 864e5).run();
 }
@@ -560,6 +609,18 @@ async function buildStats(env, now) {
   let MDS = {}; try { MDS = JSON.parse(S.media || "{}") || {}; } catch { MDS = {}; }
   const strmM = new Map(), camM = new Map(); for (const [u, ms] of Object.entries(MDS.s || {})) add(strmM, u, ms); for (const [u, ms] of Object.entries(MDS.c || {})) add(camM, u, ms);   // screen sharing, cameras
   const duoM = new Map(); for (const [kk, ms] of Object.entries(PR)) { const [a, c] = kk.split("|").map(root); if (a === c || outSet.has(a) || outSet.has(c)) continue; const d = a < c ? a + "|" + c : c + "|" + a; duoM.set(d, (duoM.get(d) || 0) + ms); }
+  // first message of the day (today, this week, this month, all time) and message streaks (live ones: a message today or yesterday)
+  const firstAll = new Map(), firstWeek = new Map(), firstMonth = new Map(); let firstToday = null;
+  for (const r of (await env.DB.prepare("SELECT uid, COUNT(*) n FROM bb_first WHERE uid != '' GROUP BY uid").all()).results) { const u = root(r.uid); if (!outSet.has(u)) add(firstAll, u, r.n); }
+  for (const r of (await env.DB.prepare("SELECT day, uid, at FROM bb_first WHERE day >= ? AND uid != ''").bind(weekFrom < monthFrom ? weekFrom : monthFrom).all()).results) {
+    const u = root(r.uid); if (outSet.has(u)) continue;
+    if (r.day >= weekFrom) add(firstWeek, u, 1); if (r.day >= monthFrom) add(firstMonth, u, 1); if (r.day === today) firstToday = [u, r.at];
+  }
+  const mstreak = new Map(), mbest = new Map();
+  for (const r of (await env.DB.prepare("SELECT uid, cur, best, last FROM bb_mstreak").all()).results) {
+    const u = root(r.uid); if (outSet.has(u)) continue;
+    const live = r.last === today || r.last === prevDay(today) ? r.cur : 0; if (live > (mstreak.get(u) || 0)) mstreak.set(u, live); if (r.best > (mbest.get(u) || 0)) mbest.set(u, r.best);
+  }
   const mx = await env.DB.prepare("SELECT MAX(id) AS m FROM bb_msg").first();   // the newest message counted (BetterBAC adds the ones it saw after it, so the numbers move right away)
   return {
     at: now, day: today, proc: +(S.proc || 0) || null, tlast: +(S.tlast || 0) || null, quiet: QUIET, msgMax: (mx && mx.m) || null,   // tlast: when someone in the call last talked (call buddies count up to 5 minutes after it)   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
@@ -569,7 +630,7 @@ async function buildStats(env, now) {
     people,
     duos: [...duoM].sort((x, y) => y[1] - x[1]).slice(0, 50).map(([d, ms]) => [...d.split("|"), ms]),   // [one, the other, time together]
     md: (() => { try { return JSON.parse(S.md || "{}") || {}; } catch { return {}; } })(),   // who's screen sharing (1) or has a camera on (2; 4 frozen) now
-    lb: { stream: top(strmM), cam: top(camM), speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), bestStreak: top(best) },
+    lb: { stream: top(strmM), cam: top(camM), speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), mstreak: top(mstreak), mbest: top(mbest), first: { day: firstToday ? [firstToday] : [], week: top(firstWeek), month: top(firstMonth), all: top(firstAll) }, bestStreak: top(best) },
     talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday), at: (TK.lead && TK.lead.at) || 0 },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
     tot: Object.fromEntries([["day", todayMs, todayMsgs], ["week", week, weekMsgs], ["month", month, monthMsgs], ["all", time, msgs]].map(([k, t, m]) => [k, [[...t.values()].reduce((a, v) => a + v, 0), [...m.values()].reduce((a, v) => a + v, 0), [...t.values()].filter(v => v > 0).length]])),   // everyone together: [call time, messages, people in the call]

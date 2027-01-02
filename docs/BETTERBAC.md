@@ -51,6 +51,20 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 
 ## Versions, newest first
 
+### BetterBAC 0.8.5 (message streaks, first message of the day)
+- **Message streak** leaderboard: days in a row with at least one message in the GC (New York days). Each person's
+  streak is worked out again from their days with messages (`bb_day`) the first time they message on a new day, or when a
+  message is deleted, and kept in `bb_mstreak` (current streak, the day it ends on, best). The board shows streaks still
+  going (a message today or yesterday), like the call Streaks board.
+- **First message of the day** leaderboard: who sent the GC's first message after midnight (New York time), today, this
+  week, this month and all time. Kept in `bb_first`, one row per day, forever (`bb_msg` is only kept 30 days). An earlier
+  message that shows up later takes the day; a deleted first message hands it to the next one. If someone who opted out
+  sent it, nobody gets that day. A BetterBAC that loads a page of older GC messages with a midnight in it also sends the
+  first message after that midnight (`firsts` in reports), up to 30 hours old, so a first message nobody with BetterBAC
+  saw come in still counts.
+- Both start with the messages already counted (filled once, when the tables are empty), and both make pass cards.
+- BetterBAC looks for a new version every 15 minutes instead of every hour.
+
 ### BetterBAC 0.8.4 (quiet calls, steadier camera check)
 - **Call buddies stop counting once nobody in the call has talked for 5 minutes.** Any BetterBAC in the call tells the
   server when someone talks (the same speaking light the Talking board uses, noise and soundboards left out), and the
