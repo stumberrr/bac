@@ -148,13 +148,23 @@ export async function bbUpgrade(env) {   // the big call and its milestones are 
   const r = await env.DB.prepare("INSERT OR IGNORE INTO bb_calls (msg, start, peak) VALUES (?, ?, 0)").bind(FIRST_CALL, snowAt(FIRST_CALL)).run();
   await env.DB.prepare("INSERT OR IGNORE INTO bb_state (k, v) VALUES ('cur', ?)").bind(FIRST_CALL).run();
   if (r.meta && r.meta.changes) await seedMilestones(env, FIRST_CALL, snowAt(FIRST_CALL));
-  // 0.8.5: first messages of the day and message streaks start with what was counted before them
-  if (!(await env.DB.prepare("SELECT 1 FROM bb_first LIMIT 1").first())) await env.DB.prepare("INSERT OR IGNORE INTO bb_first (day, uid, at, id) SELECT m.day, m.uid, m.at, m.id FROM bb_msg m WHERE m.id = (SELECT id FROM bb_msg x WHERE x.day = m.day ORDER BY x.at, x.id LIMIT 1)").run();
-  if (!(await env.DB.prepare("SELECT 1 FROM bb_mstreak LIMIT 1").first())) {
-    const by = new Map(); for (const x of (await env.DB.prepare("SELECT uid, day FROM bb_day WHERE msgs > 0 ORDER BY uid, day").all()).results) { if (!by.has(x.uid)) by.set(x.uid, []); by.get(x.uid).push(x.day); }
-    const st = [...by].map(([uid, days]) => { const k = streakOf(days); return env.DB.prepare("INSERT OR IGNORE INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?)").bind(uid, k.cur, k.best, k.last); });
-    if (st.length) await env.DB.batch(st);
-  }
+  // 0.8.5: first messages of the day and message streaks start with what was counted before them. Tried once (a state flag,
+  // set first), never in the way of anything else, and cheap: one pass over the messages, then one indexed lookup a day.
+  // (0.8.5 did this with a query that read every message once for each message: millions of rows, far past D1's free daily limit)
+  try {
+    if (!(await env.DB.prepare("SELECT 1 FROM bb_state WHERE k = 'fill085'").first())) {
+      await setState(env, "fill085", String(Date.now())).run();
+      if (!(await env.DB.prepare("SELECT 1 FROM bb_first LIMIT 1").first())) {
+        const days = (await env.DB.prepare("SELECT day, MIN(at) AS a FROM bb_msg GROUP BY day").all()).results;
+        if (days.length) await env.DB.batch(days.map(d => env.DB.prepare("INSERT OR IGNORE INTO bb_first (day, uid, at, id) SELECT day, uid, at, id FROM bb_msg WHERE at = ? AND day = ? ORDER BY id LIMIT 1").bind(d.a, d.day)));
+      }
+      if (!(await env.DB.prepare("SELECT 1 FROM bb_mstreak LIMIT 1").first())) {
+        const by = new Map(); for (const x of (await env.DB.prepare("SELECT uid, day FROM bb_day WHERE msgs > 0 ORDER BY uid, day").all()).results) { if (!by.has(x.uid)) by.set(x.uid, []); by.get(x.uid).push(x.day); }
+        const st = [...by].map(([uid, days]) => { const k = streakOf(days); return env.DB.prepare("INSERT OR IGNORE INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?)").bind(uid, k.cur, k.best, k.last); });
+        if (st.length) await env.DB.batch(st);
+      }
+    }
+  } catch (e) { /* (the two boards then just start from now) */ }
 }
 function streakOf(days) {   // days (oldest first) -> the streak ending on the last one, the best streak, and that last day
   let cur = 0, best = 0, prev = null; for (const d of days) { cur = prev && addDays(prev, 1) === d ? cur + 1 : 1; if (cur > best) best = cur; prev = d; }
@@ -167,13 +177,11 @@ async function noteFirsts(env, list) {   // [{ day, uid, at, id }]: keep the ear
 async function mstreaks(env, days, force) {   // days: Map uid -> Set of days they just messaged on. A streak is worked out again from their days with messages only when it could have changed
   const uids = [...days.keys()]; if (!uids.length) return;
   const had = new Map((await env.DB.prepare(`SELECT uid, last FROM bb_mstreak WHERE uid IN (${inList(uids.length)})`).bind(...uids).all()).results.map(r => [r.uid, r.last]));
-  const st = [];
-  for (const uid of uids) {
-    if (!force && had.has(uid) && [...days.get(uid)].every(d => d === had.get(uid))) continue;   // (already counted for that day)
-    const k = streakOf((await env.DB.prepare("SELECT day FROM bb_day WHERE uid = ? AND msgs > 0 ORDER BY day DESC LIMIT 1000").bind(uid).all()).results.map(x => x.day).reverse());
-    st.push(env.DB.prepare("INSERT INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET cur = excluded.cur, best = MAX(bb_mstreak.best, excluded.best), last = excluded.last").bind(uid, k.cur, k.best, k.last));
-  }
-  if (st.length) await env.DB.batch(st);
+  const need = uids.filter(uid => force || !had.has(uid) || ![...days.get(uid)].every(d => d === had.get(uid)));   // (already counted for that day: nothing to do)
+  if (!need.length) return;
+  const by = new Map(need.map(u => [u, []]));
+  for (const x of (await env.DB.prepare(`SELECT uid, day FROM bb_day WHERE uid IN (${inList(need.length)}) AND msgs > 0 ORDER BY uid, day`).bind(...need).all()).results) by.get(x.uid).push(x.day);
+  await env.DB.batch(need.map(uid => { const k = streakOf(by.get(uid)); return env.DB.prepare("INSERT INTO bb_mstreak (uid, cur, best, last) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET cur = excluded.cur, best = MAX(bb_mstreak.best, excluded.best), last = excluded.last").bind(uid, k.cur, k.best, k.last); }));
 }
 
 /* ---------- small helpers ---------- */
