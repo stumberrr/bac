@@ -296,15 +296,22 @@ async function report(req, env, H) {
 
 /* talking (Discord's speaking light, from a BetterBAC that's in the call; never what anyone says): one install at a time counts it, so it
    isn't added twice. That's the one that sent it last; another takes over once that one has been quiet for 3 minutes. */
+async function leftLately(env, uid, now) {   // was this person in the call in the last 3 minutes?
+  return !!(await env.DB.prepare("SELECT 1 FROM bb_sess WHERE uid = ? AND last >= ? UNION ALL SELECT 1 FROM bb_sessions WHERE uid = ? AND end >= ? LIMIT 1").bind(uid, now - 3 * 60e3, uid, now - 3 * 60e3).first());
+}
 async function talkNews(env, now, b, k, S, opted, me) {
-  if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
+  const inCall = !!(b.call && Array.isArray(b.call.in) && b.call.in.map(String).includes(me));
+  // the longest speeches: from a BetterBAC in the call, or from one whose person left it in the last 3 minutes (a speech that ended as they left)
+  if (b.speech && typeof b.speech === "object" && (inCall || await leftLately(env, me, now))) {
+    const sps = []; for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 864e5 && at > now - 864e5 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // (no 20-minute cap anymore: any length up to a day)   // each person's longest speech since its last report (or one still going)
+    if (sps.length) {
+      const res = await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
+      if (res.some(r => r && r.meta && r.meta.changes > 0)) await setState(env, "speechAt", String(now)).run();   // (a new best: the leaderboards show it right away, not when the stats are next rebuilt)
+    }
+  }
+  if (!b.talk || typeof b.talk !== "object" || !inCall) return;
   // the last time anyone in the call talked, from any BetterBAC in it (call buddies stop counting after 5 minutes of nobody talking)
   if (Object.entries(b.talk).slice(0, 40).some(([u, v]) => SNOW.test(u) && +v > 0 && !opted.has(u))) { S.tlastNow = now; if (now - (+S.tlast || 0) >= 20e3) await setState(env, "tlast", String(now)).run(); }
-  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 864e5 && at > now - 864e5 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // (no 20-minute cap anymore: any length up to a day)   // each person's longest speech since its last report (or one still going)
-  if (sps.length) {
-    const res = await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
-    if (res.some(r => r && r.meta && r.meta.changes > 0)) await setState(env, "speechAt", String(now)).run();   // (a new best: the leaderboards show it right away, not when the stats are next rebuilt)
-  }
   let T = {}; try { T = JSON.parse(S.talk || "{}") || {}; } catch { T = {}; }
   const lead = T.lead || {}, mine = lead.k === k.hash;
   const cap = mine && lead.at ? Math.min(now - lead.at + 5e3, 5 * 60e3) : 90e3, add = [];   // (never more than the time since its last report)

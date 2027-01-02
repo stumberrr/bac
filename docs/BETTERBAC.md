@@ -51,6 +51,15 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 
 ## Versions, newest first
 
+### BetterBAC 0.8.6 (speeches that used to get lost)
+- **A mic stuck on no longer wipes out a speech.** A ring that stays on for 5 minutes straight is still noise, but the
+  talking before it now ends there and counts as a speech, instead of the whole speech being thrown out.
+- **A speech that ends as someone leaves the call still counts.** Leaving the call used to wipe the speeches BetterBAC
+  hadn't sent yet. Now the ones going on end where they were last heard and go out with the next report, and the server
+  takes speeches from a BetterBAC whose person was in the call in the last 3 minutes.
+- Speeches still going are sent up to where the ring last came on when it has been on for over 20 seconds (the rest
+  counts once it goes off), so a mic starting to get stuck never adds a minute of noise to someone's best.
+
 ### BetterBAC 0.8.5 (message streaks, first message of the day)
 - **Message streak** leaderboard: days in a row with at least one message in the GC (New York days). Each person's
   streak is worked out again from their days with messages (`bb_day`) the first time they message on a new day, or when a

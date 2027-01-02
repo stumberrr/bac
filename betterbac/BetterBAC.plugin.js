@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.8.5
+ * @version 0.8.6
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -247,7 +247,7 @@ const Reporter = {
       if (pk !== this.lastPeople || stale) body.people = people;
       body.msgs = this.queue.slice(0, 500); body.del = this.dels.slice(0, 500); if (this.firsts.length) body.firsts = this.firsts.slice(0, 10);
     } else { const p = Discord.person(me); if (p) body.people = { [me]: p }; }
-    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(now); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
+    const talk = gc && body.call && body.call.in && body.call.in.includes(me) ? Talk.take(now) : (Talk.take(now), null); if (talk) { body.talk = talk; const sp = Talk.takeBest(now); if (sp) body.speech = sp; body.lm = body.call.in.filter(u => u !== me && TempMute.muted(u)).length; } else { const sp = Talk.takeBest(now); if (sp) body.speech = sp; }   // lm: how many in the call you've muted for yourself (the server takes talking from someone who hears everyone when it can)
     const er = Errs.take(); if (er) body.errs = er;
     if (!this.healthAt || now - this.healthAt > HOUR) { this.healthAt = now; body.health = Health.check(); }   // (once an hour: which parts couldn't be found)
     const tz = settings.shareTz === false ? "" : TZ.here();   // your time zone (like America/New_York): when it's new or changed, and once a day
@@ -318,7 +318,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.8.5", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.8.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -455,9 +455,9 @@ const Talk = {
       const c = this.sp[u]; if (!c || now - c.e > this.GAP) { this.finish(u); this.sp[u] = { s: now, e: now, noise: false }; }
     } else this.end(u, now);
   },
-  part(u, now) {   // the ring's time from the last count to now that counts (none past 30 seconds straight)
-    const t = this.on[u], r = this.run[u] || t, c = this.sp[u];
-    if (now - r > this.NOISE && c) c.noise = true;
+  part(u, now) {   // the ring's time from the last count to now that counts (none past 5 minutes straight)
+    const t = this.on[u], r = this.run[u] || t; let c = this.sp[u];
+    if (now - r > this.NOISE && c && !c.noise) { c.e = r; this.finish(u); c = this.sp[u] = { s: r, e: r, noise: true, br: 0 }; }   // (a ring stuck on for 5 minutes, like music or a fan: the talking before it is still a speech, and from where it got stuck it's noise)
     const d = Math.max(0, Math.min(now, r + this.NOISE, t + 10 * MIN) - t);
     if (d) { this.acc[u] = (this.acc[u] || 0) + d; this.log.push([u, t, t + d]); }
     if (c) c.e = now;
@@ -476,7 +476,7 @@ const Talk = {
     const now = Date.now(); this.sb[u] = now + 6000; this.end(u, now);
   },
   take(now) {   // everyone's talking since the last report (whoever's talking right now: up to now), or null when you're not in the call
-    if (!this.here()) { this.on = {}; this.run = {}; this.acc = {}; this.log = []; this.sp = {}; this.best = {}; return null; }
+    if (!this.here()) { for (const u of Object.keys(this.sp)) this.finish(u); this.on = {}; this.run = {}; this.acc = {}; this.log = []; this.sp = {}; return null; }   // (left the call: speeches going on end where they were last heard, and still go out with the next report)
     for (const u of Object.keys(this.on)) { this.part(u, now); this.on[u] = now; }
     for (const [u, c] of Object.entries(this.sp)) if (!this.on[u] && now - c.e > this.GAP) this.finish(u);
     this.log = this.log.filter(x => x[2] > now - 20 * MIN);
@@ -501,11 +501,12 @@ const Talk = {
     for (const [u, s] of Object.entries(this.on)) if (now - (this.run[u] || s) <= this.NOISE) t = now;
     return t ? t + (Reporter.skew || 0) : 0;
   },
-  takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): not while the ring's been on a minute straight, and only with a pause every 30 seconds or so
+  takeBest(now) {   // the longest speeches since the last report, and ones still going (so a restart doesn't lose them): only with a pause every 30 seconds or so
     const b = this.best; this.best = {};
     for (const [u, c] of Object.entries(this.sp)) {
-      if (c.noise || (this.on[u] && now - (this.run[u] || now) > 60e3)) continue;
-      const ms = (this.on[u] ? now : c.e) - c.s; if (ms < 3000 || ms > this.LONG || (c.br || 0) < Math.floor(ms / 30e3)) continue;
+      if (c.noise) continue;
+      const r = this.run[u], e = this.on[u] ? (now - (r || now) > 20e3 ? r : now) : c.e;   // (a ring that's been on for a while could be getting stuck: up to where it came on for now, the rest once it goes off)
+      const ms = e - c.s; if (ms < 3000 || ms > this.LONG || (c.br || 0) < Math.floor(ms / 30e3)) continue;
       if (!b[u] || ms > b[u][0]) b[u] = [ms, c.s];
     }
     return Object.keys(b).length ? b : null;
@@ -2093,7 +2094,7 @@ const StatsUI = {
       sum.innerHTML = byPeriod && tot ? `<div class="bbs-chips"><span><b data-tot="${ui.period}" data-base="${tot[0]}">${hms(tot[0])}</b> in the call, everyone together</span><span><b data-lvm="${tot[1]}">${nf(tot[1] + Object.values(la.msgs).reduce((a, v) => a + v, 0))}</b> messages</span><span><b>${nf(tot[2] || 0)}</b> ${tot[2] === 1 ? "person" : "people"} in the call</span>${pAvg ? `<span>${pAvg.replace(/^average ([\d.,]+)/, "average <b>$1</b>")}</span>` : ""}</div>` : "";
       if (ui.metric === "stream") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time screen sharing in the call. Counted since BetterBAC 0.6.5.</p>';
       if (ui.metric === "cam") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time with a camera on in the call. Counted since BetterBAC 0.6.5. A camera showing the same picture for a minute (frozen, covered or pointed at a wall) doesn\'t count, even when grain or flickering light changes it a little: BetterBAC checks a tiny thumbnail on the screen of someone in the call, and nothing of it leaves their computer.</p>';
-      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 5 minutes straight (like white noise or music in a mic).</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
+      if (ui.metric === "speech") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Each person\'s longest stretch of talking, where every pause is under 2 seconds. Counted since BetterBAC 0.5.7. Soundboard sounds don\'t count, and neither does a ring that stays on for 5 minutes straight (like white noise or music in a mic), though the talking before it still does.</p>' + (env.mySpeech ? '<div class="bbs-chips"><span>Your speech right now: <b data-myspeech>not talking</b></span></div>' : "");
       if (ui.metric === "mstreak") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Days in a row with at least one message in the BAC GC (New York days), counted since BetterBAC started counting messages. A streak leaves the board after a whole day with no message.</p>';
       if (ui.metric === "first") sum.innerHTML = ui.period === "day" ? '<p class="bbs-muted bbs-talknote">Who sent the GC\'s first message after midnight today (New York time).</p>' : '<p class="bbs-muted bbs-talknote">How many days each person sent the GC\'s first message after midnight (New York time), counted since BetterBAC started counting messages. If someone who isn\'t on the leaderboards sent it, nobody gets that day.</p>';
       if (ui.metric === "talk") sum.innerHTML = '<p class="bbs-muted bbs-talknote">Time actually talking: Discord\'s green speaking ring, counted while someone with BetterBAC 0.5.4 or newer is in the call. Only when the ring is on, never what anyone says.</p>';
