@@ -104,6 +104,18 @@ Skip this and the Account button simply stays hidden (`ACCOUNT_API` is empty by 
 9. In `call/js/config.js` set `const ACCOUNT_API = "https://bac-api.SOMETHING.workers.dev";` then push to GitHub.
 10. Open the game > **👤 Account** > Log in with Discord.
 
+### Updating the server: it deploys itself
+Since January 2, 2027 the `bac-api` Worker is connected to this GitHub repo (Cloudflare Workers Builds). Every push
+to `main` runs `npx wrangler deploy` in the `server` folder, so the server updates by itself a minute after a push,
+and you don't run `wrangler deploy` for code changes anymore. The result shows as the "Workers Builds: bac-api"
+check next to the commit on GitHub.
+- The settings are in Cloudflare > Workers & Pages > `bac-api` > Settings > Build: Root directory `/server`, Deploy
+  command `npx wrangler deploy`. Keep **Preview builds** off: they run `wrangler preview`, which needs a separate
+  preview setup (its own database and settings) that this Worker doesn't have, so they always fail.
+- Secrets stay where they are (deploys keep them). Add new ones with `npx wrangler secret put NAME` or in the dashboard.
+- If you ever run `npx wrangler deploy` from your computer, run `git pull` first. An older copy of the `server`
+  folder would put older server code back.
+
 ### How it behaves
 - Login uses Discord's `identify` scope only (public profile). No email, no servers.
 - Your save uploads every 5 minutes while the page is open, when you switch away from the tab/app,
