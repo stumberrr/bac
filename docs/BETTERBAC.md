@@ -51,6 +51,17 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 
 ## Versions, newest first
 
+### BetterBAC 0.8.7 (duos need both of them talking, the newest BetterBAC wins)
+- **Call buddies only count while both of them have talked in the last 5 minutes** (0.8.4 counted while anyone in the
+  call had). Any BetterBAC in the call tells the server who talks, whatever its version, and the server keeps when each
+  person last talked (state `tlastBy`); a duo's time counts up to 5 minutes after the quieter of the two last talked. This
+  is worked out on the server, so it applies to everyone as soon as the server has it, not only to people with 0.8.7. The
+  stats send `tlastBy`, so the tab counts duos up the same way (older versions keep counting up while anyone talks, and
+  settle on the server's numbers at the next refresh).
+- **The newest BetterBAC takes priority for speeches.** While a newer BetterBAC that hears everyone is counting talking
+  (the talk lead, which a newer version already took over straight away), speeches from older versions are left out, so
+  an older version's count can never beat a newer one's. With only older versions in the call, theirs still count.
+
 ### BetterBAC 0.8.6 (speeches that used to get lost)
 - **A mic stuck on no longer wipes out a speech.** A ring that stays on for 5 minutes straight is still noise, but the
   talking before it now ends there and counts as a speech, instead of the whole speech being thrown out.

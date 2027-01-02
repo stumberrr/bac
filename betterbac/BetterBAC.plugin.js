@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.8.6
+ * @version 0.8.7
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -318,7 +318,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.8.6", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.8.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -495,6 +495,12 @@ const Talk = {
   },
   ongoing(u, now) { const c = this.sp[u]; if (!c || c.noise || !this.here() || (this.on[u] && now - (this.run[u] || now) > this.NOISE) || (!this.on[u] && now - c.e > this.GAP)) return 0; return (this.on[u] ? now : c.e) - c.s; },   // (your speech going on right now)
   talking(now) { const out = new Set(); if (!this.here()) return out; for (const [u, t] of Object.entries(this.on)) if (now - (this.run[u] || t) <= this.NOISE) out.add(u); return out; },
+  lasts(now) {   // when each person in the call last talked, on the server's clock (a duo counts while both of them have in the last 5 minutes)
+    const out = {}; if (!this.here()) return out; const k = Reporter.skew || 0;
+    for (const x of this.log) if (x[2] + k > (out[x[0]] || 0)) out[x[0]] = x[2] + k;
+    for (const [u, s] of Object.entries(this.on)) if (now - (this.run[u] || s) <= this.NOISE) out[u] = now + k;
+    return out;
+  },
   lastAny(now) {   // when anyone in the call last talked, on the server's clock (0: not in the call, or nobody in the last 20 minutes). Call buddies stop counting 5 minutes after it
     if (!this.here()) return 0; let t = 0;
     for (const x of this.log) if (x[2] > t) t = x[2];
@@ -1717,7 +1723,7 @@ const StatsUI = {
         <div class="bbs-tabs bbs-wtabs2"></div><div class="bbs-wnew" hidden><input class="bbs-in" data-wnname maxlength="40" placeholder="Name of the wheel"><label class="bbs-pcb"><input type="checkbox" data-wnlock checked> Only I can change and spin it</label><button class="bbs-btn go" data-wncreate>Make it</button></div>
         <div class="bbs-wheelbox"><div class="bbs-wheelw"><canvas class="bbs-wheel" width="520" height="520"></canvas><i class="bbs-wptr"></i></div><div class="bbs-wres"></div><button class="bbs-btn go bbs-wspin" data-wspin>Spin</button><div class="bbs-muted bbs-wlocknote"></div></div></section>
         <section class="bbs-card"><h2>Names</h2><div class="bbs-wedit"><div class="bbs-btns left"><input class="bbs-in" data-wadd maxlength="40" placeholder="Add a name"><input class="bbs-in bbs-pnum" data-waddw type="number" min="0.1" max="100" step="0.1" value="1" title="Weight: 2 is twice as likely as 1"><button class="bbs-btn" data-waddb>Add</button><button class="bbs-btn" data-wcall>Add everyone in the call</button><button class="bbs-btn" data-wclear>Clear</button></div><p class="bbs-muted bbs-talknote">The number is the weight: a name with 2 is twice as likely as a name with 1, and gets twice the slice.</p></div><div class="bbs-wnames"></div><div class="bbs-wown"></div></section></div>
-      <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.4 it stops counting once nobody in the call has talked for 5 minutes.</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
+      <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.7 it only counts while both of them have talked in the last 5 minutes.</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
       <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
       <div class="bbs-pg" data-pg="settings"><div class="bbs-setbox"></div></div>
@@ -1915,8 +1921,10 @@ const StatsUI = {
     }
     function liveDuos(s) {   // [one, the other, time together now, the server's time, counting up], most first
       const now = Date.now(), live = liveSet(), fl = flagsNow(), ref = s.proc || s.at, on = call().live, both = (a, b) => on && live.has(a) && live.has(b) && !fl[a] && !fl[b];
-      const quiet = "tlast" in s ? Math.max(s.tlast || 0, env.talkLast ? env.talkLast() || 0 : 0) + (s.quiet || 5 * MIN) : Infinity, up = Math.max(0, Math.min(now, quiet) - ref);   // (it stops 5 minutes after anyone in the call last talked)
-      return (s.duos || []).map(([a, b, ms]) => [a, b, ms + (both(a, b) ? up : 0), ms, both(a, b) && quiet > now]).sort((x, y) => y[2] - x[2]);
+      const q = s.quiet || 5 * MIN, L = Object.assign({}, s.tlastBy || {}); if (env.talkLasts) for (const [u, t] of Object.entries(env.talkLasts() || {})) if (t > (L[u] || 0)) L[u] = t;
+      const anyone = "tlast" in s ? Math.max(s.tlast || 0, env.talkLast ? env.talkLast() || 0 : 0) + q : Infinity;   // (from a server before 0.8.7: anyone talking)
+      const till = (a, b) => "tlastBy" in s ? Math.min(L[a] || 0, L[b] || 0) + q : anyone;   // (a duo counts up to 5 minutes after the quieter of the two last talked)
+      return (s.duos || []).map(([a, b, ms]) => { const t = till(a, b), on2 = both(a, b); return [a, b, ms + (on2 ? Math.max(0, Math.min(now, t) - ref) : 0), ms, on2 && t > now]; }).sort((x, y) => y[2] - x[2]);
     }
     const duoRow = (d, i) => `<li class="bbs-duo${env.me && (d[0] === env.me() || d[1] === env.me()) ? " me" : ""}"><span class="bbs-rank">#${i + 1}</span><span class="bbs-duoav">${avatar(d[0])}${avatar(d[1])}</span><span class="bbs-name"><span data-p="${esc(d[0])}">${esc(who(d[0]).name)}</span> &amp; <span data-p="${esc(d[1])}">${esc(who(d[1]).name)}</span></span><span class="bbs-val${d[4] ? " bbs-up" : ""}" data-duo="${esc(d[0])}|${esc(d[1])}" data-dbase="${d[3]}">${hms(d[2])}</span></li>`;
     function trivia() {   // today's question: {q, opts, a (the right option), note}
@@ -2084,7 +2092,7 @@ const StatsUI = {
       $(".bbs-period").innerHTML = PERIODS.map(([k, l]) => `<button data-period="${k}" class="${k === ui.period ? "on" : ""}">${l}</button>`).join("");
       const ol = $(".bbs-lb"), s = ui.stats, sum = $(".bbs-lbsum");
       if (!s) { ol.innerHTML = '<li class="bbs-muted">Couldn\'t reach the BAC server. Trying again soon.</li>'; sum.innerHTML = ""; return; }
-      if (ui.metric === "duos") { const dl = liveDuos(s); ui.lbSig = "duos|" + dl.slice(0, 50).map(d => d[0] + "&" + d[1]).join(","); sum.innerHTML = '<p class="bbs-muted bbs-talknote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.4 it stops counting once nobody in the call has talked for 5 minutes.</p>'; ol.innerHTML = dl.length ? dl.slice(0, 50).map(duoRow).join("") : '<li class="bbs-muted">Nobody\'s been counted together yet.</li>'; return; }
+      if (ui.metric === "duos") { const dl = liveDuos(s); ui.lbSig = "duos|" + dl.slice(0, 50).map(d => d[0] + "&" + d[1]).join(","); sum.innerHTML = '<p class="bbs-muted bbs-talknote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.7 it only counts while both of them have talked in the last 5 minutes.</p>'; ol.innerHTML = dl.length ? dl.slice(0, 50).map(duoRow).join("") : '<li class="bbs-muted">Nobody\'s been counted together yet.</li>'; return; }
       const la = liveAdd(s), list = liveList(boardList(s), ui.metric, s, la), tot = (s.tot || {})[ui.period];   // everyone together, for the period
       ui.lbSig = lbSig(list);
       const pAvg = (() => {   // everyone's time ÷ the time BetterBAC watched, over the period's days
@@ -2406,7 +2414,7 @@ const StatsUI = {
         ${lines.length ? `<p class="bbs-muted">At this pace (${hms(pace)} a day ${esc(paceWhen)}): ${lines.map(esc).join(", ")}.</p>` : ""}
         <h3>Progress badges</h3><div class="bbs-prog sm">${progHtml(d.uid, true)}</div>
         ${placesHtml(d.uid)}
-        ${(d.buddies || []).length ? `<h3>Call buddies</h3><p class="bbs-muted bbs-budnote">Most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.4 it stops counting once nobody in the call has talked for 5 minutes.</p><ol class="bbs-mini">${d.buddies.map(([u, ms]) => `<li data-p="${esc(u)}">${avatar(u)}<span class="bbs-name">${esc(who(u).name)}</span><span class="bbs-val">${hms(ms)}</span></li>`).join("")}</ol>` : ""}
+        ${(d.buddies || []).length ? `<h3>Call buddies</h3><p class="bbs-muted bbs-budnote">Most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4). Since 0.8.7 it only counts while both of them have talked in the last 5 minutes.</p><ol class="bbs-mini">${d.buddies.map(([u, ms]) => `<li data-p="${esc(u)}">${avatar(u)}<span class="bbs-name">${esc(who(u).name)}</span><span class="bbs-val">${hms(ms)}</span></li>`).join("")}</ol>` : ""}
         <h3>Every day</h3>${years.length > 1 ? `<div class="bbs-tabs">${years.map(y => `<button data-pyear="${y}" class="${y === +today.slice(0, 4) ? "on" : ""}">${y}</button>`).join("")}</div>` : ""}<div class="bbs-pheat"></div><div class="bbs-pday bbs-muted"></div>
         ${d.sessions.length ? `<h3>Longest sessions</h3><ol class="bbs-mini">${d.sessions.slice(0, 5).map(x => `<li><span class="bbs-name">${esc(when(x[0], true))}</span><span class="bbs-val">${hms(x[2])}</span></li>`).join("")}</ol>` : ""}
         <div class="bbs-btns left"><button class="bbs-btn go" data-wrapped>BAC Wrapped</button><button class="bbs-btn go" data-pcard>Copy card</button><select class="bbs-sel" data-cmp><option value="">Compare with someone</option>${Object.keys(people()).filter(u => u !== d.uid).sort((a, b) => who(a).name.localeCompare(who(b).name)).map(u => `<option value="${esc(u)}">${esc(who(u).name)}</option>`).join("")}</select></div></div>`);
@@ -2969,7 +2977,7 @@ const Tab = {
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       sugCheck: () => { SugAlerts.at = 0; SugAlerts.st = null; },
-      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), talkLast: () => Talk.lastAny(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()), polls: () => App.polls || 0, setPolls: n => { App.polls = n; }, clip: f => Clips.play(f).catch(() => {}),
+      msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), talkLast: () => Talk.lastAny(Date.now()), talkLasts: () => Talk.lasts(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()), polls: () => App.polls || 0, setPolls: n => { App.polls = n; }, clip: f => Clips.play(f).catch(() => {}),
       tempMute: settings.tempMute && Discord.Audio ? { left: u => TempMute.left(u), mute: (u, ms) => TempMute.mute(u, ms), unmute: u => TempMute.unmute(u, true), custom: u => TempMute.custom(u) } : null, media: () => (Discord.gc() ? Discord.media() : null),   // (what's happened since the server counted: the leaderboards move right away)
       stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
       lc: { board: ms => LongCalls.board(ms), cached: () => LongCalls.data, ranked: (d, now) => LongCalls.ranked(d, now), off: () => LongCalls.off, status: () => LongCalls.status(), open: () => P.open(LongCalls.SITE) },
