@@ -1,7 +1,7 @@
 /* ==========================================================================
    shared/callclock.js  |  📞 THE CALL: how long the real BAC Discord call has been going, and what's next
    Counted from the exact moment the call started: January 1, 2026 at 12:00:00.226 AM EST (the "started a call" message's
-   id says so; Keep the Call Alive's "Real call" clock, js/config.js REAL_START, uses the same moment). Used by the live bar at the top of the hub and by tracker.html.
+   id says so; Keep the Call Alive's "Real call" clock, call/js/config.js REAL_START, uses the same moment). Used by the live bar at the top of the hub and by tracker.html.
    BetterBAC (the Discord plugin) tells the BAC server what Discord shows about the call, so state() knows if it ended (the clock
    stops there), if a new one started (it counts that one), and when someone last checked. Until the server answers, or if it
    can't be reached, the clock counts from the start like before.
@@ -10,7 +10,7 @@
   const START = Date.UTC(2026, 0, 1, 5, 0, 0, 226), S = 1e3, MIN = 6e4, H = 36e5, D = 864e5;
   // the call-day colors, same as Keep the Call Alive's LOGO_COLORS: a new gradient every 100 days [left, right, text]
   const GRADIENTS = [["#000000", "#3533CD", "#D9FFFF"], ["#224AA8", "#B56FDC", "#A7D8FF"], ["#6815BB", "#F42400", "#FFBD59"], ["#60FFEC", "#E077FF", "#FAE46C"]];
-  const WR = 35640 * H;   // the world record we're chasing: 35,640 hours (ended April 10, 2025), like js/config.js WR_HOURS
+  const WR = 35640 * H;   // the world record we're chasing: 35,640 hours (ended April 10, 2025), like call/js/config.js WR_HOURS
   const year = n => Date.UTC(2026 + n, 0, 1, 5, 0, 0, 226), half = n => Date.UTC(2026 + n, 6, 1, 4, 0, 0, 226);
   // [when, emoji, name, a note, show the time too]
   const MS = [

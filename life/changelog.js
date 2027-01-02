@@ -1,6 +1,6 @@
 /* ==========================================================================
    life/changelog.js  |  BACLife's "What's new" notes (shown from the BACLife menu)
-   Every BAC game keeps its own notes: Keep the Call Alive's are in js/changelog.js, BACopoly's in poly/changelog.js.
+   Every BAC game keeps its own notes: Keep the Call Alive's are in call/js/changelog.js, BACopoly's in poly/changelog.js.
    TO ADD AN UPDATE: put a new entry at the TOP of the list with the next number (one higher than the entry below it).
    Never change the number of an entry that is already live: players who haven't read it see a NEW badge
    in the BACLife menu and on the hub (index.html reads just the newest number from this file).

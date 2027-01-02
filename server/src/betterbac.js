@@ -267,7 +267,7 @@ async function report(req, env, H) {
    isn't added twice. That's the one that sent it last; another takes over once that one has been quiet for 3 minutes. */
 async function talkNews(env, now, b, k, S, opted, me) {
   if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
-  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 20 * 60e3 && at > now - 60 * 60e3 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // each person's longest speech since its last report (or one still going)
+  const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 864e5 && at > now - 864e5 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // (no 20-minute cap anymore: any length up to a day)   // each person's longest speech since its last report (or one still going)
   if (sps.length) {
     const res = await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
     if (res.some(r => r && r.meta && r.meta.changes > 0)) await setState(env, "speechAt", String(now)).run();   // (a new best: the leaderboards show it right away, not when the stats are next rebuilt)
@@ -721,7 +721,8 @@ async function sugStamp(env, H, k, me) {   // has anything changed with your sug
       const pl = await env.DB.prepare("SELECT id, uid FROM bb_polls WHERE hidden = 0 ORDER BY id DESC LIMIT 1").first(); if (pl) out.poll = [pl.id, pl.uid];
       const nw = await env.DB.prepare("SELECT COUNT(*) AS n FROM bb_polls p WHERE p.hidden = 0 AND p.ends > ? AND p.uid != ? AND NOT EXISTS (SELECT 1 FROM bb_votes v WHERE v.poll = p.id AND v.uid = ?) AND NOT EXISTS (SELECT 1 FROM bb_answers a WHERE a.poll = p.id AND a.uid = ?)").bind(Date.now(), me, me, me).first();
       out.polls = (nw && nw.n) || 0;   // (open polls you haven't answered: the little number on Polls)
-      const wr = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'wheel'").first(); if (wr) { const W = JSON.parse(wr.v || "{}"); if (W.spin) out.wheel = [W.spin.id, W.spin.by, W.spin.names[W.spin.target], W.spin.at + W.spin.dur]; }   // (the last spin)
+      const wr = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'wheels'").first();   // (the newest spin of any wheel: a card for whoever wasn't watching)
+      if (wr) { const WS = JSON.parse(wr.v || "{}"), w = (WS.list || []).filter(x => x.spin).sort((a, c) => c.spin.id - a.spin.id)[0]; if (w) { const nm = w.spin.names[w.spin.target]; out.wheel = [w.spin.id, w.spin.by, Array.isArray(nm) ? nm[0] : nm, w.spin.at + w.spin.dur, w.name, w.id]; } }
     } catch { /* (no polls tables yet) */ }
     if (out.new !== undefined) { const hi = await healthInfo(env, Date.now()); out.alarm = [...hi.health.filter(x => x[2] >= 2).map(x => `${x[0]} isn't working on ${x[2]} installs (${x[1]})`), ...hi.errs.filter(x => x[2] >= 20).map(x => `${x[0]} ×${x[2]} today (${x[1]})`)]; }   // (admins: an alarm when Discord seems to have changed)   // the newest poll (BetterBAC shows a card for a new one)
     return out;
@@ -781,28 +782,52 @@ async function mine(req, env, H, url, m) {
   const k = await keyOf(env, m === "POST" ? b.key : url.searchParams.get("key"));
   if (!k) return H.fail(req, env, 403, "Unknown BetterBAC install.");
   const path = url.pathname;
-  if (path.startsWith("/bb/wheel")) {   // one wheel of names for the whole GC: anyone adds names or spins it, and everyone watching sees the same spin
+  if (path.startsWith("/bb/wheel")) {   // wheels of names: the GC's shared wheel, and anyone's own (locked ones only their owner changes or spins); everyone sees every wheel and every spin
     const p = await env.DB.prepare("SELECT member FROM bb_people WHERE uid = ?").bind(k.uid).first(), admin = await keyIsAdmin(env, H, k), now = Date.now();
-    if (!(p && p.member) && !admin) return H.fail(req, env, 403, "The wheel is for people in the BAC GC.");
-    const row = await env.DB.prepare("SELECT v FROM bb_state WHERE k = 'wheel'").first(); let W = {}; try { W = JSON.parse((row && row.v) || "{}") || {}; } catch { W = {}; }
-    W.names = Array.isArray(W.names) ? W.names : []; W.v = W.v || 0;
-    const save = async () => { W.v++; await setState(env, "wheel", JSON.stringify(W)).run(); return H.json(req, env, { ok: true, wheel: W, now }); };
-    if (path === "/bb/wheel" && m === "GET") return H.json(req, env, { wheel: W, now });
-    const spinning = W.spin && now < W.spin.at + W.spin.dur;
+    if (!(p && p.member) && !admin) return H.fail(req, env, 403, "The wheels are for people in the BAC GC.");
+    const rows = (await env.DB.prepare("SELECT k, v FROM bb_state WHERE k IN ('wheels', 'wheel')").all()).results, js = key => { try { return JSON.parse((rows.find(r => r.k === key) || {}).v || "null"); } catch { return null; } };
+    const wgt = x => Math.min(100, Math.max(0.1, Math.round((+x || 1) * 10) / 10)), lab = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 40);
+    let WS = js("wheels"); if (!WS || !Array.isArray(WS.list)) { const old = js("wheel") || {}; WS = { n: 1, s: (old.spin && old.spin.id) || 0, v: old.v || 0, list: [{ id: 1, owner: null, name: "The GC's wheel", locked: false, names: (old.names || []).map(x => [lab(x), 1]), spin: old.spin ? Object.assign(old.spin, { names: (old.spin.names || []).map(x => (Array.isArray(x) ? x : [x, 1])), pos: 0.5 }) : null }] }; }   // (the one shared wheel from before becomes the GC's wheel)
+    for (const w of WS.list) w.names = (w.names || []).map(x => (Array.isArray(x) ? [lab(x[0]), wgt(x[1])] : [lab(x), 1])).filter(x => x[0]);
+    const out = () => ({ wheels: WS.list, v: WS.v || 0, now }), save = async () => { WS.v = (WS.v || 0) + 1; await setState(env, "wheels", JSON.stringify(WS)).run(); return H.json(req, env, Object.assign({ ok: true }, out())); };
+    if (path === "/bb/wheel" && m === "GET") return H.json(req, env, out());
+    if (path === "/bb/wheel/new" && m === "POST") {
+      if (!admin && WS.list.filter(x => x.owner === k.uid).length >= 5) return H.fail(req, env, 429, "You have 5 wheels already. Delete one first.");
+      if (WS.list.length >= 40) return H.fail(req, env, 429, "There are 40 wheels already. Some need deleting first.");
+      const pp = await env.DB.prepare("SELECT name, gname FROM bb_people WHERE uid = ?").bind(k.uid).first();
+      WS.n = (WS.n || 1) + 1; WS.list.push({ id: WS.n, owner: k.uid, name: lab(b.name) || `${(pp && (pp.gname || pp.name)) || "My"}'s wheel`, locked: b.locked !== false, names: [], spin: null });
+      return save();
+    }
+    const w = WS.list.find(x => x.id === (parseInt(b.id, 10) || 1)); if (!w) return H.fail(req, env, 404, "That wheel is gone.");
+    const owner = w.owner === k.uid || admin, can = !w.locked || owner, spinning = w.spin && now < w.spin.at + w.spin.dur;
     if (path === "/bb/wheel/names" && m === "POST") {
+      if (!can) return H.fail(req, env, 403, "Only whoever made this wheel can change it.");
       if (spinning) return H.fail(req, env, 409, "Wait for the wheel to stop.");
-      const nm = s => String(s || "").replace(/\s+/g, " ").trim().slice(0, 40);
-      if (Array.isArray(b.set)) W.names = b.set.map(nm).filter(Boolean).slice(0, 60);
-      if (b.add != null) { const list = (Array.isArray(b.add) ? b.add : [b.add]).map(nm).filter(Boolean); for (const x of list) if (W.names.length < 60) W.names.push(x); }
-      if (b.remove != null) { const i = parseInt(b.remove, 10); if (i >= 0 && i < W.names.length) W.names.splice(i, 1); }
-      W.spin = null; W.by = k.uid; return save();
+      if (Array.isArray(b.set)) w.names = b.set.map(x => (Array.isArray(x) ? [lab(x[0]), wgt(x[1])] : [lab(x), 1])).filter(x => x[0]).slice(0, 60);
+      if (b.add != null) for (const x of (Array.isArray(b.add) ? b.add : [b.add])) { const it = Array.isArray(x) ? [lab(x[0]), wgt(x[1])] : [lab(x), wgt(b.weight)]; if (it[0] && w.names.length < 60) w.names.push(it); }
+      if (b.remove != null) { const i = parseInt(b.remove, 10); if (i >= 0 && i < w.names.length) w.names.splice(i, 1); }
+      if (b.weight != null && b.index != null) { const i = parseInt(b.index, 10); if (i >= 0 && i < w.names.length) w.names[i][1] = wgt(b.weight); }
+      w.spin = null; return save();
     }
     if (path === "/bb/wheel/spin" && m === "POST") {
+      if (!can) return H.fail(req, env, 403, "Only whoever made this wheel can spin it.");
       if (spinning) return H.fail(req, env, 409, "It's already spinning.");
-      if (W.names.length < 2) return H.fail(req, env, 422, "Add at least 2 names first.");
-      const r = new Uint32Array(3); crypto.getRandomValues(r);
-      W.spin = { id: (W.spin && W.spin.id || 0) + 1, at: now + 1500, dur: 7000 + r[1] % 3000, target: r[0] % W.names.length, turns: 5 + r[2] % 4, by: k.uid, names: W.names.slice() };   // (starts in 1.5 seconds, so everyone watching starts it together)
+      if (w.names.length < 2) return H.fail(req, env, 422, "Add at least 2 names first.");
+      const r = new Uint32Array(4); crypto.getRandomValues(r);
+      const tot = w.names.reduce((a, x) => a + x[1], 0); let x = r[0] / 4294967296 * tot, i = 0; for (; i < w.names.length - 1; i++) { if (x < w.names[i][1]) break; x -= w.names[i][1]; }   // (a name with twice the weight is twice as likely, and gets twice the slice)
+      WS.s = (WS.s || 0) + 1; w.spin = { id: WS.s, at: now + 3000, dur: 7000 + r[1] % 3000, target: i, pos: 0.15 + 0.7 * (r[3] / 4294967296), turns: 5 + r[2] % 4, by: k.uid, names: w.names.map(y => y.slice()) };   // (starts in 3 seconds, so everyone watching starts it together)
       return save();
+    }
+    if (path === "/bb/wheel/edit" && m === "POST") {   // rename it, or lock it (only whoever made it, or an admin)
+      if (!owner || !w.owner) return H.fail(req, env, 403, "Only whoever made this wheel can change that.");
+      if (b.name != null && lab(b.name)) w.name = lab(b.name);
+      if (typeof b.locked === "boolean") w.locked = b.locked;
+      return save();
+    }
+    if (path === "/bb/wheel/delete" && m === "POST") {
+      if (!w.owner) return H.fail(req, env, 403, "The GC's wheel stays.");
+      if (!owner) return H.fail(req, env, 403, "Only whoever made this wheel can delete it.");
+      WS.list = WS.list.filter(x => x !== w); return save();
     }
     return H.fail(req, env, 404, "Not found.");
   }

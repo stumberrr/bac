@@ -119,7 +119,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
   if (played2) { document.getElementById("t2").hidden = true; if (get("bacopoly-solo")) document.getElementById("p2").textContent = "Continue"; }
   if (played4) { document.getElementById("t4").hidden = true; document.getElementById("p4").textContent = "Continue"; }
   if (played3) { document.getElementById("t3").hidden = true; try { if ((JSON.parse(get("baclife")) || {}).cur) document.getElementById("p3").textContent = "Continue"; } catch (e) {} }
-  // "Updated" tags: every game keeps its own notes (js/changelog.js, poly/changelog.js, life/changelog.js, mon/changelog.js). Only the newest entry's number is read here,
+  // "Updated" tags: every game keeps its own notes (call/js/changelog.js, poly/changelog.js, life/changelog.js, mon/changelog.js). Only the newest entry's number is read here,
   // and compared with what that game's What's new window remembers you reading.
   function newsTag(file, key, played, tagId) {
     if (!played || !window.fetch) return;
@@ -130,7 +130,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
       document.getElementById("wnd").hidden = false;
     }).catch(function () {});
   }
-  newsTag("js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
+  newsTag("call/js/changelog.js", "bac-seen-news", played1 && !!get("bac-seen-news"), "t1");
   newsTag("poly/changelog.js", "bacopoly-seen-news", played2, "t2");
   newsTag("life/changelog.js", "baclife-seen-news", played3, "t3");
   newsTag("mon/changelog.js", "bacemon-news", played4, "t4");
@@ -139,7 +139,7 @@ h1{font-family:var(--cs);margin:0;font-size:clamp(24px,5vw,36px);line-height:1}h
      notes here counts as reading them in the game (its "Updated" tag and its in-game badge go away). ---------- */
   var set = function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} };
   var GAMES = [
-    { k: "call", n: "Keep the Call Alive", e: "📞", file: "js/changelog.js", arr: "CHANGELOG", key: "bac-seen-news", tag: "t1", col: "#4b49e0" },
+    { k: "call", n: "Keep the Call Alive", e: "📞", file: "call/js/changelog.js", arr: "CHANGELOG", key: "bac-seen-news", tag: "t1", col: "#4b49e0" },
     { k: "poly", n: "BACopoly", e: "🎲", file: "poly/changelog.js", arr: "POLY_CHANGELOG", key: "bacopoly-seen-news", tag: "t2", col: "#9a52c8" },
     { k: "life", n: "BACLife", e: "🧬", file: "life/changelog.js", arr: "LIFE_CHANGELOG", key: "baclife-seen-news", tag: "t3", col: "#22996a" },
     { k: "mon", n: "BACemon", e: "🐾", file: "mon/changelog.js", arr: "MON_CHANGELOG", key: "bacemon-news", tag: "t4", col: "#b8901a" }

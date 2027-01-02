@@ -2,7 +2,7 @@
  * @name BetterBAC
  * @author stumberrr
  * @description A live timer for the BAC call, milestone popups, a BAC ring screen, and a Back And Committed tab with leaderboards, achievements and history. Reads what your Discord already shows. Never sends anything to Discord by itself.
- * @version 0.7.7
+ * @version 0.8.3
  * @website https://stumberrr.github.io/bac/tracker.html
  * @source https://github.com/stumberrr/bac/tree/main/betterbac
  * @updateUrl https://raw.githubusercontent.com/stumberrr/bac/main/betterbac/BetterBAC.plugin.js
@@ -69,6 +69,7 @@ const FEATURES = [
   ["passSounds", "Leaderboard pass sounds", "A good sound when you move up a leaderboard, a bad one when you move down, and \u201chey look\u201d when two others in a top 10 switch places."],
   ["top3Alerts", "Top 10 changes", "A card when two people in the top 10 of any leaderboard switch places."],
   ["sugSounds", "Suggestion reply sounds", "A BAC voice line with the card when your suggestion is added or fixed (\u201cwe did it\u201d or \u201cStumberr approved\u201d), or declined (\u201cthat is just so funny\u201d or \u201cMortimer said no, I can't join the show\u201d)."],
+  ["tierAlerts", "Badge tiers", "A card when one of your progress badges reaches a new tier."],
   ["pollAlerts", "New polls", "A card when someone in the GC posts a poll."],
   ["wheelAlerts", "Wheel spins", "A card with where the GC's wheel of names landed, when you weren't watching."],
   ["sugAlerts", "Suggestion replies", "A card when an admin answers a suggestion you sent from BetterBAC: added, fixed, seen, declined, or a reply in their own words. Admins also get one for each new suggestion."],
@@ -83,6 +84,8 @@ const FEATURES = [
   ["chime", "Milestone chime", "A short sound with milestone popups and celebrations."],
   ["achSound", "Mortimer for achievements", "Mortimer's guarantee line with each achievement celebration (in place of the chime)."],
   ["hourly", "Mortimer every hour", "Each time the call reaches another hour, Mortimer says \u201cWe reached another hour in the call!\u201d Only while you're in the call."],
+  ["longCalls", "Longest group calls board", "Every 5 minutes, tells the longest group calls board (a separate website) that the BAC call is still going, as live proof. It sends the GC's id and name, how many people are in the GC and in the call, and which call it is. Only for the BAC GC, and not while the LongestCalls plugin is on (it sends its own)."],
+  ["lcAlerts", "Longest calls board moves", "A card when BAC moves up or down on the longest group calls board, with why (checked every 5 minutes)."],
   ["autoUpdate", "Install updates without asking", "Updates always install when Discord starts or refreshes (Ctrl+R). While Discord stays open: off asks you first (one click), on just installs them."],
 ];
 
@@ -94,7 +97,7 @@ const P = {
   toast(text, type = "info") { try { BdApi.UI.showToast(text, { type }); } catch (e) { console.log("[BetterBAC]", text); } },
   css(id, s) { try { BdApi.DOM.addStyle(id, s); } catch (e) { /* */ } },
   uncss(id) { try { BdApi.DOM.removeStyle(id); } catch (e) { /* */ } },
-  // web requests go to the BAC server and GitHub only. BetterDiscord's fetch runs outside the page (no CORS).
+  // web requests go to the BAC server, GitHub and the longest group calls board only. BetterDiscord's fetch runs outside the page (no CORS).
   fetch(url, opt) { const f = BdApi.Net && BdApi.Net.fetch ? BdApi.Net.fetch.bind(BdApi.Net) : window.fetch.bind(window); return f(url, opt); },
   async json(url, opt) { const r = await P.fetch(url, opt); let j = {}; try { j = await r.json(); } catch (e) { j = {}; } return { ok: P.ok(r), status: r.status, j }; },
   ok: r => (typeof r.ok === "boolean" ? r.ok : r.status >= 200 && r.status < 300),
@@ -115,7 +118,7 @@ const Discord = {
     const W = BdApi.Webpack, F = W.Filters, find = (f, o) => { try { return W.getModule(f, o); } catch (e) { return null; } };
     const store = n => { try { return W.getStore(n); } catch (e) { return null; } };
     this.Users = store("UserStore"); this.Channels = store("ChannelStore"); this.Voice = store("VoiceStateStore");
-    this.Calls = store("CallStore"); this.Selected = store("SelectedChannelStore");
+    this.Calls = store("CallStore"); this.Selected = store("SelectedChannelStore"); this.Messages = store("MessageStore");
     this.Dispatcher = find(F.byKeys("dispatch", "subscribe", "unsubscribe"), { searchExports: true }) || find(m => m && typeof m.dispatch === "function" && typeof m.subscribe === "function");
     this.VoiceActions = find(F.byKeys("selectVoiceChannel"), { searchExports: true }) || find(F.byKeys("selectVoiceChannel"));
     this.transitionTo = find(F.byStrings("transitionTo - Transitioning to"), { searchExports: true });
@@ -308,7 +311,7 @@ const Reporter = {
 
 /* ============================================== 6. THE TIMERS ============================================== */
 const App = {
-  version: "0.7.7", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
+  version: "0.8.3", status: null, serverCall: null, stats: null, statsAt: 0, tickT: 0, obs: null, obsT: 0, me: { out: false },
   callInfo() {   // the call to show: what our Discord sees first, then what the server knows
     const c = Discord.call();
     if (c && c.msg) return { msg: c.msg, start: snowAt(c.msg), end: null, live: true };
@@ -359,7 +362,7 @@ const App = {
     Milestones.check(now);
     Hourly.check(now);
     Cheers.tick(now);
-    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); WheelAlerts.tick(now); Alarm.tick(now); Passes.tick(now); TempMute.tick(now); CamCheck.tick(now);
+    Alerts.check(now); Streak.check(now); Away.tick(now); SugAlerts.tick(now); PollAlerts.tick(now); WheelAlerts.tick(now); Alarm.tick(now); Passes.tick(now); LcAlerts.tick(now); TempMute.tick(now); CamCheck.tick(now);
     if (Talk.here()) { Talk.keep(now); if (!Talk.wasHere || now - (Talk.seedAt || 0) > 30e3) { Talk.seedAt = now; Talk.seed(now, false); } } Talk.wasHere = Talk.here();
     Ring.check();
     Tab.tick(now);
@@ -429,8 +432,13 @@ const Talk = {
       const c = this.sp[u]; if (c && (bridge || now - c.e <= this.GAP)) c.e = now; else { this.finish(u); this.sp[u] = { s: now, e: now, noise: false }; }   // (a reload in the middle of a speech: the speech goes on)
     }
   },
-  keep(now) { if (now - (this.keptAt || 0) < 3000) return; this.keptAt = now; const sp = {}; for (const [u, c] of Object.entries(this.sp)) if (!c.noise) sp[u] = { s: c.s, e: this.on[u] ? now : c.e, br: c.br || 0 }; P.save("speechLive", { at: now, sp }); },   // (every few seconds: what's going on, for a reload)
-  NOISE: 5 * MIN, GAP: 2e3, LONG: 20 * MIN,   // a ring that stays on for 5 minutes straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
+  keep(now) {   // every 5 seconds at most (saving writes a file): what's going on, for a reload, and today's finished speeches when they changed
+    if (now - (this.keptAt || 0) < 5000) return; this.keptAt = now;
+    const sp = {}; for (const [u, c] of Object.entries(this.sp)) if (!c.noise) sp[u] = { s: c.s, e: this.on[u] ? now : c.e, br: c.br || 0 };
+    const any = Object.keys(sp).length > 0; if (any || this.keptAny) P.save("speechLive", { at: now, sp }); this.keptAny = any;
+    if (this.doneDirty) { this.doneDirty = false; P.save("speechDone", { day: et(now).day, done: this.done }); }
+  },
+  NOISE: 5 * MIN, GAP: 2e3, LONG: 24 * HOUR,   // (no real limit on how long a speech can be: only the 5-minute stuck ring rule)   // a ring that stays on for 5 minutes straight is noise (white noise, music, a fan), not talking; a speech goes on while every pause is under 2 seconds
   here() { return Discord.myVoice() === CONFIG.GC; },
   speak(e) {
     if (!e || (e.context && e.context !== "default") || !this.here()) return;
@@ -454,7 +462,7 @@ const Talk = {
     if (!this.best[u] || ms > this.best[u][0]) this.best[u] = [ms, c.s];
     if (!this.done[u] || ms > this.done[u][0]) this.done[u] = [ms, c.s];   // (kept here too: the leaderboard shows it before the server has it)
     if (ms > (this.known[u] || 0)) Reporter.soonish(2000);   // (a new best: tell the server now, not at the next report)
-    P.save("speechDone", { day: et(Date.now()).day, done: this.done });   // (a reload of Discord keeps today's, till the server has them)
+    this.doneDirty = true;   // (saved with the next keep(): a reload of Discord keeps today's, till the server has them)
   },
   effect(e) {   // a soundboard sound: Discord lights their ring while it plays, but that's not talking (sounds are 5 seconds at most)
     if (!e || !e.soundId || !this.here()) return; const u = String(e.userId || ""); if (!u) return;
@@ -467,7 +475,7 @@ const Talk = {
     this.log = this.log.filter(x => x[2] > now - 20 * MIN);
     const out = this.acc; this.acc = {}; return out;
   },
-  current(now) {   // speeches going on right now: {uid: ms} (not noise, not over 20 minutes)
+  current(now) {   // speeches going on right now: {uid: ms} (not noise; any length up to a day)
     const out = {}; for (const [u, v] of Object.entries(this.done)) out[u] = v[0];   // (speeches that ended, whether or not the server has them yet)
     if (!this.here()) return out;
     for (const [u, c] of Object.entries(this.sp)) {
@@ -590,7 +598,7 @@ const Away = {
   tick(now) {
     if (!this.busy && now - this.at >= 10 * MIN) {   // the leaderboards every 10 minutes (the celebrations have fresher ones while you're around)
       this.busy = true; this.at = now;
-      P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) this.stats = r.j; }).catch(() => {}).then(() => { this.busy = false; });
+      Stats.get(5 * MIN).then(r => { if (r.ok) this.stats = r.j; }).catch(() => {}).then(() => { this.busy = false; });
     }
     const s = Cheers.latest(); if (!s) return;
     if (!this.shown) { this.shown = true; try { this.summary(s, now); } catch (e) { P.log("away", e); } }
@@ -625,7 +633,8 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
   PER: { day: " today", week: " this week", month: " this month", all: "" },
   tick(now) {
     if ((!settings.passAlerts && !settings.top3Alerts) || !Reporter.okAt || !Discord.gc()) { this.prev = null; return; }
-    if (!this.busy && now - this.sAt >= 60e3) { this.busy = true; this.sAt = now; P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) { this.s = r.j; Talk.known = Object.fromEntries(((r.j.lb || {}).speech || []).map(x => [x[0], x[1]])); } }).catch(() => {}).then(() => { this.busy = false; }); }
+    const every = Talk.here() ? 60e3 : 4 * MIN;   // (in the call: every minute; otherwise every 4 minutes, with what's seen here added in between)
+    if (!this.busy && now - this.sAt >= every) { this.busy = true; this.sAt = now; Stats.get(every - 5e3).then(r => { if (r.ok) { this.s = r.j; Talk.known = Object.fromEntries(((r.j.lb || {}).speech || []).map(x => [x[0], x[1]])); TierUp.check(r.j); } }).catch(() => {}).then(() => { this.busy = false; }); }
     if (!this.s || now - this.at < 5000) return; this.at = now;
     try { this.look(this.s, now); } catch (e) { P.log("passes", e); }
   },
@@ -694,6 +703,14 @@ const Passes = {   // every leaderboard as it is right now (the server's numbers
   },
 };
 
+const Stats = {   // the server's leaderboards, shared: whoever asks gets the copy that's new enough, or one request for everyone
+  j: null, at: 0, p: null,
+  get(maxAge) {
+    if (this.j && Date.now() - this.at < maxAge) return Promise.resolve({ ok: true, j: this.j });
+    if (!this.p) this.p = P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) { this.j = r.j; this.at = Date.now(); } return r; }).catch(() => ({ ok: false, j: {} })).then(r => { this.p = null; return r; });
+    return this.p;
+  },
+};
 // Anonymous error counts: what broke (a short message), how many times, and which version. Never who, or anything of theirs.
 const Errs = {
   map: {},
@@ -754,6 +771,29 @@ const CamCheck = {
   still(u) { const l = this.diffs[u], k = this.dark[u]; return !!((l && l.length >= 6 && l.every(d => d < 2)) || (k && k.length >= 6 && k.every(Boolean))); },   // (the same picture for a minute, or black for a minute)
 };
 
+const TIERS = [["Bronze", "#cd7f32"], ["Silver", "#b8c2cc"], ["Gold", "#f5c542"], ["Platinum", "#7fd8e8"], ["Emerald", "#3ccf7e"], ["Ruby", "#f0506e"], ["Amethyst", "#a97bf5"], ["Diamond", "#9ef0ff"], ["Legend", "#ff8a3d"]];
+const PROG = [   // [family, name, steps, value of a person, how a value reads]
+  ["h", "Call time", [10, 50, 100, 250, 500, 1000, 2000, 5000, 10000].map(h => h * HOUR), (p, s, u) => p.t || 0, v => nf(Math.floor(v / HOUR)) + " hours"],
+  ["m", "Messages", [100, 500, 1000, 5000, 10000, 25000, 50000, 100000], p => p.ms || 0, v => nf(v) + " messages"],
+  ["s", "Streak", [3, 7, 14, 30, 60, 100, 200, 365], p => p.st || 0, v => nf(v) + (v === 1 ? " day" : " days")],
+  ["l", "Longest session", [1, 3, 6, 12, 24, 48, 72].map(h => h * HOUR), p => p.bs || 0, v => hms(v)],
+  ["t", "Talking", [1, 5, 10, 25, 50, 100, 250, 500].map(h => h * HOUR), (p, s, u) => (((s.talk || {}).all || []).find(x => x[0] === u) || [0, 0])[1], v => hms(v)],
+  ["d", "Days in the call", [7, 30, 50, 100, 200, 300, 365, 500], (p, s, u) => (((s.lb || {}).days || []).find(x => x[0] === u) || [0, 0])[1], v => nf(v) + (v === 1 ? " day" : " days")],
+];
+// A badge that levels up: a card (and "hooray") when you reach a new tier of a progress badge (checked with the leaderboards, every minute)
+const TierUp = {
+  check(s) {
+    const me = Discord.me(), p = s && s.people && s.people[me]; if (!p || !settings.tierAlerts) return;
+    const now = {}; for (const [f, name, steps, val] of PROG) { let v = 0; try { v = val(p, s, me) || 0; } catch (e) { v = 0; } now[f] = steps.filter(x => v >= x).length - 1; }
+    const was = P.load("tiersSeen", null); if (JSON.stringify(was) !== JSON.stringify(now)) P.save("tiersSeen", now); if (!was) return;   // (the first time: only remember; saved only when a tier changes)
+    for (const [f, name, steps, , fmt] of PROG) if (now[f] > (was[f] ?? -1) && now[f] >= 0) {
+      const [tn, col] = TIERS[now[f]];
+      Notes.show({ title: `New badge tier: ${name}, ${tn}`, text: `Tier ${now[f] + 1} of ${steps.length}: ${fmt(steps[now[f]])}.${steps[now[f] + 1] ? ` Next: ${fmt(steps[now[f] + 1])}.` : " That's the top."}`, buttons: [["See it", () => Tab.openSide("ach")]], key: "tier" + f, ms: 15000, cls: "bbac-tier" });
+      if (settings.achSound !== false) Clips.play("poly/sfx/vo-hooray.mp3").catch(() => {});
+    }
+  },
+};
+
 // Temp mute: Discord's own right-click "Mute" (just for you), with a timer that unmutes them again, even after a restart.
 const TempMute = {
   l: null,
@@ -792,6 +832,76 @@ const TempMute = {
   stop() { if (this.un) { this.un(); this.un = null; } for (const el of document.querySelectorAll(".bbac-tm")) el.remove(); },
 };
 
+const LongCalls = {   // the longest group calls board (its own website): a check for the BAC call every 5 minutes, the same one the LongestCalls plugin sends, so nobody in BAC needs that plugin too
+  API: "https://longest-calls.stumberrr.workers.dev", SITE: "https://stumberrr.github.io/longest-calls/", EVERY: 5 * MIN, MIN_CALL: 100 * HOUR,
+  data: null, dataAt: 0, pend: null, off: 0, sentAt: 0,
+  board(maxAge = 60e3) {   // the board as it is, shared by the tab, the Overview card and the rank cards: a new copy only when the last one is older than maxAge
+    if (this.data && Date.now() - this.dataAt < maxAge) return Promise.resolve(this.data);
+    if (!this.pend) this.pend = P.json(this.API + "/lc/board").then(r => { if (r.ok && r.j && Array.isArray(r.j.live)) { this.data = r.j; this.dataAt = Date.now(); this.off = (r.j.now || Date.now()) - Date.now(); } return this.data; }).catch(() => this.data).finally(() => { this.pend = null; });
+    return this.pend;
+  },
+  ranked(d, now) {   // the calls going right now, longest first, counted the way the board counts them (a group that missed its checks stops at its last one)
+    const fresh = (d.every || this.EVERY) + 2 * MIN;
+    return (d.live || []).map(g => { const ok = now - g.checked <= fresh; return Object.assign({}, g, { ok, ms: (ok ? now : g.checked) - g.start }); }).sort((a, b) => b.ms - a.ms);
+  },
+  status() { return !settings.longCalls ? { why: "off" } : this.other() ? { why: "plugin" } : !Discord.gc() ? { why: "notin" } : { on: true, at: this.sentAt }; },   // (this install's checks, for the tab)
+  start() {
+    this.seen = {}; this.gone = 0;
+    const on = e => { if (String(e.channelId || "") !== CONFIG.GC) return; if (e.type === "CALL_DELETE") this.gone = Date.now(); this.soon(5000); };   // (the BAC call started, changed or ended: check in a few seconds)
+    for (const t of ["CALL_CREATE", "CALL_UPDATE", "CALL_DELETE"]) Discord.on(t, on);
+    this.soon(20e3); this.timer = setInterval(() => this.send(), this.EVERY);
+  },
+  stop() { clearInterval(this.timer); clearTimeout(this.soonT); },
+  soon(ms) { clearTimeout(this.soonT); this.soonT = setTimeout(() => this.send(), ms); },
+  other() { try { return !!BdApi.Plugins.isEnabled("LongestCalls"); } catch (e) { return false; } },   // (that plugin sends its own checks)
+  key() { let k = P.load("lcKey", null); if (!/^[0-9a-f]{64}$/.test(k || "")) { k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); P.save("lcKey", k); } return k; },   // (its own key, not the one for the BAC server)
+  endedAt(msg) {   // when the call ended, if that's known; otherwise null, and the board counts it up to its last check
+    try { const m = Discord.Messages && Discord.Messages.getMessage(CONFIG.GC, msg), e = m && m.call && (m.call.endedTimestamp || m.call.ended_timestamp), t = e ? new Date(e).getTime() : 0; if (t > 0) return t; } catch (e) { /* */ }
+    const seen = this.seen[msg]; if (!seen) return null;   // (this session never saw it going)
+    const t = this.gone || Date.now(); return t - seen <= this.EVERY + MIN ? t : null;   // (it saw it going, then saw it end, within one check)
+  },
+  async post(call) {
+    const ch = Discord.gc(), body = { key: this.key(), me: Discord.me(), v: "bb-" + App.version, group: { id: CONFIG.GC, name: Array.from(String((ch && ch.name) || "")).slice(0, 100).join(""), size: ch ? (ch.recipients || []).length + 1 : 0, icon: ch && /^(a_)?[0-9a-f]{32}$/.test(String(ch.icon || "")) ? String(ch.icon) : null }, call };   // (icon: the GC's picture, for the board)
+    const r = await P.fetch(this.API + "/lc/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return P.ok(r);
+  },
+  async send() {
+    try {
+      if (!settings.longCalls || this.other() || !Discord.me() || !Discord.gc()) return;
+      const c = Discord.call(); if (c === undefined) return;   // (can't tell right now)
+      const last = P.load("lcLast", null), now = Date.now();
+      if (last && last.msg && !last.done && (!c || c.msg !== last.msg)) {   // the call it checked last time is over (or there's a new one): tell the board first
+        if (await this.post({ msg: last.msg, active: false, ended: this.endedAt(last.msg) })) P.save("lcLast", { msg: last.msg, done: true });
+      }
+      if (c && /^\d{15,21}$/.test(c.msg) && now - snowAt(c.msg) >= this.MIN_CALL) {   // (only calls of 100 hours or more count)
+        this.seen[c.msg] = now;
+        if (await this.post({ msg: c.msg, active: true, in: Discord.inCall().length })) this.sentAt = Date.now();
+        if (!last || last.msg !== c.msg || last.done) P.save("lcLast", { msg: c.msg });
+      }
+    } catch (e) { P.log("longest calls", e); }
+  },
+};
+const LcAlerts = {   // a card when BAC moves up or down on the longest calls board, and why (checked every 5 minutes, while you're in the GC)
+  at: 0, prev: null,
+  tick(now) {
+    if (now - this.at < 5 * MIN) return; this.at = now;
+    if (!settings.lcAlerts || !Discord.gc()) { this.prev = null; return; }
+    LongCalls.board(4 * MIN).then(d => { try { if (d) this.check(d); } catch (e) { P.log("longest calls cards", e); } });
+  },
+  check(d) {
+    const c = App.callInfo(); if (!c.live) { this.prev = null; return; }
+    const list = LongCalls.ranked(d, Date.now() + LongCalls.off), i = list.findIndex(g => g.start === c.start);   // (BAC on the board: the call that started when BAC's did)
+    if (i < 0) { this.prev = null; return; }
+    const id = g => g.start + "|" + g.name, nm = k => k.slice(k.indexOf("|") + 1), ahead = list.slice(0, i).map(id), all = list.map(id), p = this.prev;
+    this.prev = { rank: i + 1, ahead, all };
+    if (!p || p.rank === i + 1) return;   // (the first look only remembers)
+    const up = i + 1 < p.rank, why = up
+      ? p.ahead.filter(k => !ahead.includes(k)).map(k => all.includes(k) ? `BAC passed ${nm(k)}` : `${nm(k)} is off the board (its call ended or stopped being checked)`)
+      : ahead.filter(k => !p.ahead.includes(k)).map(k => p.all.includes(k) ? `${nm(k)} passed BAC` : `${nm(k)} joined the board with a longer call`);
+    Notes.show({ title: `BAC moved ${up ? "up" : "down"} to #${i + 1} on the longest calls board`, text: why.slice(0, 2).join(". ") + (why.length > 2 ? `, and ${why.length - 2} more` : "") + ".", buttons: [["See it", () => Tab.openSide("lc"), true]], key: "lc-rank", ms: 15000 });
+    if (settings.passSounds !== false) Clips.play(up ? "poly/sfx/vo-hooray.mp3" : "poly/sfx/vo-ohhh.mp3").catch(() => {});
+  },
+};
 const Alarm = {   // admins: a card when parts of BetterBAC stop working on 2 or more installs, or an error keeps happening (Discord may have changed)
   tick() {
     const a = Reporter.sug && Reporter.sug.alarm; if (!a || !App.me.admin) return;
@@ -806,7 +916,7 @@ const WheelAlerts = {   // someone spun the GC's wheel: a card with where it lan
     const w = Reporter.sug && Reporter.sug.wheel; if (!w || !settings.wheelAlerts) return;
     const seen = P.load("wheelSeen", null); if (seen === w[0] || Date.now() < w[3]) return; P.save("wheelSeen", w[0]);
     if (seen == null || w[1] === Discord.me() || Date.now() - w[3] > 10 * MIN) return;
-    Notes.show({ pic: picOf(w[1]), title: `${nameOf(w[1])} spun the wheel`, text: `It landed on ${w[2]}.`, buttons: [["See the wheel", () => Tab.openSide("wheel")]], key: "wheel", ms: 15000 });
+    Notes.show({ pic: picOf(w[1]), title: `${nameOf(w[1])} spun ${w[4] || "the wheel"}`, text: `It landed on ${w[2]}.`, buttons: [["See the wheel", () => { Tab.openSide("wheel"); setTimeout(() => { const s = Tab.sideUi; if (s && s.selWheel) s.selWheel(w[5]); }, 700); }]], key: "wheel", ms: 15000 });
   },
 };
 
@@ -1034,7 +1144,7 @@ const Cheers = {
     if (!settings.cheers || !this.here()) { this.snap = null; this.stats = null; return; }   // (off or away: start over, so nothing from while you were gone shows up)
     if (!this.busy && now - this.at >= 2 * MIN) {   // the leaderboards every 2 minutes (messages, streaks)
       this.at = now; this.busy = true;
-      P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok && settings.cheers && this.here()) { this.stats = r.j; this.look(r.j, Date.now()); } }).catch(() => {}).then(() => { this.busy = false; });
+      Stats.get(90e3).then(r => { if (r.ok && settings.cheers && this.here()) { this.stats = r.j; this.look(r.j, Date.now()); } }).catch(() => {}).then(() => { this.busy = false; });
     } else if (this.stats && this.snap) this.look(this.stats, now);   // in between: call time keeps counting for whoever's in the call, so those show right on time
     this.record();
   },
@@ -1343,7 +1453,7 @@ const Ring = {
 // BetterBAC profile on top. Only people with BetterBAC see either one.
 const People = {   // who's active (and their numbers), from the same leaderboards the tab uses. Every 10 minutes.
   map: {}, at: 0,
-  refresh() { if (Date.now() - this.at < 10 * MIN) return; this.at = Date.now(); P.json(CONFIG.API + "/bb/stats").then(r => { if (r.ok) { this.map = r.j.people || {}; this.stamp++; } }).catch(() => {}); },
+  refresh() { if (Date.now() - this.at < 10 * MIN) return; this.at = Date.now(); Stats.get(5 * MIN).then(r => { if (r.ok) { this.map = r.j.people || {}; this.stamp++; } }).catch(() => {}); },
   stamp: 0,
   active(uid) { const p = this.map[uid]; return !!(p && p.p); },
 };
@@ -1532,7 +1642,7 @@ const StatsUI = {
   mount(root, env) {
     const ui = { root, env, stats: null, metric: "time", period: "all", t0: 0, hmode: "day", rcache: {}, pd: new WeakMap() };
     root.classList.add("bbs"); if (env.solo) root.classList.add("bbs-solo"); if (env.noHero) root.classList.add("bbs-nohero"); if (env.noMs) root.classList.add("bbs-noms");
-    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["polls", "Polls"], ["wheel", "Wheel"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
+    const PAGES = [["overview", "Overview"], ["boards", "Leaderboards"], ["ach", "Achievements"], ["history", "History"], ["lc", "Longest calls"], ["polls", "Polls"], ["wheel", "Wheel"], ["profile", "Profile"], ["buddies", "Call buddies"], ["tz", "Time zones"], ["suggest", "Suggestions"], ["settings", "Settings"], ["admin", "Admin"]];
     root.innerHTML = `
       <div class="bbs-shell">
       <nav class="bbs-menu" aria-label="Back And Committed"><div class="bbs-mh">The call</div>${PAGES.map(([k, l]) => `${k === "suggest" ? '<div class="bbs-mh" data-mh="bb">BetterBAC</div>' : ""}<button data-go="${k}">${l}</button>`).join("")}</nav>
@@ -1547,6 +1657,7 @@ const StatsUI = {
       </section>
       <section class="bbs-card bbs-add" hidden></section>
       <section class="bbs-card"><h2>In the call now</h2><div class="bbs-now"><div class="bbs-muted">Loading…</div></div></section>
+      <section class="bbs-card bbs-lcov" hidden></section>
       <section class="bbs-card"><div class="bbs-cardh"><h2 class="bbs-ovh">Today</h2><div class="bbs-tabs bbs-ovp"></div></div><div class="bbs-today"><div class="bbs-muted">Loading…</div></div></section>
       <section class="bbs-card bbs-recap" hidden><div class="bbs-cardh"><h2>Last week<span class="bbs-ovd bbs-recapd"></span></h2></div><div class="bbs-recapb"></div></section>
       <section class="bbs-card"><h2>Activity</h2><ol class="bbs-feed"></ol></section>
@@ -1566,12 +1677,17 @@ const StatsUI = {
       <section class="bbs-card"><h2>Calendar</h2><div class="bbs-hist"></div><div class="bbs-hsum"></div></section>
       <section class="bbs-card bbs-mssec"><h2>Milestones</h2><ol class="bbs-ms"></ol></section>
       </div>
+      <div class="bbs-pg" data-pg="lc"><section class="bbs-card bbs-lcme"><h2>The longest calls board</h2><div class="bbs-muted">Loading…</div></section>
+        <section class="bbs-card"><h2>Going right now</h2><ol class="bbs-mini bbs-lclive"></ol></section>
+        <section class="bbs-card"><h2>Longest calls of all time</h2><ol class="bbs-mini bbs-lchof"></ol></section>
+        <section class="bbs-card bbs-lcyou"></section></div>
       <div class="bbs-pg" data-pg="profile"><section class="bbs-card"><div class="bbs-ppick"></div><div class="bbs-ppage"></div></section></div>
       <div class="bbs-pg" data-pg="polls"><section class="bbs-card"><h2>Polls</h2><div class="bbs-polls"><div class="bbs-muted">Loading…</div></div></section>
         <section class="bbs-card bbs-pollnew"><h2>Ask the GC something</h2><div class="bbs-tabs bbs-pkind"><button class="on" data-pkind="choice">Choices</button><button data-pkind="text">Written answers</button></div><input class="bbs-in" data-pq maxlength="140" placeholder="Your question"><div class="bbs-pollopts">${[1, 2, 3, 4, 5, 6].map(i => `<input class="bbs-in" data-po maxlength="60" placeholder="Choice ${i}${i > 2 ? " (if you want)" : ""}">`).join("")}</div><p class="bbs-muted bbs-ptextnote" hidden>Everyone writes their own answer. Answers show with names once you've answered, or when it ends.</p><div class="bbs-btns left"><span class="bbs-muted">Open for</span><input class="bbs-in bbs-pnum" data-pn type="number" min="1" max="999" value="1"><select class="bbs-sel" data-pu><option value="1">minutes</option><option value="60">hours</option><option value="1440" selected>days</option></select><button class="bbs-btn go" data-pnew>Post the poll</button><span class="bbs-muted bbs-pnote"></span></div></section></div>
-      <div class="bbs-pg" data-pg="wheel"><section class="bbs-card"><h2>Wheel of names</h2><p class="bbs-muted bbs-talknote">One wheel for the whole GC. Anyone can add names or spin it, and everyone with this page open sees the same spin.</p>
-        <div class="bbs-wheelbox"><div class="bbs-wheelw"><canvas class="bbs-wheel" width="520" height="520"></canvas><i class="bbs-wptr"></i></div><div class="bbs-wres"></div><button class="bbs-btn go bbs-wspin" data-wspin>Spin</button></div></section>
-        <section class="bbs-card"><h2>Names</h2><div class="bbs-btns left"><input class="bbs-in" data-wadd maxlength="40" placeholder="Add a name"><button class="bbs-btn" data-waddb>Add</button><button class="bbs-btn" data-wcall>Add everyone in the call</button><button class="bbs-btn" data-wclear>Clear</button></div><div class="bbs-wnames"></div></section></div>
+      <div class="bbs-pg" data-pg="wheel"><section class="bbs-card"><h2>Wheels of names</h2><p class="bbs-muted bbs-talknote">Everyone sees every wheel and every spin. The GC's wheel is for anyone; a locked wheel only its maker can change or spin.</p>
+        <div class="bbs-tabs bbs-wtabs2"></div><div class="bbs-wnew" hidden><input class="bbs-in" data-wnname maxlength="40" placeholder="Name of the wheel"><label class="bbs-pcb"><input type="checkbox" data-wnlock checked> Only I can change and spin it</label><button class="bbs-btn go" data-wncreate>Make it</button></div>
+        <div class="bbs-wheelbox"><div class="bbs-wheelw"><canvas class="bbs-wheel" width="520" height="520"></canvas><i class="bbs-wptr"></i></div><div class="bbs-wres"></div><button class="bbs-btn go bbs-wspin" data-wspin>Spin</button><div class="bbs-muted bbs-wlocknote"></div></div></section>
+        <section class="bbs-card"><h2>Names</h2><div class="bbs-wedit"><div class="bbs-btns left"><input class="bbs-in" data-wadd maxlength="40" placeholder="Add a name"><input class="bbs-in bbs-pnum" data-waddw type="number" min="0.1" max="100" step="0.1" value="1" title="Weight: 2 is twice as likely as 1"><button class="bbs-btn" data-waddb>Add</button><button class="bbs-btn" data-wcall>Add everyone in the call</button><button class="bbs-btn" data-wclear>Clear</button></div><p class="bbs-muted bbs-talknote">The number is the weight: a name with 2 is twice as likely as a name with 1, and gets twice the slice.</p></div><div class="bbs-wnames"></div><div class="bbs-wown"></div></section></div>
       <div class="bbs-pg" data-pg="buddies"><section class="bbs-card"><h2>Best duos</h2><p class="bbs-muted bbs-budnote">The most time in the call together, both unmuted and undeafened (counted since BetterBAC 0.5.4).</p><ol class="bbs-mini bbs-duos"><li class="bbs-muted">Loading…</li></ol></section><section class="bbs-card"><h2>Call buddies</h2><div class="bbs-bpick"></div><div class="bbs-bud"><div class="bbs-muted">Loading…</div></div></section></div>
       <div class="bbs-pg" data-pg="tz"><section class="bbs-card"><h2>Time zones</h2><div class="bbs-tz"><div class="bbs-muted">Loading…</div></div><p class="bbs-muted bbs-tzfoot">People in the GC whose time zone is known: shared by their BetterBAC, or added by an admin. You can stop sharing yours in Settings, under You.</p></section></div>
       <div class="bbs-pg" data-pg="suggest"><section class="bbs-card bbs-sugs" hidden><h2>Suggestions</h2><div class="bbs-sugbox"></div><ol class="bbs-mini bbs-mysug"></ol></section></div>
@@ -1594,7 +1710,7 @@ const StatsUI = {
     });
     root.addEventListener("mouseleave", () => { tip.hidden = true; });
     const api = (path, body) => env.api(path, body);
-    const canSee = k => k === "tz" ? !!(env.tz && env.gc && env.gc()) : k === "suggest" ? !!(env.key && env.key()) : k === "settings" ? !!env.settings : k === "admin" ? !!(env.admin && env.admin()) : true;
+    const canSee = k => k === "lc" ? !!env.lc : k === "tz" ? !!(env.tz && env.gc && env.gc()) : k === "suggest" ? !!(env.key && env.key()) : k === "settings" ? !!env.settings : k === "admin" ? !!(env.admin && env.admin()) : true;
     function menu() {
       for (const b of $$(".bbs-menu [data-go]")) { b.hidden = !canSee(b.dataset.go); b.classList.toggle("on", b.dataset.go === ui.page); }
       const two = ["suggest", "settings", "admin"].some(canSee); for (const mh of $$(".bbs-mh")) mh.hidden = !two;   // (just the one group: no headings)
@@ -1611,9 +1727,10 @@ const StatsUI = {
       if (p === "suggest") { ui.sugAt = Date.now(); drawSug(); }
       if (p === "buddies") drawBuddies();
       if (p === "polls") drawPolls();
-      if (p === "wheel") loadWheel();
+      if (p === "wheel") { ui.wTouch = Date.now(); loadWheel(); }
       if (p === "tz") drawTz(!ui.tzAt || Date.now() - ui.tzAt > 30e3);
       if (p === "history") drawBusy();
+      if (p === "lc") drawLc(20e3);
       if (!keepScroll) { const sh = $(".bbs-shell"), sc = root.closest(".bbac-sidebody,.bbac-page"), top = sc ? sc.getBoundingClientRect().top : 0; if (sh && sh.getBoundingClientRect().top < top - 1) sh.scrollIntoView({ block: "start" }); }
     }
     function recheck() { menu(); if (ui.wantPage && canSee(ui.wantPage)) { const w = ui.wantPage; ui.wantPage = null; go(w, true); } }
@@ -1807,49 +1924,66 @@ const StatsUI = {
       drawTrivia();
     }
     const WCOL = ["#5865f2", "#eb459e", "#f5c542", "#3ccf7e", "#f0506e", "#a97bf5", "#4fc3f7", "#ff8a3d", "#7fd8e8", "#c0ca33"];
-    async function loadWheel() {   // the shared wheel: names, and the spin everyone sees (the server's clock, so it starts together)
-      if (!env.key || !env.key()) { $(".bbs-wres").textContent = "The wheel is in BetterBAC, in Discord."; return; }
-      const t0 = Date.now(), r = await api("/bb/wheel?key=" + env.key()).catch(() => ({ ok: false })); if (!r.ok) { $(".bbs-wres").textContent = (r.j && r.j.error) || "Couldn't reach the wheel."; return; }
-      ui.wOff = r.j.now - (t0 + Date.now()) / 2; setWheel(r.j.wheel);
+    async function loadWheel() {   // every wheel, and the spins everyone sees (on the server's clock, so they start together)
+      if (!env.key || !env.key()) { $(".bbs-wres").textContent = "The wheels are in BetterBAC, in Discord."; return; }
+      const t0 = Date.now(), r = await api("/bb/wheel?key=" + env.key()).catch(() => ({ ok: false })); if (!r.ok) { $(".bbs-wres").textContent = (r.j && r.j.error) || "Couldn't reach the wheels."; return; }
+      ui.wOff = r.j.now - (t0 + Date.now()) / 2; setWheels(r.j);
     }
-    function setWheel(w) {
-      const was = ui.wheel; ui.wheel = w; ui.wAt = Date.now();
-      if (!was || was.v !== w.v) {
-        $(".bbs-wnames").innerHTML = w.names.length ? w.names.map((n, i) => `<span class="bbs-wn" style="--wc:${WCOL[i % WCOL.length]}">${esc(n)}<a data-wrm="${i}" title="Remove">\u2715</a></span>`).join("") : '<div class="bbs-muted">No names yet.</div>';
-        if (w.spin && (!was || !was.spin || was.spin.id !== w.spin.id) && env.clip && Date.now() + (ui.wOff || 0) < w.spin.at + w.spin.dur) { ui.wSaid = null; env.clip("poly/sfx/vo-readysetgo.mp3"); }
+    const curWheel = () => (ui.wheels || []).find(w => w.id === ui.wSel) || (ui.wheels || [])[0] || null;
+    function setWheels(j) {
+      const was = ui.wv, me = env.me ? env.me() : null; ui.wheels = j.wheels || []; ui.wv = j.v;
+      if (!ui.wheels.some(w => w.id === ui.wSel)) ui.wSel = (ui.wheels[0] || {}).id;
+      const w = curWheel(); if (!w) return;
+      if (was !== j.v || ui.wDrawn !== ui.wSel) {
+        ui.wDrawn = ui.wSel;
+        $(".bbs-wtabs2").innerHTML = ui.wheels.map(x => `<button data-wsel="${x.id}" class="${x.id === ui.wSel ? "on" : ""}">${esc(x.name)}${x.locked ? " (locked)" : ""}${x.spin && Date.now() + (ui.wOff || 0) < x.spin.at + x.spin.dur ? " · spinning" : ""}</button>`).join("") + '<button data-wnewb>+ New wheel</button>';
+        const owner = w.owner && w.owner === me, can = !w.locked || owner || (env.admin && env.admin()), tot = w.names.reduce((a, n) => a + n[1], 0);
+        $(".bbs-wedit").hidden = !can;
+        $(".bbs-wnames").innerHTML = w.names.length ? w.names.map(([n, wt], i) => `<span class="bbs-wn" style="--wc:${WCOL[i % WCOL.length]}">${esc(n)}<small>${tot ? Math.round(wt / tot * 100) : 0}%</small>${can ? `<a data-wwt="${i}|-1" title="Less likely">\u2212</a><b>${wt}</b><a data-wwt="${i}|1" title="More likely">+</a><a data-wrm="${i}" title="Remove">\u2715</a>` : `<b>${wt}</b>`}</span>`).join("") : '<div class="bbs-muted">No names yet.</div>';
+        $(".bbs-wlocknote").textContent = can ? "" : `Only ${who(w.owner).name} can change or spin this wheel.`;
+        $(".bbs-wown").innerHTML = owner ? `<div class="bbs-btns left"><input class="bbs-in" data-wren maxlength="40" value="${esc(w.name)}"><button class="bbs-btn" data-wrenb>Rename</button><label class="bbs-pcb"><input type="checkbox" data-wlock${w.locked ? " checked" : ""}> Only I can change and spin it</label><button class="bbs-btn" data-wdel>Delete this wheel</button></div>` : w.owner ? `<p class="bbs-muted">Made by ${esc(who(w.owner).name)}.</p>` : "";
       }
+      const sp = w.spin; if (sp && ui.wSeen !== sp.id && Date.now() + (ui.wOff || 0) < sp.at + sp.dur) { ui.wSeen = sp.id; ui.wSaid = null; if (env.clip) env.clip("poly/sfx/vo-readysetgo.mp3"); }
       if (!ui.wRaf) { const f = () => { ui.wRaf = ui.page === "wheel" ? requestAnimationFrame(f) : 0; drawWheel(); }; ui.wRaf = requestAnimationFrame(f); }
     }
     function drawWheel() {
-      const w = ui.wheel, cv = $(".bbs-wheel"); if (!w || !cv) return;
-      const now = Date.now() + (ui.wOff || 0), sp = w.spin, names = sp && now < sp.at + sp.dur + 4000 ? sp.names : w.names, n = names.length, g = cv.getContext("2d"), R = 250, C = 260;
-      let ang = 0, done = false;
-      if (sp && sp.names === names) { const seg = 360 / n, final = sp.turns * 360 + (360 - (sp.target + 0.5) * seg), p = Math.max(0, Math.min(1, (now - sp.at) / sp.dur)); ang = final * (1 - Math.pow(1 - p, 4)); done = p >= 1; }
-      else if (ui.wRest != null) ang = ui.wRest;
+      const w = curWheel(), cv = $(".bbs-wheel"); if (!w || !cv) return;
+      const now = Date.now() + (ui.wOff || 0), sp = w.spin, live = sp && now < sp.at + sp.dur + 4000, names = live ? sp.names : w.names, n = names.length, g = cv.getContext("2d"), R = 250, C = 260;
+      const tot = names.reduce((a, x) => a + x[1], 0) || 1, starts = []; let acc = 0; for (const x of names) { starts.push(acc / tot * 360); acc += x[1]; }
+      let ang = (ui.wRest || {})[w.id] || 0, done = false;
+      if (live) { const span = names[sp.target][1] / tot * 360, final = sp.turns * 360 + (360 - (starts[sp.target] + (sp.pos ?? 0.5) * span)), p = Math.max(0, Math.min(1, (now - sp.at) / sp.dur)); ang = final * (1 - Math.pow(1 - p, 4)); done = p >= 1; }
       g.clearRect(0, 0, 520, 520);
       if (!n) { g.fillStyle = "rgba(255,255,255,.06)"; g.beginPath(); g.arc(C, C, R, 0, Math.PI * 2); g.fill(); }
       for (let i = 0; i < n; i++) {
-        const a0 = (ang + i * 360 / n - 90) * Math.PI / 180, a1 = (ang + (i + 1) * 360 / n - 90) * Math.PI / 180;
+        const a0 = (ang + starts[i] - 90) * Math.PI / 180, a1 = (ang + starts[i] + names[i][1] / tot * 360 - 90) * Math.PI / 180;
         g.beginPath(); g.moveTo(C, C); g.arc(C, C, R, a0, a1); g.closePath(); g.fillStyle = WCOL[i % WCOL.length]; g.fill();
+        if (a1 - a0 < 0.06) continue;   // (too thin to write in)
         g.save(); g.translate(C, C); g.rotate((a0 + a1) / 2); g.fillStyle = "#fff"; g.font = `700 ${n > 24 ? 13 : n > 12 ? 16 : 20}px "gg sans","Segoe UI",sans-serif`; g.textAlign = "right"; g.textBaseline = "middle";
-        g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 4; const s = names[i].length > 18 ? names[i].slice(0, 17) + "\u2026" : names[i]; g.fillText(s, R - 14, 0); g.restore();
+        g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 4; const s = names[i][0].length > 18 ? names[i][0].slice(0, 17) + "\u2026" : names[i][0]; g.fillText(s, R - 14, 0); g.restore();
       }
       g.beginPath(); g.arc(C, C, 26, 0, Math.PI * 2); g.fillStyle = "#1e1f22"; g.fill();
-      const res = $(".bbs-wres"), spinning = sp && now >= sp.at - 1500 && now < sp.at + sp.dur;
-      $(".bbs-wspin").disabled = !!spinning || w.names.length < 2;
-      if (sp && sp.names === names) {
-        if (now < sp.at) res.textContent = `${who(sp.by).name} is spinning the wheel\u2026`;
+      const res = $(".bbs-wres"), me = env.me ? env.me() : null, can = !w.locked || (w.owner && w.owner === me) || (env.admin && env.admin()), spinning = sp && now >= sp.at - 3500 && now < sp.at + sp.dur;
+      $(".bbs-wspin").disabled = !!spinning || w.names.length < 2 || !can;
+      if (live) {
+        if (now < sp.at) res.textContent = `${who(sp.by).name} is spinning ${w.name}\u2026`;
         else if (!done) res.textContent = "Spinning\u2026";
-        else { ui.wRest = ang % 360; res.innerHTML = `It landed on <b>${esc(sp.names[sp.target])}</b> <span class="bbs-muted">(spun by ${esc(who(sp.by).name)})</span>`; if (ui.wSaid !== sp.id) { ui.wSaid = sp.id; if (now - (sp.at + sp.dur) < 3000 && env.clip) env.clip("poly/sfx/vo-hooray.mp3"); } }
-      } else if (!spinning) res.textContent = w.names.length < 2 ? "Add at least 2 names." : "";
+        else { (ui.wRest = ui.wRest || {})[w.id] = ang % 360; res.innerHTML = `It landed on <b>${esc(names[sp.target][0])}</b> <span class="bbs-muted">(spun by ${esc(who(sp.by).name)})</span>`; if (ui.wSaid !== sp.id) { ui.wSaid = sp.id; if (now - (sp.at + sp.dur) < 3000 && env.clip) env.clip("poly/sfx/vo-hooray.mp3"); } }
+      } else if (!spinning) res.textContent = w.names.length < 2 ? (can ? "Add at least 2 names." : "") : "";
     }
     async function wheelAct(t) {
-      const post = (p, b) => api(p, Object.assign({ key: env.key() }, b)), done = r => { if (!r.ok) { if (env.toast) env.toast((r.j && r.j.error) || "Didn't work.", "error"); return; } if (r.j.wheel) { ui.wOff = r.j.now - Date.now(); setWheel(r.j.wheel); } };
+      ui.wTouch = Date.now();
+      const w = curWheel(), id = w ? w.id : 1, post = (p, b) => api(p, Object.assign({ key: env.key(), id }, b)), done = r => { if (!r.ok) { if (env.toast) env.toast((r.j && r.j.error) || "Didn't work.", "error"); return; } if (r.j.wheels) { ui.wOff = r.j.now - Date.now(); ui.wv = null; setWheels(r.j); } };
+      const sel = t.closest("[data-wsel]"); if (sel) { ui.wSel = +sel.dataset.wsel; ui.wv = null; $(".bbs-wnew").hidden = true; return setWheels({ wheels: ui.wheels, v: -1, now: Date.now() + (ui.wOff || 0) }); }
+      if (t.closest("[data-wnewb]")) { const f = $(".bbs-wnew"); f.hidden = !f.hidden; if (!f.hidden) $("[data-wnname]").focus(); return; }
+      if (t.closest("[data-wncreate]")) { const r = await api("/bb/wheel/new", { key: env.key(), name: $("[data-wnname]").value, locked: $("[data-wnlock]").checked }); if (r.ok) { $(".bbs-wnew").hidden = true; $("[data-wnname]").value = ""; const mine = (r.j.wheels || []).filter(x => x.owner === (env.me && env.me())).pop(); if (mine) ui.wSel = mine.id; } return done(r); }
       if (t.closest("[data-wspin]")) return done(await post("/bb/wheel/spin", {}));
       const rm = t.closest("[data-wrm]"); if (rm) return done(await post("/bb/wheel/names", { remove: +rm.dataset.wrm }));
-      if (t.closest("[data-waddb]")) { const i = $("[data-wadd]"), v = i.value.trim(); if (!v) return i.focus(); i.value = ""; return done(await post("/bb/wheel/names", { add: v })); }
-      if (t.closest("[data-wcall]")) { const have = new Set((ui.wheel && ui.wheel.names) || []), add = [...liveSet()].map(u => who(u).name).filter(x => x && !have.has(x)); if (!add.length) return env.toast && env.toast("Everyone in the call is on the wheel already.", "info"); return done(await post("/bb/wheel/names", { add })); }
-      if (t.closest("[data-wclear]")) { if (!confirm("Take every name off the wheel?")) return; return done(await post("/bb/wheel/names", { set: [] })); }
+      const wt = t.closest("[data-wwt]"); if (wt && w) { const [i, d] = wt.dataset.wwt.split("|").map(Number), cur = w.names[i] ? w.names[i][1] : 1, nx = d > 0 ? (cur < 1 ? Math.round((cur + 0.1) * 10) / 10 : cur + 1) : (cur <= 1 ? Math.max(0.1, Math.round((cur - 0.1) * 10) / 10) : cur - 1); return done(await post("/bb/wheel/names", { index: i, weight: nx })); }
+      if (t.closest("[data-waddb]")) { const i = $("[data-wadd]"), ww = $("[data-waddw]"), v = i.value.trim(); if (!v) return i.focus(); const wgt = +ww.value || 1; i.value = ""; ww.value = 1; i.focus(); return done(await post("/bb/wheel/names", { add: [[v, wgt]] })); }
+      if (t.closest("[data-wcall]")) { const have = new Set(((w && w.names) || []).map(x => x[0])), add = [...liveSet()].map(u => who(u).name).filter(x => x && !have.has(x)).map(x => [x, 1]); if (!add.length) return env.toast && env.toast("Everyone in the call is on the wheel already.", "info"); return done(await post("/bb/wheel/names", { add })); }
+      if (t.closest("[data-wclear]")) { if (!confirm("Take every name off this wheel?")) return; return done(await post("/bb/wheel/names", { set: [] })); }
+      if (t.closest("[data-wrenb]")) return done(await post("/bb/wheel/edit", { name: $("[data-wren]").value }));
+      if (t.closest("[data-wdel]")) { if (!confirm("Delete this wheel for everyone?")) return; return done(await post("/bb/wheel/delete", {})); }
     }
     async function drawPolls() {
       const box = $(".bbs-polls"); if (!box) return;
@@ -2006,7 +2140,9 @@ const StatsUI = {
       const mNow = mt && mt[1] > (r.msgDay ? r.msgDay.n : 0);
       if (mNow) items.push(["Most messages in one day", nf(mt[1]), [mt[0]], "Today · still counting"]);
       else if (r.msgDay) items.push(["Most messages in one day", nf(r.msgDay.n), [r.msgDay.uid], dayName(r.msgDay.day)]);
-      return { items, sig: JSON.stringify([bp.day && bp.day.day, bp.week && bp.week.from, bp.month && bp.month.month, pkNow ? [...live].sort() : 0, mNow ? mt : 0]) };
+      const spl = liveList((s.lb || {}).speech || [], "speech", s, la)[0], spLive = spl && spl[1] > spl[2];   // the longest speech ever (still going: it counts up here)
+      if (spl) items.push(["Longest speech", hms(spl[1]), [spl[0]], spLive ? "going on right now" : (spl[3] ? "started " + when(spl[3], true) : "")]);
+      return { items, sig: JSON.stringify([bp.day && bp.day.day, bp.week && bp.week.from, bp.month && bp.month.month, pkNow ? [...live].sort() : 0, mNow ? mt : 0, spl ? [spl[0], spLive ? Math.floor(spl[1] / 1000) : spl[1]] : 0]) };
     }
     function drawFame() {
       const s = ui.stats, box = $(".bbs-fame"); if (!s) return;
@@ -2058,15 +2194,6 @@ const StatsUI = {
       return [base.filter(p => { try { return b[4](p); } catch (e) { return false; } }).length, base.length];
     };
     const pct = (n, of) => of ? Math.floor(n / of * 100) + "%" : "";
-    const TIERS = [["Bronze", "#cd7f32"], ["Silver", "#b8c2cc"], ["Gold", "#f5c542"], ["Platinum", "#7fd8e8"], ["Emerald", "#3ccf7e"], ["Ruby", "#f0506e"], ["Amethyst", "#a97bf5"], ["Diamond", "#9ef0ff"], ["Legend", "#ff8a3d"]];
-    const PROG = [   // [family, name, steps, value of a person, how a value reads]
-      ["h", "Call time", [10, 50, 100, 250, 500, 1000, 2000, 5000, 10000].map(h => h * HOUR), (p, s, u) => p.t || 0, v => nf(Math.floor(v / HOUR)) + " hours"],
-      ["m", "Messages", [100, 500, 1000, 5000, 10000, 25000, 50000, 100000], p => p.ms || 0, v => nf(v) + " messages"],
-      ["s", "Streak", [3, 7, 14, 30, 60, 100, 200, 365], p => p.st || 0, v => nf(v) + (v === 1 ? " day" : " days")],
-      ["l", "Longest session", [1, 3, 6, 12, 24, 48, 72].map(h => h * HOUR), p => p.bs || 0, v => hms(v)],
-      ["t", "Talking", [1, 5, 10, 25, 50, 100, 250, 500].map(h => h * HOUR), (p, s, u) => (((s.talk || {}).all || []).find(x => x[0] === u) || [0, 0])[1], v => hms(v)],
-      ["d", "Days in the call", [7, 30, 50, 100, 200, 300, 365, 500], (p, s, u) => (((s.lb || {}).days || []).find(x => x[0] === u) || [0, 0])[1], v => nf(v) + (v === 1 ? " day" : " days")],
-    ];
     const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
     function progOf(uid) {   // [{name, tier (-1: not yet), color, value, next, frac}]
       const s = ui.stats, p = people()[uid]; if (!s || !p) return [];
@@ -2491,6 +2618,7 @@ const StatsUI = {
       const t = e.target;
       if (t.closest(".bbs-x") || t.classList.contains("bbs-modal")) return closeModal();
       const gp = t.closest("[data-go]"); if (gp) return go(gp.dataset.go);
+      if (t.closest("[data-lcopen]")) return env.lc && env.lc.open();
       const hg = t.closest("[data-hgo]"); if (hg) { const [md, d] = hg.dataset.hgo.split(":"); ui.hmode = md; ui.hsel = clampDay(d); ui.hmonth = ui.hsel.slice(0, 7); if (md === "month") { ui.hmonth = d.slice(0, 7); ui.hsel = clampDay(d); } go("history"); drawHist(); const c = $(".bbs-hist"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const mt = t.closest("[data-metric]"); if (mt) { ui.metric = mt.dataset.metric; return drawBoard(); }
       const pe = t.closest("[data-period]"); if (pe) { ui.period = pe.dataset.period; return drawBoard(); }
@@ -2520,7 +2648,7 @@ const StatsUI = {
       const bp = t.closest("[data-bpick]"); if (bp) return;
       const tv = t.closest("[data-triv]"); if (tv && !tv.disabled) return answerTrivia(+tv.dataset.triv);
       if (t.closest("[data-pv],[data-prm],[data-pnew],[data-pkind],[data-pas]")) return pollAct(t);
-      if (t.closest("[data-wspin],[data-wrm],[data-waddb],[data-wcall],[data-wclear]")) return wheelAct(t);
+      if (t.closest("[data-wspin],[data-wrm],[data-waddb],[data-wcall],[data-wclear],[data-wsel],[data-wnewb],[data-wncreate],[data-wwt],[data-wrenb],[data-wdel]")) return wheelAct(t);
       const pk = t.closest("[data-peak]"); if (pk && !t.closest("[data-p]")) return openPeak(pk.dataset.peak);
       const p = t.closest("[data-p]"); if (p && !t.closest("summary")) return openProfile(p.dataset.p);
     });
@@ -2529,6 +2657,7 @@ const StatsUI = {
       const c = e.target.closest("[data-cmp]"), pw = c && c.closest(".bbs-profwrap"), d = pw && ui.pd.get(pw); if (c && c.value && d) openCompare(d.uid, c.value);
       const pk = e.target.closest("[data-ppick]"); if (pk && pk.value) { ui.pUid = pk.value; drawProfilePage(); }
       const bp = e.target.closest("[data-bpick]"); if (bp && bp.value) { ui.bUid = bp.value; drawBuddies(); }
+      const wl = e.target.closest("[data-wlock]"); if (wl) { const w = curWheel(); if (w) api("/bb/wheel/edit", { key: env.key(), id: w.id, locked: wl.checked }).then(r => { if (r.ok && r.j.wheels) { ui.wv = null; setWheels(r.j); } }); }
       const tm = e.target.closest("[data-tmute]"); if (tm && tm.value && env.tempMute) {
         const u = tm.dataset.tmute, v = tm.value, T = env.tempMute;
         if (v === "off") T.unmute(u); else if (v === "custom") T.custom(u); else if (v === "eod") { const dd = new Date(); dd.setHours(24, 0, 0, 0); T.mute(u, dd - Date.now()); } else T.mute(u, +v);
@@ -2538,10 +2667,49 @@ const StatsUI = {
     root.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.f; if (k && k in form) form[k] = e.target.value; if (e.target.classList.contains("bbs-sugt")) $(".bbs-sugn").textContent = e.target.value.length + " / 1000"; });
 
     /* ---- loading and the clock ---- */
+    async function drawLc(maxAge) {   // the Longest calls page: BAC's place on the board, everything going, the longest calls of all time, this install's checks
+      if (!env.lc) return;
+      ui.lcAt = Date.now(); const d = await env.lc.board(maxAge);
+      if (d) ui.lc = d;
+      if (ui.page === "lc") { if (ui.lc) renderLc(); else $(".bbs-lcme").innerHTML = '<h2>The longest calls board</h2><p class="bbs-muted">Couldn\'t reach the board. Trying again soon.</p>'; }
+      drawLcOv();
+    }
+    const lcgi = g => { const w = String(g.name || "").split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), f = s => Array.from(s.replace(/^[^\p{L}\p{N}]+/u, ""))[0] || "", ini = ((w[0] ? f(w[0]) : "") + (w[1] ? f(w[1]) : "")).toUpperCase() || "#"; let hu = 0; for (const c of String(g.name || "")) hu = (hu * 31 + c.codePointAt(0)) % 360;
+      return `<span class="bbs-lcgi" style="background:hsl(${hu} 45% 38%)" aria-hidden="true">${esc(ini)}${g.icon ? `<img src="${esc(g.icon)}" alt="" onerror="this.remove()">` : ""}</span>`; };   // (the group chat's picture, or its initials when it has none: like on the board)
+    function lcView(d) {   // BAC's place: the board's calls, longest first, and which one is BAC's
+      const now = Date.now() + env.lc.off(), list = env.lc.ranked(d, now), c = call(), i = c && c.live ? list.findIndex(g => g.start === c.start) : -1;
+      const R = d.record, rms = R.hours * HOUR, best = list.concat(d.hof || []).sort((a, b) => b.ms - a.ms)[0] || null;
+      return { now, list, i, me: list[i] || null, R, rms, best, passed: !!best && best.ms >= rms, rEnd: when(Date.parse(R.ended + "T12:00:00Z")) };
+    }
+    function renderLc() {
+      const d = ui.lc, v = lcView(d), { list, i, me, R, rms, best, passed, rEnd } = v;
+      let h = '<div class="bbs-cardh"><h2>The longest calls board</h2><button class="bbs-btn sm" data-lcopen>Open the board</button></div>';
+      if (me) {
+        h += `<div class="bbs-lcrank">#${i + 1}<span> of ${list.length} ${list.length === 1 ? "call" : "calls"} going right now</span></div><div class="bbs-lctime"${me.ok ? ` data-lcstart="${me.start}"` : ""}>${left(me.ms)}</div>`;
+        h += `<p class="bbs-muted">${me.ok ? "" : "Stopped at its last check: it catches up when it's checked again. "}Checked ${esc(ago(me.checked))}${me.checkers > 1 ? ` by ${me.checkers} people` : ""}. ${me.inCall != null ? me.inCall + " in the call, " : ""}${me.size} in the GC.</p>`;
+        if (!passed) { const pct = Math.min(100, me.ms / rms * 100); h += `<div class="bbs-bar bbs-lcbar"><i style="width:${pct.toFixed(2)}%"></i></div><div class="bbs-row"><span>${pct.toFixed(1)}% of the world record</span><span${me.ok ? ` data-lcleft="${me.start + rms}"` : ""}>${left(rms - me.ms)}</span></div><p class="bbs-muted">The world record is ${esc(R.name)}, ${esc(R.by)}'s group: ${nf(R.hours)} hours, ended ${esc(rEnd)}. BAC reaches it ${esc(when(me.start + rms, true))} if the call keeps going.</p>`; }
+        else h += `<p>${best === me ? "BAC" : esc(best.name)} passed the world record (${esc(R.name)}, ${esc(R.by)}'s group, ${nf(R.hours)} hours) on ${esc(when(best.start + rms))}.</p>`;
+      } else h += '<p class="bbs-muted">BAC isn\'t on the board right now. It shows up within a few minutes of a check, as long as the call is going and has lasted 100 hours or more.</p>';
+      $(".bbs-lcme").innerHTML = h;
+      $(".bbs-lclive").innerHTML = list.length ? list.map((g, k) => `<li class="${k === i ? "me" : ""}"><span class="bbs-rank">${k + 1}</span>${lcgi(g)}<span class="bbs-lcn">${esc(g.name)}<small>${g.ok ? "checked " + esc(ago(g.checked)) : "stopped at its last check, " + esc(ago(g.checked))}${g.checkers > 1 ? ` · ${g.checkers} people checking` : ""}${g.size ? ` · ${g.size} in the group` : ""}</small></span><span class="bbs-val2"${g.ok ? ` data-lcstart="${g.start}"` : ""}>${left(g.ms)}</span></li>`).join("") : '<li class="bbs-muted">No calls of 100 hours or more going right now.</li>';
+      const calls = list.map((g, k) => ({ x: g, ms: g.ms, going: true, mine: k === i })).concat((d.hof || []).map(x => ({ x, ms: x.ms, going: false }))).sort((a, b) => b.ms - a.ms).slice(0, 20);   // (every call, going or ended, longest first)
+      const rows = calls.concat([{ wr: true, ms: rms }]).sort((a, b) => b.ms - a.ms); let n = 0;
+      $(".bbs-lchof").innerHTML = rows.map(({ x, ms, wr, going, mine }) => wr ? `<li><span class="bbs-rank">${++n}</span><span class="bbs-lcgi star" aria-hidden="true">★</span><span class="bbs-lcn">${esc(R.name)}<small>${esc(R.by)}'s group · ${passed ? "the previous world record" : "the world record"} · ended ${esc(rEnd)}</small></span><span class="bbs-val2">${left(ms)}</span></li>`
+        : `<li class="${mine ? "me" : ""}"><span class="bbs-rank">${++n}</span>${lcgi(x)}<span class="bbs-lcn">${esc(x.name)}<small>started ${esc(when(x.start))} · ${going ? (x.ok ? "going" : "going, stopped at its last check") : x.lost ? "last checked " + esc(when(x.checked)) : "ended " + esc(when(x.end))}</small></span><span class="bbs-val2"${going && x.ok ? ` data-lcstart="${x.start}"` : ""}>${left(ms)}</span></li>`).join("");
+      const st = env.lc.status();
+      $(".bbs-lcyou").innerHTML = `<h2>Your checks</h2><p class="bbs-muted">${st.on ? `BetterBAC checks the BAC call for the board every 5 minutes${st.at ? ` (last check ${esc(ago(st.at))})` : ""}. The more people check, the more it's trusted.` : st.why === "plugin" ? "The LongestCalls plugin is checking your group chats for the board, the BAC GC included, so BetterBAC leaves it to that." : st.why === "notin" ? "You're not in the BAC GC, so there's nothing for you to check." : "Off. Turn on \"Longest group calls board\" in Settings to help keep BAC checked."}</p>`;
+    }
+    function drawLcOv() {   // the small card on Overview
+      const box = $(".bbs-lcov"); if (!box) return;
+      const d = ui.lc || (env.lc && env.lc.cached && env.lc.cached()); if (!d) { box.hidden = true; return; }
+      const v = lcView(d); if (!v.me) { box.hidden = true; return; }
+      box.hidden = false;
+      box.innerHTML = `<div class="bbs-cardh"><h2>Longest calls board</h2><button class="bbs-btn sm" data-go="lc">See it</button></div><p>BAC is <b>#${v.i + 1}</b> of ${v.list.length} ${v.list.length === 1 ? "call" : "calls"} going${v.passed ? ", past the world record." : v.me.ok ? ` · <b data-lcleft="${v.me.start + v.rms}">${left(v.rms - v.me.ms)}</b> until the world record` : ` · ${left(v.rms - v.me.ms)} until the world record (stopped at its last check)`}</p>`;
+    }
     ui.load = async force => {
       if (!force && Date.now() - ui.t0 < CONFIG.STATS_EVERY) return;
       ui.t0 = Date.now();
-      const r = await api("/bb/stats").catch(() => ({ ok: false }));
+      const r = await api(force ? "/bb/stats?fresh=" + Date.now() : "/bb/stats").catch(() => ({ ok: false }));   // (forced, like after an admin change: straight from the server)
       if (r.ok) ui.stats = r.j;
       if (env.addme) { try { ui.addList = await env.addme(); } catch (e) { ui.addList = []; } drawAdd(ui.addList); }
       drawNow(); drawToday(); drawRecap(); drawTrivia(); drawBoard(); drawAch(); drawHist(); drawFame(); drawMs(); drawFeed(); drawLinks(); drawAdmin(); if (!ui.sugAt || Date.now() - ui.sugAt > 5 * MIN) { ui.sugAt = Date.now(); drawSug(); } ui.tick(Date.now());
@@ -2552,6 +2720,14 @@ const StatsUI = {
       tickHero(now); tickTimes(now);
       { const sig = [...liveSet()].join(",") + "|" + JSON.stringify(flagsNow()); if (sig !== ui.nowSig) { ui.nowSig = sig; if (ui.stats) drawNow(); } }   // (someone joined, left, muted or deafened)
       for (const el of $$("[data-at]")) el.textContent = dhms(+el.dataset.at - now);
+      if (env.lc) {
+        const ln = now + env.lc.off();
+        for (const el of $$("[data-lcstart]")) { const tx = left(ln - +el.dataset.lcstart); if (el.textContent !== tx) el.textContent = tx; }
+        let due = false; for (const el of $$("[data-lcleft]")) { const tx = left(+el.dataset.lcleft - ln); if (el.textContent !== tx) el.textContent = tx; if (+el.dataset.lcleft <= ln) due = true; }
+        if (due && ui.lc) { if (ui.page === "lc") renderLc(); drawLcOv(); }   // (BAC just reached the world record: the page switches over right away)
+        if (ui.page === "lc" && now - (ui.lcAt || 0) > 60e3) drawLc(50e3);
+        if (ui.page === "overview" && now - (ui.lcAt || 0) > 5 * MIN) drawLc(4 * MIN);
+      }
       if (now - ui.t0 > CONFIG.STATS_EVERY) ui.load();
       if (ui.stats && (ui.page === "boards" && ui.metric === "duos" || ui.page === "buddies")) {   // best duos: counting up while both are in, unmuted and undeafened; a new order redraws
         const dl = liveDuos(ui.stats), sig = "duos|" + dl.slice(0, 50).map(d => d[0] + "&" + d[1]).join(",");
@@ -2577,13 +2753,18 @@ const StatsUI = {
       }
       if (ui.page === "history" && ui.stats) { const f = fameItems(); if (f.sig !== ui.fameSig) drawFame(); }
       if (ui.page === "polls" && now - (ui.pollAt || 0) > 30e3) { ui.pollAt = now; drawPolls(); }
-      if (ui.page === "wheel" && now - (ui.wheelAt || 0) > 1500) { ui.wheelAt = now; loadWheel(); }   // (a spin from anyone shows within a second or two)
+      if (ui.page === "wheel") {   // how often to look: every second while it spins, every 3 seconds for 5 minutes after you opened it or touched it, then every 20 seconds (it's one request each time)
+        const sn = now + (ui.wOff || 0), spin = (ui.wheels || []).some(w => w.spin && sn < w.spin.at + w.spin.dur + 2000), busy = now - (ui.wTouch || 0) < 5 * MIN;
+        const every = document.hidden ? 60e3 : spin ? 1000 : busy ? 3000 : 20e3;
+        if (now - (ui.wheelAt || 0) > every) { ui.wheelAt = now; loadWheel(); }
+      }
       { const n = env.polls ? env.polls() : 0, b = $('.bbs-menu [data-go="polls"]'); if (b && b.dataset.n !== String(n)) { b.dataset.n = n; b.innerHTML = "Polls" + (n ? `<i class="bbs-badge">${n}</i>` : ""); } }   // (new votes every 30 seconds while you look)   // (Records: a new record right now shows right away)
       if (ui.page === "history" && ui.busy) { const hk = Math.floor(now / 36e5); if (hk !== ui.busyHour) { ui.busyHour = hk; if (now - ui.busyAt > 10 * MIN) drawBusy(); else renderBusy(); } }   // (the "now" square moves on each hour)
       if (ui.page === "tz") { const mk = Math.floor(now / 6e4); if (mk !== ui.tzMin) { ui.tzMin = mk; if (now - (ui.tzAt || 0) > 5 * MIN) drawTz(true); else renderTz(); } }   // (the clocks move on each minute)
     };
+    if (!env.key) for (const k of ["polls", "wheel"]) { const mb = $(`.bbs-menu [data-go="${k}"]`); if (mb) mb.hidden = true; }   // (on the website: polls and the wheels are in Discord only)
     ui.redraw = () => { drawButtons(); drawAdmin(); drawLinks(); recheck(); };
-    ui.openProfile = openProfile; ui.closeModal = closeModal; ui.goBoard = (m, p, u) => goBoard(m, p, u);
+    ui.openProfile = openProfile; ui.closeModal = closeModal; ui.goBoard = (m, p, u) => goBoard(m, p, u); ui.selWheel = id => { if (id) { ui.wSel = id; ui.wv = null; } loadWheel(); };
     function goBoard(metric, period, uid) {   // from a profile: that leaderboard, scrolled to, with their row lit up
       if (env.solo) { if (env.openTab) return env.openTab(metric, period, uid); return closeModal(); }
       closeModal(); ui.metric = metric; if (period) ui.period = period; go("boards", true);
@@ -2749,13 +2930,14 @@ const Tab = {
   },
   env() {   // what StatsUI needs from Discord
     return {
-      api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : P.json(CONFIG.API + path),
+      api: (path, body) => body ? P.json(CONFIG.API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : path === "/bb/stats" ? Stats.get(55e3) : P.json(CONFIG.API + path),   // (the leaderboards: the copy the rest of BetterBAC shares)
       me: () => Discord.me(), who: uid => Discord.person(uid), key: () => Reporter.key, ready: () => !!Reporter.okAt,
       call: () => App.callInfo(), inCall: () => (Discord.gc() ? Discord.inCall() : null), voiceFlags: () => (Discord.gc() ? Discord.voiceFlags() : null),
       sugCheck: () => { SugAlerts.at = 0; SugAlerts.st = null; },
       msgsAfter: id => (Discord.gc() && id ? Reporter.seenAfter(id) : {}), talkSince: at => Talk.since(at, Date.now()), speechNow: () => Talk.current(Date.now()), talkingNow: () => Talk.talking(Date.now()), mySpeech: () => Talk.ongoing(Discord.me(), Date.now()), polls: () => App.polls || 0, setPolls: n => { App.polls = n; }, clip: f => Clips.play(f).catch(() => {}),
       tempMute: settings.tempMute && Discord.Audio ? { left: u => TempMute.left(u), mute: (u, ms) => TempMute.mute(u, ms), unmute: u => TempMute.unmute(u, true), custom: u => TempMute.custom(u) } : null, media: () => (Discord.gc() ? Discord.media() : null),   // (what's happened since the server counted: the leaderboards move right away)
       stars: { has: uid => Alerts.has(uid), toggle: uid => Alerts.toggle(uid) },
+      lc: { board: ms => LongCalls.board(ms), cached: () => LongCalls.data, ranked: (d, now) => LongCalls.ranked(d, now), off: () => LongCalls.off, status: () => LongCalls.status(), open: () => P.open(LongCalls.SITE) },
       gc: () => !!Discord.gc(), tz: () => (Discord.gc() && Reporter.key ? P.json(CONFIG.API + "/bb/tz?key=" + Reporter.key) : Promise.resolve({ ok: false, status: 403, j: {} })),
       colors: () => App.tierColors(), admin: () => !!App.me.admin, open: url => P.open(url), toast: (t, type) => P.toast(t, type),
       settings: box => SettingsPage.draw(box), settingsAgain: () => SettingsPage.again && SettingsPage.again(), savePage: () => {}, loadPage: () => null,   // (the tab always opens on Overview: nothing's remembered)
@@ -2858,6 +3040,7 @@ const SettingsPage = {
     const sc = h("div", "bbs-ringc"); sc.appendChild(h("span", "bbs-muted", "Volume")); sc.appendChild(sv); sc.appendChild(hear);
     row(snd, "Hear it", "Mortimer's hourly line, at this volume.", sc);
     toggles(card("Around Discord"), ["tab", "gcButton", "gcShortcut", "nameBadges", "profileBadge"]);
+    const lc = card("Longest group calls board"); toggles(lc, ["longCalls", "lcAlerts"]); const lcb = h("button", "bbs-btn", "Open the board"); lcb.onclick = () => P.open(LongCalls.SITE); row(lc, "The board", "Live proof of the longest Discord group calls, on its own website.", lcb);
     const tm = card("Temp mute"); toggles(tm, ["tempMute"]);
     const al = card("Alerts and reminders"); toggles(al, ["joinAlerts"]);
     const starBox = h("div", "bbs-stars"); al.appendChild(starBox);
@@ -2877,7 +3060,7 @@ const SettingsPage = {
       g.appendChild(h("div", "bbs-pgl", "Leaderboards that make pass cards (the ones without Today/This week count as All time):")); const r3 = h("div", "bbs-pgr"); for (const [k, l] of BOARDS) r3.appendChild(cb(l, Passes.boardOn(k), v => { pb()[k] = v ? 1 : 0; })); g.appendChild(r3);
       al.appendChild(g);
     }
-    toggles(al, ["pollAlerts", "wheelAlerts", "sugAlerts", "sugSounds"]);
+    toggles(al, ["tierAlerts", "pollAlerts", "wheelAlerts", "sugAlerts", "sugSounds"]);
     const you = card("You");
     row(you, "Count me on the leaderboards", "Your call time and message count show on the BAC leaderboards. Turn this off to be left out (your messages are never read either way).", sw(!App.me.out, async (on, el) => {
       const r = await P.json(CONFIG.API + "/bb/optout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: Reporter.key, out: !on }) }).catch(() => ({ ok: false }));
@@ -2962,6 +3145,12 @@ function settingsPanel() {   // BetterDiscord's plugin settings: a button to the
 
 /* ============================================ 11. START AND STOP ============================================ */
 const CSS = `
+.bbs-lcrank{font-size:30px;font-weight:800;color:var(--bbs-head);line-height:1.1}.bbs-lcrank span{font-size:14px;font-weight:600;color:var(--bbs-muted)}
+.bbs-lctime{font-size:34px;font-weight:800;color:var(--bbs-head);font-variant-numeric:tabular-nums;margin:4px 0 2px}
+.bbs-lcn{flex:1;min-width:0;color:var(--bbs-head);font-weight:600;overflow-wrap:anywhere}.bbs-lcn small{display:block;color:var(--bbs-muted);font-weight:400;font-size:12px}
+.bbs-lclive li.me,.bbs-lchof li.me{box-shadow:inset 3px 0 0 var(--bbs-accent);background:var(--bbs-accent-bg)}
+.bbs-lcgi{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;overflow:hidden;position:relative;color:#fff;font-size:10px;font-weight:800}
+.bbs-lcgi img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.bbs-lcgi.star{background:rgba(245,176,65,.18);color:#f5b041;font-size:13px}
 .bbac-timer{cursor:pointer;white-space:nowrap}
 .bbac-timer:not(.bbac-like){display:inline-flex;align-items:center;font-family:var(--font-code,"gg mono",Consolas,"Courier New",monospace);font-size:14px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:var(--text-positive,#23a55a)}
 .bbac-timer:hover{text-decoration:underline}
@@ -3081,7 +3270,7 @@ label.bbs-srow{cursor:pointer}.bbs-stxt{min-width:0}.bbs-stxt b{display:block;fo
 .bbs-bz i{display:block;aspect-ratio:1/1;border-radius:4px;background:color-mix(in srgb,var(--bbs-accent) calc(var(--a) * 100%),transparent);min-height:10px}.bbs-bz i.none{background:transparent;box-shadow:inset 0 0 0 1px var(--bbs-card2)}.bbs-bz i.now{outline:2px solid var(--bbs-head);outline-offset:1px}
 .bbs-bzs{margin:10px 0 2px;font-size:13px}.bbs-bzs b{color:var(--bbs-head)}.bbs-bzf{font-size:12px;margin:0}
 .bbs-starb{margin-left:10px;vertical-align:middle;display:inline-flex;align-items:center;gap:5px;font-size:12px}.bbs-starb.on{color:#f0b232}.bbs-starb svg{flex:none}
-@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-passgrid{margin:4px 0 12px 4px;display:flex;flex-direction:column;gap:4px}.bbs-pgl{font-size:13px;opacity:.85;margin-top:4px}.bbs-pgr{display:flex;flex-wrap:wrap;gap:4px 14px}.bbs-pcb{font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.bbs-wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px}.bbs-wheelw{position:relative;width:min(100%,420px);aspect-ratio:1}.bbs-wheel{width:100%;height:100%}.bbs-wptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.bbs-wres{font-size:18px;min-height:26px;text-align:center}.bbs-wspin{min-width:160px;justify-content:center;font-size:16px}.bbs-wnames{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bbs-wn{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:12px;background:color-mix(in srgb,var(--wc) 30%,transparent);border:1px solid var(--wc);font-size:13px}.bbs-wn a{cursor:pointer;opacity:.7;font-size:11px}.bbs-wn a:hover{opacity:1}.bbs-duo.me{background:rgba(88,101,242,.18)!important;box-shadow:inset 3px 0 0 #5865f2;border-radius:8px}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
+@keyframes bbsUp{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 10px currentColor}}.bbs-up{color:#43d17a!important;animation:bbsUp 1.6s ease-in-out infinite}.bbs-duoav{display:inline-flex;margin-right:8px}.bbs-duoav .bbs-av+.bbs-av{margin-left:-10px;box-shadow:0 0 0 2px var(--background-base-lower,#1e1f22)}.bbs-duo .bbs-name span[data-p]{cursor:pointer}.bbs-duo .bbs-name span[data-p]:hover{text-decoration:underline}.bbs-tmsel{margin-left:8px;vertical-align:middle;font-size:13px;padding:3px 6px;height:auto}.bbs-tmhint{font-size:12px;margin-top:8px}.bbs-trivia summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none}.bbs-trivia summary::-webkit-details-marker{display:none}.bbs-trivia summary h2{margin:0}.bbs-trivia summary h2::before{content:"▸  ";font-size:.8em}.bbs-trivia[open] summary h2::before{content:"▾  "}.bbs-trivq{font-size:16px;font-weight:600;margin:12px 0 10px}.bbs-trivo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bbs-trivo .bbs-btn{justify-content:center;white-space:normal;min-height:40px}.bbs-trivo .right{background:#248046!important;color:#fff!important;opacity:1!important}.bbs-trivo .wrong{background:#da373c!important;color:#fff!important;opacity:1!important}.bbs-trivst{font-size:13px}.bbs-places{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.bbs-place{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bbs-place>span:first-child{min-width:130px;font-weight:600;font-size:14px}.bbs-place [data-goboard]{cursor:pointer}.bbs-place [data-goboard]:hover{filter:brightness(1.25)}.bbs-in{width:100%;box-sizing:border-box;background:var(--input-background,#1e1f22);color:inherit;border:0;border-radius:6px;padding:9px 10px;font-size:14px;margin:6px 0}.bbs-pollopts{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.bbs-poll{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06)}.bbs-poll:last-child{border-bottom:0}.bbs-pollq{font-size:16px;font-weight:700}.bbs-pollby{font-size:12px;margin:4px 0 8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.bbs-pollby [data-p],.bbs-pollby [data-prm]{cursor:pointer}.bbs-pollby [data-prm]{color:#f0787a}.bbs-pollo{display:flex;flex-direction:column;gap:6px}.bbs-pollb{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.06);color:inherit;font-size:14px;cursor:pointer;text-align:left}.bbs-pollb:hover:not([disabled]){background:rgba(255,255,255,.1)}.bbs-pollb[disabled]{cursor:default}.bbs-pollb i{position:absolute;left:0;top:0;bottom:0;background:rgba(88,101,242,.35);z-index:0}.bbs-pollb.mine i{background:rgba(67,209,122,.35)}.bbs-pollb span,.bbs-pollb b{position:relative;z-index:1}.bbs-pollb b{font-size:12px;white-space:nowrap}.bbs-poll.done{opacity:.8}.bbs-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:6px;border-radius:8px;background:#f23f43;color:#fff;font-size:11px;font-weight:800;font-style:normal;vertical-align:middle}.bbs-pollrow{display:flex;flex-direction:column;gap:4px}.bbs-pvoters{display:flex;align-items:center;gap:2px;padding-left:6px}.bbs-pvoters [data-p]{cursor:pointer}.bbs-pvoters small{margin-left:4px;font-size:11px;opacity:.8}.bbs-pans{display:flex;gap:8px;align-items:center}.bbs-pans .bbs-in{flex:1}.bbs-panswers small{display:block;white-space:normal;opacity:.9;font-size:13px}.bbs-pnum{width:70px!important;margin:0 4px!important}.bbs-prog{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.bbs-prog.sm{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.bbs-pb{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid color-mix(in srgb,var(--pc) 45%,transparent)}.bbs-pb.sm{padding:4px;border-radius:50%;background:none;border:0}.bbs-pbi{position:relative;width:48px;height:48px;flex:none}.bbs-pb.sm .bbs-pbi{width:40px;height:40px}.bbs-pbi svg{width:100%;height:100%;transform:rotate(-90deg)}.bbs-pbi circle{fill:none;stroke-width:3.5}.bbs-pbi .bg{stroke:rgba(255,255,255,.12)}.bbs-pbi .fg{stroke:var(--pc);stroke-linecap:round}.bbs-pbi b{position:absolute;inset:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pc);color:#111;font-size:13px;font-weight:900}.bbs-pb.sm .bbs-pbi b{font-size:11px;inset:5px}.bbs-pbt{display:flex;flex-direction:column;min-width:0}.bbs-pbt span{font-size:13px;color:var(--pc)}.bbs-pbt small{font-size:12px;opacity:.75}.bbs-pb.shine .bbs-pbi b{box-shadow:0 0 12px var(--pc)}.bbs-wrap{border-radius:14px;padding:18px;background:linear-gradient(135deg,var(--w1),var(--w2));color:#fff;min-height:320px;display:flex;flex-direction:column}.bbs-wtabs{display:flex;gap:6px;flex-wrap:wrap}.bbs-wtabs button{border:0;border-radius:14px;padding:5px 12px;background:rgba(0,0,0,.3);color:#fff;font-weight:700;cursor:pointer}.bbs-wtabs button.on{background:#fff;color:#111}.bbs-wslide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;padding:24px 8px;animation:bbsWIn .45s ease}.bbs-wslide[hidden]{display:none}.bbs-wslide small{font-size:16px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.06em}.bbs-wslide b{font-size:46px;font-weight:900;line-height:1.1;color:var(--w3);text-shadow:0 2px 14px rgba(0,0,0,.35)}.bbs-wslide span{font-size:16px;opacity:.95}.bbs-wslide em{font-size:12px;opacity:.7;margin-top:10px}.bbs-wdots{display:flex;gap:6px;justify-content:center}.bbs-wdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35)}.bbs-wdots i.on{background:#fff}@keyframes bbsWIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}.bbs-passgrid{margin:4px 0 12px 4px;display:flex;flex-direction:column;gap:4px}.bbs-pgl{font-size:13px;opacity:.85;margin-top:4px}.bbs-pgr{display:flex;flex-wrap:wrap;gap:4px 14px}.bbs-pcb{font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.bbs-wheelbox{display:flex;flex-direction:column;align-items:center;gap:12px}.bbs-wheelw{position:relative;width:min(100%,420px);aspect-ratio:1}.bbs-wheel{width:100%;height:100%}.bbs-wptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.bbs-wres{font-size:18px;min-height:26px;text-align:center}.bbs-wspin{min-width:160px;justify-content:center;font-size:16px}.bbs-wnames{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bbs-wn{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:12px;background:color-mix(in srgb,var(--wc) 30%,transparent);border:1px solid var(--wc);font-size:13px}.bbs-wn a{cursor:pointer;opacity:.7;font-size:11px}.bbs-wn a:hover{opacity:1}.bbs-duo.me{background:rgba(88,101,242,.18)!important;box-shadow:inset 3px 0 0 #5865f2;border-radius:8px}.bbs-wtabs2{flex-wrap:wrap;margin-bottom:8px}.bbs-wnew[hidden]{display:none}.bbs-wnew{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.bbs-wnew .bbs-in{flex:1;min-width:160px}.bbs-wn small{opacity:.75;font-size:11px}.bbs-wn b{font-size:12px;min-width:14px;text-align:center}.bbs-wlocknote{font-size:13px}.bbs-wown{margin-top:10px}.bbs-wown .bbs-in{width:220px}.bbs-talknote{font-size:12px;margin:2px 0 8px}.bbs-budnote{font-size:12px;margin:-4px 0 8px}
 .bbs-tz{display:flex;flex-direction:column;gap:8px}.bbs-tznote{margin-bottom:2px}.bbs-tzfoot{font-size:12px;margin:12px 0 0}
 .bbs-tzg{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 14px;background:var(--bbs-card2);border-radius:12px;padding:10px 12px;align-items:start}
 .bbs-tzg.me{box-shadow:inset 0 0 0 1px var(--bbs-accent)}
@@ -3163,14 +3352,14 @@ module.exports = class BetterBAC {
       if (settings.tab && !document.querySelector(".bbac-nav")) for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('a[href="/quest-home"]') || n.querySelector('a[href="/quest-home"]'))) { try { Tab.place(); } catch (e) { P.log(e); } break; }   // (the DM list just showed up: no waiting)
       if (App.obsT) return; App.obsT = setTimeout(() => { App.obsT = 0; try { App.place(); } catch (e) { P.log(e); } }, 300); });
     App.obs.observe(document.body, { childList: true, subtree: true });
-    App.place(); App.tick(); Keys.start(); TempMute.start();
+    App.place(); App.tick(); Keys.start(); TempMute.start(); LongCalls.start();
     Reporter.soonish(4000);
     Updater.start();
     P.log("started", App.version);
   }
   stop() {
     clearInterval(App.tickT); clearTimeout(App.obsT); App.obsT = 0; if (App.obs) App.obs.disconnect();
-    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop(); Keys.stop(); Notes.stop(); TempMute.stop();
+    clearTimeout(Reporter.timer); clearTimeout(Reporter.soon); clearTimeout(Reporter.vsT); Discord.offAll(); Updater.stop(); TopBtn.stop(); Keys.stop(); Notes.stop(); TempMute.stop(); LongCalls.stop();
     P.save("queue", Reporter.queue.slice(-2000)); P.save("dels", Reporter.dels.slice(-2000));
     Tab.close(); Tab.closeSide(true); Ring.stop(); Ring.unmute(); Ring.unhook(); try { BdApi.Patcher.unpatchAll(NAME); } catch (e) { /* */ }
     for (const el of document.querySelectorAll(".bbac-timer,.bbac-nav,.bbac-pop,.bbac-confetti,.bbac-dot,.bbac-ring,.bbac-pbadge,.bbac-solo,.bbac-jump")) el.remove();

@@ -1,4 +1,4 @@
-/* BACopoly. Same fonts and colors as Keep the Call Alive (css/style.css), its own file so the two games stay separate. */
+/* BACopoly. Same fonts and colors as Keep the Call Alive (call/css/style.css), its own file so the two games stay separate. */
 @font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/comic.ttf) format("truetype"),url(../fonts/ComicRelief-Regular.woff2) format("woff2")}
 @font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/comicbd.ttf) format("truetype"),url(../fonts/ComicRelief-Bold.woff2) format("woff2")}
 @font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/Nunito-600.woff2) format("woff2")}

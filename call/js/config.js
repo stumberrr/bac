@@ -10,7 +10,7 @@
                                       > story.js > account.js > main.js
    ========================================================================== */
 
-/* Timrek's picture: TIMF is his face on a sunny badge (img/timrek-head.png, colors in css/style.css .timf), for anywhere an emoji would go.
+/* Timrek's picture: TIMF is his face on a sunny badge (img/timrek-head.png, colors in call/css/style.css .timf), for anywhere an emoji would go.
    His full body (img/timrek.png, no background) shows in the boss fight banner. Shared with BACopoly. */
 const TIMF = '<i class="timf" role="img" aria-label="Timrek"></i>';
 
@@ -19,7 +19,7 @@ const TIMF = '<i class="timf" role="img" aria-label="Timrek"></i>';
    Old saves AND old backup files stop working automatically. */
 const DATA_VERSION = 6;
 const SAVE_KEY = "bac-save-v" + DATA_VERSION;
-const SAVE_SCHEMA = 2;           // save layout number. js/migrate.js upgrades older saves once. Only change it if you also write a migration.
+const SAVE_SCHEMA = 2;           // save layout number. call/js/migrate.js upgrades older saves once. Only change it if you also write a migration.
 
 /* ---------- 1b. ACCOUNTS, CLOUD SAVES, LEADERBOARDS (optional) ---------
    Paste your Cloudflare Worker address here (see SETUP.md), with no trailing slash,
@@ -103,7 +103,7 @@ const CALLERS = [
  {name:"Jaxosaurus",tag:"Jx",color:"#70e000",img:"jaxosaurus",desc:"Giraffe guy."},
  {name:"Horsey2800",tag:"H2",color:"#b08968",img:"horsey2800",desc:"Avid Horse defender."},
  {name:"DidoDidoDido",tag:"D3",color:"#ff70a6",img:"didodidodido",desc:"Serves his country well."},
- {name:"e3ky2i",tag:"e3",color:"#8338ec",img:"e3ky2i",desc:"Placeholder description. Edit me in js/config.js!"},
+ {name:"e3ky2i",tag:"e3",color:"#8338ec",img:"e3ky2i",desc:"Placeholder description. Edit me in call/js/config.js!"},
  {name:"Beaglez",tag:"Bz",color:"#ffb703",img:"beaglez",desc:"GG."},
  /* Added later: kept at the END of this list so nobody's saved callers, cards or votes move, but "after" puts him in the shop and the story right after that caller, and cost/cps set his price. */
  {name:"Foxc08",tag:"Fx",color:"#ff5a36",img:"foxc08",desc:"Pro Rubik's Cuber.",after:"EthanChannel",cost:46e17,cps:4e11,up:[["Lubed Cube","Smooth turns."],["Fingertricks","Every move a flick."],["Sub-20 Average","Cross, F2L, done."],["Blindfolded Solve","Don't look."],["World Record Pace","Judges hold their breath."]]}
@@ -396,7 +396,7 @@ const TIPS = {
 };
 
 /* ---------- MAYORS ----------
-   The daily election (js/mayor.js, server in index.js) picks one of 5 callers. Each mayor gives a few SMALL perks, using the same effect keys as the Legacy tree (see FX_TEXT).
+   The daily election (call/js/mayor.js, server in index.js) picks one of 5 callers. Each mayor gives a few SMALL perks, using the same effect keys as the Legacy tree (see FX_TEXT).
    MAYORS[i] belongs to CALLERS[i], so keep the order. The text of each perk is made from FX_TEXT. To tune a mayor, change the numbers here (nothing on the server).
    TIMREK is the rare evil one: slightly worse income, a connection that drains faster, rarer golden bagels, a tougher boss, and the game goes grey. His text is written by hand because the numbers are negative. */
 const MAYORS = [
@@ -432,5 +432,5 @@ const TIMREK = {title:"Rigged Election", slogan:"The votes were counted. Twice."
   // on the ballot he is "Timrek the Terrific" and promises nonsense; in office he is "Timrek the Terrible" and these (real) lines apply
   promises:["A free bagel for everyone*","The call will never drop**","Absolutely no rigging whatsoever","*terms apply  **until it does"],
   lines:["-10% to ALL income (taxes)","Connection drains 10% faster (budget cuts)","Golden bagels appear 25% less often (confiscated)","Timrek has 15% more health (re-election fund)","Everything is… grey (mandatory)"]};
-let MAYOR_FX = {};   // the perks of today's mayor (set by js/mayor.js); fx() adds them to the Legacy tree
-let CARD_GL = 0;   // small income bonus from the BAC card collection (js/cards.js); added to fx("gl")
+let MAYOR_FX = {};   // the perks of today's mayor (set by call/js/mayor.js); fx() adds them to the Legacy tree
+let CARD_GL = 0;   // small income bonus from the BAC card collection (call/js/cards.js); added to fx("gl")

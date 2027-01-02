@@ -1,7 +1,7 @@
 /* ==========================================================================
    friends.js  |  FRIENDS: requests, a friends-only leaderboard, and turn-based games against friends (no prizes, no chat)
    --------------------------------------------------------------------------
-   A docked side panel ("👥 Friends"). The Worker is the referee (server/src/fgames.js = js/fgames.js); this page draws the boards,
+   A docked side panel ("👥 Friends"). The Worker is the referee (server/src/fgames.js = call/js/fgames.js); this page draws the boards,
    polls the Worker so a friend's move shows up without refreshing, and shows a badge / toast when it is your turn.
    Polling speed: ~3s while you are looking at a game and waiting on your friend, ~5s with the panel open and games running,
    ~15s with the panel closed but games running (10s with the panel open and nothing running), and about every 45s when nothing is going on (slower in a hidden tab).

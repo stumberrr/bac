@@ -38,7 +38,7 @@ const Net = (() => {
     location.href = API + (provider === "google" ? "/auth/google/login?n=" : "/auth/login?n=") + n;
   }
   const USER_OK = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,18}[A-Za-z0-9]$/;
-  async function deriveKey(name, pass) {   // the same as Keep the Call Alive (js/account.js), so the same username and password work in both
+  async function deriveKey(name, pass) {   // the same as Keep the Call Alive (call/js/account.js), so the same username and password work in both
     const te = new TextEncoder(), k = await crypto.subtle.importKey("raw", te.encode(pass.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
     const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode("bac-login-v1:" + name.toLowerCase()), iterations: 210000 }, k, 256);
     return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

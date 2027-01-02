@@ -363,6 +363,7 @@ label.row{cursor:pointer}
     if (r.peak) items.push(["Most people at once", r.peak.n + " people", "", when(r.peak.at, true)]);
     if (r.long) items.push(["Longest session", hms(r.long.ms), person(r.long.uid).n || "", (r.long.end ? "" : "still going · ") + "started " + when(r.long.start, true), r.long.end ? null : r.long]);
     if (r.msgDay) items.push(["Most messages in one day", nf(r.msgDay.n), person(r.msgDay.uid).n || "", day(r.msgDay.day)]);
+    const sp = ((stats.lb || {}).speech || [])[0]; if (sp) items.push(["Longest speech", hms(sp[1]), person(sp[0]).n || "", sp[2] ? "started " + when(sp[2], true) : "talking without stopping"]);   // (the longest stretch of talking ever)
     const st = Object.entries(stats.people || {}).filter(([, p]) => p.st > 0), best = Math.max(0, ...st.map(([, p]) => p.st)), tied = st.filter(([, p]) => p.st === best);
     if (best && tied.length <= 5) items.push(["Longest streak", best + (best === 1 ? " day" : " days"), tied.map(([, p]) => p.n).join(", "), "days in a row in the call" + (tied.length > 1 ? " (tied)" : "")]);
     return `<h2>Records</h2>${items.length ? `<div class="tvrec">${items.map(([t, v, who, note, going]) => `<section class="blk"><div class="h">${t}</div><b${going ? ` data-long="${esc(going.uid)}" data-base="${+going.ms || 0}"` : ""}>${esc(v)}</b>${who ? `<div class="who">${esc(who)}</div>` : ""}<small>${esc(note)}</small></section>`).join("")}</div>` : `<p class="subl" style="text-align:center">No records yet.</p>`}`;

@@ -1,9 +1,9 @@
 /* Fonts are bundled so every device shows the same text. "Comic Sans MS" is served from fonts/comic.ttf + comicbd.ttf (real Comic Sans, supplied by the site owner);
    if those two files are missing the free lookalike Comic Relief takes over, so nothing ever falls back to a random cursive font. */
-@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/comic.ttf) format("truetype"),url(../fonts/ComicRelief-Regular.woff2) format("woff2")}
-@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/comicbd.ttf) format("truetype"),url(../fonts/ComicRelief-Bold.woff2) format("woff2")}
-@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/Nunito-600.woff2) format("woff2")}
-@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(../fonts/Nunito-800.woff2) format("woff2")}
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:400;font-display:swap;src:url(../../fonts/comic.ttf) format("truetype"),url(../../fonts/ComicRelief-Regular.woff2) format("woff2")}
+@font-face{font-family:"Comic Sans MS";font-style:normal;font-weight:700;font-display:swap;src:url(../../fonts/comicbd.ttf) format("truetype"),url(../../fonts/ComicRelief-Bold.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:600;font-display:swap;src:url(../../fonts/Nunito-600.woff2) format("woff2")}
+@font-face{font-family:Nunito;font-style:normal;font-weight:800;font-display:swap;src:url(../../fonts/Nunito-800.woff2) format("woff2")}
 :root{--bg:#14151d;--card:#1f212d;--card2:#2a2d3d;--ink:#f2f3f7;--muted:#9aa0ba;--pri:#6d6cff;--ok:#3ddc97;--bad:#ff5d73;--warn:#ffc857;--line:#ffffff16;--shadow:0 8px 24px #0006;--g1:#000000;--g2:#3533CD;--gt:#D9FFFF;--cs:"Comic Sans MS","Comic Relief","Comic Sans","Chalkboard SE","Comic Neue",cursive;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef0fb;--card:#fff;--card2:#e7eaf8;--ink:#1d2033;--muted:#5d6482;--line:#0000001a;--shadow:0 8px 24px #3a40801f}}
 :root[data-theme="light"]{--bg:#eef0fb;--card:#fff;--card2:#e7eaf8;--ink:#1d2033;--muted:#5d6482;--line:#0000001a;--shadow:0 8px 24px #3a40801f}
@@ -117,7 +117,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding-top:12px}
 .bq{display:flex;align-items:center;gap:6px;margin-bottom:4px}.bq span{font-weight:800;font-size:13px;color:var(--muted);margin-right:2px}
 .bq button{min-height:32px;padding:4px 14px;font-size:13px}.bq button.on{background:linear-gradient(90deg,var(--g1),var(--g2));color:var(--gt)}
 
-.item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:none;background:#222 url(../img/unknown.png) center/cover!important}.item.lock .pw img,.item.lock .pw i{display:none}.item.lock b{color:var(--muted)}
+.item[hidden]{display:none}.item.lock{opacity:.65}.item.lock .pw{filter:none;background:#222 url(../../img/unknown.png) center/cover!important}.item.lock .pw img,.item.lock .pw i{display:none}.item.lock b{color:var(--muted)}
 
 /* ---------- Legacy web (the colors follow the call-day gradient: --g1 / --g2 change every 100 days) ---------- */
 #tree{background:radial-gradient(1200px 800px at 50% 45%,color-mix(in srgb,var(--g2) 55%,transparent),transparent 70%),linear-gradient(160deg,var(--g1),color-mix(in srgb,var(--g2) 70%,#000) 85%);transition:background .6s}
@@ -228,7 +228,7 @@ body.ivshake{animation:ivsh .45s}
 
 .rar[data-tip]{text-decoration:none}
 
-.pw.unk{background:#222 url(../img/unknown.png) center/cover!important}
+.pw.unk{background:#222 url(../../img/unknown.png) center/cover!important}
 
 .lbr.who{grid-template-columns:minmax(0,1fr)}
 .arcl .arcu{color:inherit;text-decoration:none}.arcl .arcu:hover{text-decoration:underline}
@@ -349,7 +349,7 @@ video{-webkit-touch-callout:none}.pip video{pointer-events:none}
 .bsg .miss::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#fff9}.bsg .hit{background:#d9534f!important}.bsg .hit::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800}
 .bsg .sunk{background:#7a1f1f!important}.bsg .ship{background:#8a9aa8}.bsg .ship.hit{background:#d9534f}.bsg .lastm{outline:2px solid var(--warn);outline-offset:-2px;z-index:1}
 
-/* ---- menus can always be closed: header stays below any notch/status bar, and the phone's Back button closes the top menu (js/settings.js) ---- */
+/* ---- menus can always be closed: header stays below any notch/status bar, and the phone's Back button closes the top menu (call/js/settings.js) ---- */
 .th{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-left:calc(16px + env(safe-area-inset-left,0px));padding-right:calc(16px + env(safe-area-inset-right,0px))}
 .tb{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 @media(max-width:700px){.th{padding-top:calc(10px + env(safe-area-inset-top,0px))}}
@@ -521,12 +521,12 @@ html.grey{filter:grayscale(1)}
 #gwarn.show{transform:translate(-50%,0)}#gwarn.hot{background:#c81e3a;animation:gwp 1s ease-in-out infinite}@keyframes gwp{50%{box-shadow:0 0 0 6px #c81e3a55,0 6px 24px #0006}}
 /* Timrek: his face on a sunny badge (his song is Sunshine, Lollipops and Rainbows) with a red ring, anywhere an emoji used to go.
    The full body (img/timrek.png, no background) shows in the boss fight banner. BACopoly uses the same pictures. */
-.timf{display:inline-block;vertical-align:-.32em;width:1.45em;height:1.45em;border-radius:50%;flex:none;font-style:normal;background:url(../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19);box-shadow:0 0 0 2px #ff2b4a}
+.timf{display:inline-block;vertical-align:-.32em;width:1.45em;height:1.45em;border-radius:50%;flex:none;font-style:normal;background:url(../../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19);box-shadow:0 0 0 2px #ff2b4a}
 .nar .e .timf{width:44px;height:44px;vertical-align:middle;margin-top:2px}.apic .timf{width:24px;height:24px}.pfi .timf{width:20px;height:20px}
-.pw.timp{background:url(../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19)!important;box-shadow:inset 0 0 0 2px #ff2b4a}
-.evart{flex:none;display:block;width:46px;height:70px;background:center/contain no-repeat}.evart.tim{background-image:url(../img/timrek.png);filter:drop-shadow(0 3px 4px #0008)}
+.pw.timp{background:url(../../img/timrek-head.png) center/cover no-repeat,radial-gradient(circle at 50% 32%,#ffe88c,#ffaa46 58%,#eb5f19)!important;box-shadow:inset 0 0 0 2px #ff2b4a}
+.evart{flex:none;display:block;width:46px;height:70px;background:center/contain no-repeat}.evart.tim{background-image:url(../../img/timrek.png);filter:drop-shadow(0 3px 4px #0008)}
 
-/* the BAC Stamp Book crossovers (js/cross.js): today's golden bagel and the wild BACemon visitor */
+/* the BAC Stamp Book crossovers (call/js/cross.js): today's golden bagel and the wild BACemon visitor */
 .gold.daily{filter:drop-shadow(0 0 10px #ffd970) drop-shadow(0 0 4px #fff);animation:gb 1.2s ease-in-out infinite alternate,dailyglow 1.2s ease-in-out infinite alternate}
 .gold.daily .dtag{position:absolute;right:-6px;top:-8px;font-size:18px;filter:drop-shadow(0 1px 1px #0008);transform:rotate(14deg);pointer-events:none}
 @keyframes dailyglow{to{filter:drop-shadow(0 0 18px #ffd970) drop-shadow(0 0 6px #fff)}}
@@ -540,7 +540,7 @@ html.grey{filter:grayscale(1)}
 @keyframes vbob{50%{translate:0 -3px}}@keyframes vhop{50%{translate:0 -14px}}
 @media (prefers-reduced-motion:reduce){.gold.daily{animation:gb 1.2s ease-in-out infinite alternate}}
 
-/* 🐾 Call Buddy (a BACemon next to your call) and ✨ the golden Hey, look! button: Stamp Book unlocks (js/cross.js) */
+/* 🐾 Call Buddy (a BACemon next to your call) and ✨ the golden Hey, look! button: Stamp Book unlocks (call/js/cross.js) */
 @media(min-width:701px){#cmain{position:relative}}
 .buddy{position:absolute;z-index:3;left:calc(50% + 76px);top:92px;width:56px;height:56px;padding:0;border:0;background:none;box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .buddy img{display:block;width:100%;height:100%;image-rendering:pixelated;transform-origin:50% 100%;animation:budb 2.6s ease-in-out infinite;filter:drop-shadow(0 3px 0 #0002);-webkit-user-drag:none;user-select:none}

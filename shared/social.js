@@ -6,7 +6,7 @@
      BACSocial.open()          the friends window: your friends and rivals, requests, and ➕ Add (search everyone)
      BACSocial.profile(id)     a player's page: their stamps (with how rare each is), every game's stats, your record against them, ⚖️ Compare
      BACSocial.compare(id)     you and them side by side, row by row
-   Uses the login token every BAC page shares (localStorage "bac-token"). Keep the Call Alive's own friends window is js/friends.js
+   Uses the login token every BAC page shares (localStorage "bac-token"). Keep the Call Alive's own friends window is call/js/friends.js
    (it has the gifts, challenges and friend games); this one is the lighter version for everywhere else.
    ========================================================================== */
 const BACSocial = (() => {
