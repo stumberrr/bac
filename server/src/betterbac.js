@@ -568,7 +568,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs", "media", "md", "tlast", "tlastBy"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs", "media", "md", "tlast", "tlastBy", "camstill"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -657,7 +657,7 @@ async function buildStats(env, now) {
     last: keys && keys.t || null, watching: keys && keys.n || 0,
     people,
     duos: [...duoM].sort((x, y) => y[1] - x[1]).slice(0, 50).map(([d, ms]) => [...d.split("|"), ms]),   // [one, the other, time together]
-    md: (() => { try { return JSON.parse(S.md || "{}") || {}; } catch { return {}; } })(),   // who's screen sharing (1) or has a camera on (2; 4 frozen) now
+    md: (() => { try { const m = JSON.parse(S.md || "{}") || {}, cs = JSON.parse(S.camstill || "{}") || {}; for (const [u, t] of Object.entries(cs)) if (t > now && (m[u] & 2)) m[u] |= 4; return m; } catch { return {}; } })(),   // who's screen sharing (1) or has a camera on (2) now; 4: the same picture, as any BetterBAC that has it on screen saw in the last 3 minutes (the last report alone may come from one that can't see it)
     lb: { stream: top(strmM), cam: top(camM), speech: [...speech].sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), days: top(daysIn), time: top(time), week: top(week), night: top(night), long: [...longest].filter(([, v]) => v[0] > 0).sort((a, b) => b[1][0] - a[1][0]).map(([u, v]) => [u, v[0], v[1]]), msgs: top(msgs), weekMsgs: top(weekMsgs), month: top(month), monthMsgs: top(monthMsgs), streak: top(streak), mstreak: top(mstreak), mbest: top(mbest), first: { day: firstToday ? [firstToday] : [], week: top(firstWeek), month: top(firstMonth), all: top(firstAll) }, bestStreak: top(best) },
     talk: { all: top(talkAll), week: top(talkWeek), month: top(talkMonth), day: top(talkToday), at: (TK.lead && TK.lead.at) || 0 },   // time actually talking (Discord's speaking light)
     today: { time: top(todayMs), msgs: top(todayMsgs), hours: hoursToday.map(h => [h.h, h.ms, covToday.has(h.h) ? covToday.get(h.h) : null]) },   // [hour, everyone's time, how long BetterBAC watched (null: from before that was counted)]
