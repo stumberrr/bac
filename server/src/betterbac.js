@@ -14,6 +14,7 @@ const GC = "1333547191901622453";            // the BAC group chat
 const FIRST_CALL = "1456149942400716800";    // the big call's "started a call" message (Jan 1, 2026, 12:00:00.226 AM)
 const TALK_LEAD = 3 * 60e3;    // talking is counted by one BetterBAC at a time; another takes over once that one has been quiet this long
 const GAP = 6 * 60e3;          // seen again within 6 minutes = the same session, and the time in between counts
+const QUIET = 5 * 60e3;        // call buddies only count while someone in the call has talked within the last 5 minutes
 const LEAVE_AFTER = 20e3;      // a report without someone ends their session if we last saw them 20+ seconds ago
 const PROC_EVERY = 60e3;       // count call time at most once a minute when nobody joined or left
 const STATS_EVERY = 60e3;      // rebuild the leaderboards at most once a minute
@@ -197,7 +198,7 @@ async function report(req, env, H) {
     await env.DB.prepare("INSERT INTO bb_keys (hash, uid, created, last, ver) VALUES (?, ?, ?, ?, ?)").bind(hash, me, now, now, ver).run();
     k = { hash, uid: me, account: null, last: 0, saw: null };
   }
-  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media", "errs", "health", "camstill"]);
+  const S = await states(env, ["cur", "proc", "set", "gone", "launch", "msv", "hours", "vs", "pairs", "talk", "md", "media", "errs", "health", "camstill", "tlast"]);
   const st = [env.DB.prepare("UPDATE bb_keys SET last = ?, ver = ? WHERE hash = ?").bind(now, ver, hash),
     env.DB.prepare("INSERT INTO bb_people (uid, first, plugin, ver) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET plugin = excluded.plugin, ver = excluded.ver").bind(me, now, now, ver)];
   if (!S.launch) st.push(setState(env, "launch", now));
@@ -267,6 +268,8 @@ async function report(req, env, H) {
    isn't added twice. That's the one that sent it last; another takes over once that one has been quiet for 3 minutes. */
 async function talkNews(env, now, b, k, S, opted, me) {
   if (!b.talk || typeof b.talk !== "object" || !b.call || !Array.isArray(b.call.in) || !b.call.in.map(String).includes(me)) return;
+  // the last time anyone in the call talked, from any BetterBAC in it (call buddies stop counting after 5 minutes of nobody talking)
+  if (Object.entries(b.talk).slice(0, 40).some(([u, v]) => SNOW.test(u) && +v > 0 && !opted.has(u))) { S.tlastNow = now; if (now - (+S.tlast || 0) >= 20e3) await setState(env, "tlast", String(now)).run(); }
   const sps = []; if (b.speech && typeof b.speech === "object") for (const [u, v] of Object.entries(b.speech).slice(0, 40)) { const ms = Math.floor(+(v && v[0])), at = Math.floor(+(v && v[1])); if (SNOW.test(u) && ms >= 3000 && ms <= 864e5 && at > now - 864e5 && at <= now + 60e3 && !opted.has(u)) sps.push([u, ms, Math.min(at, now)]); }   // (no 20-minute cap anymore: any length up to a day)   // each person's longest speech since its last report (or one still going)
   if (sps.length) {
     const res = await env.DB.batch(sps.map(([u, ms, at]) => env.DB.prepare("INSERT INTO bb_speech (uid, ms, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET ms = excluded.ms, at = excluded.at WHERE excluded.ms > bb_speech.ms").bind(u, ms, at)));
@@ -448,14 +451,16 @@ async function presence(env, now, c, call, S, opted, launch) {
     for (const [kk, ms] of hourAdd) hrs[+kk.split("|")[1]] += ms;
     st.push(setState(env, "hours", JSON.stringify(hrs)));
   }
-  // call buddies: time in the call together while both are unmuted and undeafened (at both ends of the stretch since the last count)
+  // call buddies: time in the call together while both are unmuted and undeafened (at both ends of the stretch since the last count),
+  // and only up to 5 minutes after someone in the call last talked (a call everyone's asleep in doesn't count)
   const dt = lastProc && now - lastProc <= GAP ? now - lastProc : 0;
   if (dt > 0) {
     let was = {}, fl = {}; try { was = JSON.parse(S.vs || "{}") || {}; } catch { was = {}; } try { fl = JSON.parse(S.vsNow || S.vs || "{}") || {}; } catch { fl = {}; }
     const prev = new Set((S.set || "").split(",").filter(Boolean)), act = set.filter(u => prev.has(u) && !was[u] && !fl[u]);
-    if (act.length >= 2) {
+    const heard = Math.max(+S.tlast || 0, S.tlastNow || 0), bud = Math.min(dt, Math.max(0, Math.min(now, heard + QUIET) - lastProc));
+    if (act.length >= 2 && bud > 0) {
       let PR = {}; try { PR = JSON.parse(S.pairs || "{}") || {}; } catch { PR = {}; }
-      for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) { const kk = act[i] + "|" + act[j]; PR[kk] = (PR[kk] || 0) + dt; }   // (set is sorted, so the pair is always in the same order)
+      for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) { const kk = act[i] + "|" + act[j]; PR[kk] = (PR[kk] || 0) + bud; }   // (set is sorted, so the pair is always in the same order)
       st.push(setState(env, "pairs", JSON.stringify(PR)));
     }
     // screen sharing and cameras (a camera with the same picture for a minute doesn't count), at both ends of the stretch
@@ -488,7 +493,7 @@ function roots(people) {   // merged accounts count as the account they were mer
   return root;
 }
 async function buildStats(env, now) {
-  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs", "media", "md"]), today = et(now).day;
+  const S = await states(env, ["cur", "set", "lock", "hours", "proc", "vs", "talk", "pairs", "media", "md", "tlast"]), today = et(now).day;
   const [ty, tm, td0] = today.split("-").map(Number), weekFrom = addDays(today, -new Date(Date.UTC(ty, tm - 1, td0)).getUTCDay()), monthFrom = today.slice(0, 8) + "01";   // this week = since Sunday, this month = since the 1st (New York)
   const all = (await env.DB.prepare("SELECT * FROM bb_people").all()).results, root = roots(all);
   const outSet = new Set(all.filter(p => p.out).map(p => root(p.uid)));
@@ -557,7 +562,7 @@ async function buildStats(env, now) {
   const duoM = new Map(); for (const [kk, ms] of Object.entries(PR)) { const [a, c] = kk.split("|").map(root); if (a === c || outSet.has(a) || outSet.has(c)) continue; const d = a < c ? a + "|" + c : c + "|" + a; duoM.set(d, (duoM.get(d) || 0) + ms); }
   const mx = await env.DB.prepare("SELECT MAX(id) AS m FROM bb_msg").first();   // the newest message counted (BetterBAC adds the ones it saw after it, so the numbers move right away)
   return {
-    at: now, day: today, proc: +(S.proc || 0) || null, msgMax: (mx && mx.m) || null,   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
+    at: now, day: today, proc: +(S.proc || 0) || null, tlast: +(S.tlast || 0) || null, quiet: QUIET, msgMax: (mx && mx.m) || null,   // tlast: when someone in the call last talked (call buddies count up to 5 minutes after it)   // day: today's New York date   // proc: when call time was last counted (the tab keeps counting from there)
     call: cur && { msg: cur.msg, start: cur.start, end: cur.end, endSrc: cur.end_src, peak: cur.peak, peakAt: cur.peak_at, peakList: JSON.parse(cur.peak_list || "[]").map(root).filter(u => !outSet.has(u)) },
     calls: calls.map(c => ({ msg: c.msg, start: c.start, end: c.end, peak: c.peak })),
     last: keys && keys.t || null, watching: keys && keys.n || 0,
