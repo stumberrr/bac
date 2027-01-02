@@ -51,6 +51,18 @@ have a diagnostics box ("People BetterBAC sees in it") to check that.
 
 ## Versions, newest first
 
+### BetterBAC 0.8.4 (quiet calls, steadier camera check)
+- **Call buddies stop counting once nobody in the call has talked for 5 minutes.** Any BetterBAC in the call tells the
+  server when someone talks (the same speaking light the Talking board uses, noise and soundboards left out), and the
+  server counts time together only up to 5 minutes after the last time anyone talked (state `tlast`). The stats send
+  `tlast` and `quiet`, so the tab stops counting duos up live at the same moment. A BetterBAC that isn't in the call
+  can't hear anyone, so with no BetterBAC in the call, call buddies don't count. Time counted before 0.8.4 stays.
+- **The camera check ignores grain and flickering light.** It looks at a 128x72 thumbnail averaged into a 32x18 grid,
+  compares each square against the picture's own brightness and contrast, and only counts squares that changed more than
+  that can explain. A still picture in a dark, grainy room, or with the light changing, now counts as the same picture
+  (it didn't before: a 16x9 thumbnail was compared pixel by pixel, so grain alone looked like movement). Someone moving
+  even a little still counts.
+
 ### BetterBAC 0.8.3 (longest group calls board)
 - **Longest group calls board**: every 5 minutes, and a few seconds after the call starts or ends, BetterBAC tells the
   longest group calls board (https://stumberrr.github.io/longest-calls/, its own site) that the BAC call is still going:
