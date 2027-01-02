@@ -90,7 +90,7 @@ function recompute(){                                   // call after buying any
 const fx = k => (FX[k] || 0) + (MAYOR_FX[k] || 0) + (k === "gl" ? CARD_GL : 0);                             // total Legacy-tree bonus for an effect key
 /* ---------- device settings (kept on this device, not in the save) ----------
    pauseHidden: freeze the game while the tab/window is in the background (on for everyone by default)
-   cc: subtitles on the reels (off by default)   lurk: Lurk Mode (see tick())   Their screen is js/settings.js */
+   cc: subtitles on the reels (off by default)   lurk: Lurk Mode (see tick())   Their screen is call/js/settings.js */
 const SET = (() => { const d = {pauseHidden:true, cc:false, lurk:false}; try { return Object.assign(d, JSON.parse(localStorage.getItem("bac-set")||"{}")); } catch(e) { return d; } })();
 const saveSet = () => { try { localStorage.setItem("bac-set", JSON.stringify(SET)); } catch(e){} };
 let paused = false;                                   // the Pause button
@@ -258,7 +258,7 @@ const see = k => { if (!S.seen[k]) { S.seen[k] = 1; checkAch(); } };   // rememb
 function checkAch(){ let first=null; ACH.forEach(a=>{ if(!S.ach.includes(a.id)&&a.f()){ S.ach.push(a.id); first=first||a; } }); if(first) toast("🏆 "+first.name+": "+first.d); }
 
 /* ---------- 6. AUTOCLICKER DETECTION ----------
-   The detector itself lives in js/botcheck.js (pure code, tested separately). It only reacts to things no human can do
+   The detector itself lives in call/js/botcheck.js (pure code, tested separately). It only reacts to things no human can do
    (perfect metronome timing, 15 minutes without a pause, 25+ clicks a second for 15 seconds, scripted clicks), so fast
    clickers, drag clickers, trackpads and phones are never flagged. Every flagged run gets a WARNING first. */
 const botDet = BotCheck.create({coarse: (() => { const t0 = Date.now(); let a = performance.now(), b = a; while (b === a && Date.now()-t0 < 20) b = performance.now(); return b === a || b-a >= 4; })()});
@@ -314,7 +314,7 @@ const bagelSrc = f => BAGEL_SRC[f] || "img/"+f+"-bagel.png";
 function spawnGold(kind, blessed){      // kind: "gold" | "wrath" | "ice". blessed: a wrath bagel that is secretly the good kind
   if (kind === "wrath" && blessed === undefined) blessed = Math.random() < BLESSED_CHANCE*(1+fx("bless"));
   const g = document.createElement("button"), file = {gold:"golden",wrath:"wrath",ice:"winter"}[kind];
-  const daily = kind === "gold" && typeof ktcaDailyBagel === "function" && ktcaDailyBagel();   // today's golden bagel for the BAC Stamp Book (js/cross.js): just for show
+  const daily = kind === "gold" && typeof ktcaDailyBagel === "function" && ktcaDailyBagel();   // today's golden bagel for the BAC Stamp Book (call/js/cross.js): just for show
   g.className = "gold " + kind + (daily ? " daily" : ""); g.setAttribute("aria-label", daily ? "Today’s golden bagel" : kind==="ice"?"Winter bagel":"Golden bagel");
   g.innerHTML = (kind==="ice"?"❄️":"🥯") + `<img src="${bagelSrc(file)}" alt="" decoding="async" onload="this.parentNode.classList.add('hi')" onerror="imgFb(this)">` + (daily ? '<span class="dtag" aria-hidden="true">📮</span>' : "");
   g.style.cssText = `left:${10+Math.random()*75}%;top:${20+Math.random()*55}%`;

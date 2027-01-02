@@ -318,7 +318,7 @@ function autoTick() {   // the countdown on the banner; at zero it waits for a q
 async function versionCheck() {
   if (stale || document.hidden || Date.now() - lastCheck < 30000) return; lastCheck = Date.now();
   try {
-    const r = await fetch("js/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+    const r = await fetch("call/js/changelog.js?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
     const m = (await r.text()).match(/CHANGELOG\s*=\s*\[\s*\{\s*n\s*:\s*(\d+)/);
     if (m && +m[1] > top) { stale = true; bar.hidden = false; staleAt = Date.now(); auto = setInterval(autoTick, 1000); autoTick(); }
   } catch (e) {}

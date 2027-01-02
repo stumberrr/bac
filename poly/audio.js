@@ -22,7 +22,7 @@ const PSet = (() => {
 
 /* ---------- music ---------- */
 const Music = (() => {
-  // regions [start s, end s, loudness LUFS] measured from the real files (copied from js/audio.js so both games sound the same)
+  // regions [start s, end s, loudness LUFS] measured from the real files (copied from call/js/audio.js so both games sound the same)
   const TR = {
     moon: { f: "moon-men", n: "Moon Men", base: [3, 88, -9.5] },
     best: { f: "best-day-of-my-life", n: "Best Day Of My Life", base: [3, 190, -6.0] },
@@ -173,7 +173,7 @@ const Stamp = (() => {
 })();
 
 /* ---------- clips from the BAC videos ----------
-   [video, start second, end second, label, how many times a game]. Timestamps come from the reels in Keep the Call Alive (js/config.js SEG). */
+   [video, start second, end second, label, how many times a game]. Timestamps come from the reels in Keep the Call Alive (call/js/config.js SEG). */
 const CLIPS = {
   start: [1, 53.4, 59.3, "Welcome In, Mortimer", 1],
   jail: [3, 231, 240, "The Call Has Ended", 2],

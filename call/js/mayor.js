@@ -2,7 +2,7 @@
    mayor.js  |  THE DAILY MAYOR
    Each New York day players vote for one of 5 callers (the five are picked from the date, so everyone sees the same ones; once in a while Timrek is one of them).
    At midnight the winner becomes mayor and their small perks apply to EVERYONE for the next day (voting needs a login, the perks do not). If Timrek wins he stays
-   for 3-5 days (never shown to players, but he can be impeached from his 4th day) while the ballot shows five Timreks, and the game goes grey. The server decides who wins (server/src/index.js); the perks are the MAYORS list in js/config.js.
+   for 3-5 days (never shown to players, but he can be impeached from his 4th day) while the ballot shows five Timreks, and the game goes grey. The server decides who wins (server/src/index.js); the perks are the MAYORS list in call/js/config.js.
    ========================================================================== */
 (() => {
 const API = (typeof ACCOUNT_API === "string" ? ACCOUNT_API : "").replace(/\/+$/, "");

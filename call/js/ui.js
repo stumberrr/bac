@@ -224,7 +224,7 @@ function nodeFog(n){ return !nodeSeen(n) && n.req.some(r => nodeSeen(LEG_BY_ID[r
 function treeRender(){
   treeHead();
   const el = (t, a) => { const e = document.createElementNS(NS, t); Object.keys(a||{}).forEach(k => e.setAttribute(k, a[k])); return e; };
-  const timSvg = (x, y, r) => {   // Timrek's sunny badge drawn in SVG (same look as .timf in css/style.css)
+  const timSvg = (x, y, r) => {   // Timrek's sunny badge drawn in SVG (same look as .timf in call/css/style.css)
     const g = el("g", {transform:`translate(${x} ${y})`, class:"timsvg"}), d = el("defs"), rg = el("radialGradient", {id:"timgr", cx:"50%", cy:"32%", r:"70%"}), cp = el("clipPath", {id:"timcl"});
     [["0%","#ffe88c"],["58%","#ffaa46"],["100%","#eb5f19"]].forEach(([o,c]) => rg.append(el("stop", {offset:o, "stop-color":c})));
     cp.append(el("circle", {r})); d.append(rg, cp); g.append(d, el("circle", {r, fill:"url(#timgr)"}));

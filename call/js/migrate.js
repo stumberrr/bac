@@ -14,7 +14,7 @@
      * achievements that no longer hold (old tree nodes, huge totals, callers/upgrades that were
        set back) are removed. Achievements that are still true stay.
 
-   It is a pure function: save in, new save out. The same file runs in the browser (js/migrate.js)
+   It is a pure function: save in, new save out. The same file runs in the browser (call/js/migrate.js)
    and in the Cloudflare Worker (server/src/migrate.js is a copy; keep both identical), so a player's
    cloud save and local save come out the same. Running it twice does nothing (sv is checked).
    ========================================================================== */
@@ -25,7 +25,7 @@
   "use strict";
   const SCHEMA = 2;
   const DEFAULTS = {
-    divisor: 1e10, scale: 0.061, power: 3,   // must match PRESTIGE_* in js/config.js
+    divisor: 1e10, scale: 0.061, power: 3,   // must match PRESTIGE_* in call/js/config.js
     keepBelow: 11,        // lifetime totals below 10^this are left alone
     squash: 0.45,         // above that, every extra order of magnitude counts for this much
     setbackMax: 0.25,     // biggest share of callers/upgrades removed (for the most helped players)

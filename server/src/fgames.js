@@ -2,7 +2,7 @@
    fgames.js  |  TURN-BASED GAME RULES for playing against friends (no prizes)
    --------------------------------------------------------------------------
    Used by the game (to draw boards and check moves before sending them) AND by the server (the real referee).
-   The two copies, js/fgames.js and server/src/fgames.js, must be identical.
+   The two copies, call/js/fgames.js and server/src/fgames.js, must be identical.
    A game state is a small plain object:  { g:"c4", t:0|1|-1, res:null|0|1|"d", ...board }
      t   = whose turn it is (player index 0 or 1; -1 when it is over or both can move at once)
      res = null while playing, 0 or 1 = that player won, "d" = draw

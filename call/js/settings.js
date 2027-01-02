@@ -1,6 +1,6 @@
 /* ==========================================================================
    settings.js  |  THE SETTINGS SCREEN, THE PAUSE BUTTON, LURK MODE, REEL SUBTITLES
-   The values themselves (SET, paused) live at the top of js/game.js so the game loop can read them. This file is only the screen.
+   The values themselves (SET, paused) live at the top of call/js/game.js so the game loop can read them. This file is only the screen.
    Settings are saved on this device (localStorage "bac-set"), not in the game save, so they don't travel between devices.
    ========================================================================== */
 (() => {

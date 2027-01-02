@@ -7,14 +7,14 @@
    ========================================================================== */
 
 import BACMigrate from "./migrate.js";
-import BACFG from "./fgames.js";   // same file as js/fgames.js: the rules of the friend games
+import BACFG from "./fgames.js";   // same file as call/js/fgames.js: the rules of the friend games
 import { POLY_SCHEMA, polyUpgrade, polyRoute, polyBoard, polyCard, polyVs, polyRivals } from "./poly.js";   // BACopoly online games (its rules: polyengine.js = poly/engine.js)
 import { LIFE_SCHEMA, lifeRoute, lifeBoard, lifeCard, lifeAdminPlayers, lifeMerge, lifeForget } from "./life.js";   // BACLife: checks finished lives, leaderboards (its rules: lifeengine.js = life/engine.js)
 import { MON_SCHEMA, monUpgrade, monRoute, monBoard, monCard, monAdminPlayers, monAdminSaves, monMerge, monAfterMerge, monForget } from "./mon.js";
 import { STAMP_SCHEMA, stampUpgrade, stampRoute, stampMerge, stampForget, stampKtcaSave, stampCard } from "./stamps.js";   // the BAC Stamp Book, the daily golden bagels, BAC News (stamps.js; the catalog is stampdata.js = shared/stampdata.js)   // BACemon: cloud saves, leaderboards, online battles (its rules: mon/battle.js = server/src/mon/battle.js)
 import { BB_SCHEMA, bbUpgrade, bbRoute } from "./betterbac.js";   // 📞 BetterBAC: the BAC call tracker's reports, leaderboards and stats (betterbac.js)
 import SD from "./stampdata.js";   // the stamps (shared/stampdata.js): their names, for the admin tools
-import BACSaves from "./savecmp.js";   // same file as js/savecmp.js: which of two saves is further ahead   // the same file the game uses (js/migrate.js): rebalances old saves once
+import BACSaves from "./savecmp.js";   // same file as call/js/savecmp.js: which of two saves is further ahead   // the same file the game uses (call/js/migrate.js): rebalances old saves once
 
 const DAY = 864e5;
 const SESSION_DAYS = 90;
@@ -671,7 +671,7 @@ const secsToNyMidnight = (d = new Date()) => { const p = Object.fromEntries(new 
    Every New York day there is an election: 5 candidates (callers, picked by a seeded shuffle of the date, so everyone sees the same five; about 1 in 12 elections one of the
    five is Timrek). Logged-in players vote; at New York midnight the winner becomes mayor for the next day (a Timrek win lasts 3-5 days and the elections during it are closed: "rigged").
    mayor_days has one row per day: who is mayor that day, and the election that decided it. It is filled in lazily and never changes once written.
-   MAYOR_N must match the number of callers in js/config.js. The perks themselves live in js/mayor.js (the server only decides WHO). */
+   MAYOR_N must match the number of callers in call/js/config.js. The perks themselves live in call/js/mayor.js (the server only decides WHO). */
 const MAYOR_N = 26, MAYOR_N2 = 27, MAYOR_TIM_CHANCE = 0.08, MAYOR_TIM_BONUS = 1.25;
 const TIM_CAP = 9, IMP_OPEN = 3, IMP_TARGET = 100, IMP_PER_DAY = 3;   // Timrek leaves by himself after TIM_CAP days at the latest. From his 4th day (IMP_OPEN) everybody can sign the impeachment: IMP_PER_DAY wins a day each, IMP_TARGET wins in total
 const hash32 = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -786,7 +786,7 @@ async function mayorImpeach(req, env, user) {   // one won impeachment fight = o
    Every caller has a card in 4 tiers (0 Common, 1 Rare, 2 Epic, 3 Legendary) and every card can also drop as a FOIL. A card is "<caller index>-<tier>", e.g. "12-2".
    Cards have nothing to do with commitment, so a new player and a veteran earn them at the same speed: a free pack every New York day, a starter gift, tokens for achievements
    (small, once each) and tokens for finished friend games (small, capped per day). Packs are opened HERE so the odds can't be edited in the browser.
-   Keep CARD_CALLERS equal to the number of callers in js/config.js and the odds/prices equal to what js/cards.js says. */
+   Keep CARD_CALLERS equal to the number of callers in call/js/config.js and the odds/prices equal to what call/js/cards.js says. */
 const CARD_CALLERS = 27, PACK_SIZE = 5, PACK_COST = 100, CARD_START = 300;
 const TIER_W = [620, 260, 90, 30];        // drop weights per 1000 for Common / Rare / Epic / Legendary
 const FOIL_ODDS = 12, PITY_PACKS = 30;    // 1 card in 12 is foil. A Legendary is guaranteed within 30 packs.
